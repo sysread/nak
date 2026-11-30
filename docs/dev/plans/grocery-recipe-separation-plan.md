@@ -1,7 +1,7 @@
 # Grocery recipe-separation plan
 
-Status: REFINING - round 1 (deep-mode lens fan-out) folded in; one
-open question (Q1) awaits the user. Prerequisite for
+Status: REFINING - round 1 (deep-mode lens fan-out) folded in,
+round 2 (fresh reviewer) dispatched. Prerequisite for
 [`recipe-scaling-plan.md`](./recipe-scaling-plan.md).
 
 ## SYNOPSIS
@@ -114,8 +114,10 @@ call); no standalone product with a "For ..." note remains.
 
 ### B. Amounts on every re-add (problem 3)
 
-**Recipe checkbox paths** read the amount from the recipe at add
-time, on revive as well as create:
+**Every entry-opening write inherits the product's previous
+amount** when the caller passes none. The rule lives in one SQL
+function (below); the recipe checkbox paths additionally read the
+recipe's CURRENT amount at add time:
 
 - New pure helper `groceryQtyFromIngredient(ingredient)` returning
   `{ count, unit }`, in `src/lib/ui/grocery-list.ts`;
@@ -141,9 +143,52 @@ time, on revive as well as create:
   helper's comment and `docs/dev/grocery-list.md`; the scaling
   plan inherits the rule.
 
-**Sidebar and panel revives (Q1, open).** These paths revive a
-product, recipe or standalone, with no recipe text in hand. See
-OPEN QUESTIONS.
+### B1. The entry-opening RPC (covers sidebar, panel, tool, and any
+future writer)
+
+Opening a list entry becomes one SQL function in `schema.sql`,
+`public.open_grocery_list_entry(user_id, product_id, count, unit)`:
+
+```sql
+insert into grocery_list_entries (user_id, product_id, count, unit)
+  select p_user_id, p_product_id
+       , coalesce(p_count, last_entry.count)
+       , coalesce(p_unit, last_entry.unit)
+    from ... the product's newest entry ...
+      on conflict do nothing;
+```
+
+- `coalesce` (the compact `case`) inherits the previous entry's
+  amount per column when the caller passes null - so a sidebar
+  tick, a panel revive, or a tool add that carries no amount
+  reuses the product's last amount. The recipe checkbox paths
+  pass an explicit amount and are unaffected.
+- **Why a function and not a trigger** (user, 2026-11-30): a
+  trigger is action at a distance - the behavior lives only in
+  `schema.sql`, and every call site needs a comment that must
+  survive forever to point at it. The function names the behavior
+  AT the call site: every writer's code reads
+  `open_grocery_list_entry(...)`, greppable, and the body sits
+  next to the table it defends. It keeps the trigger's coverage
+  (one definition, every writer, including future ones, since
+  opening an entry means calling it).
+- `on conflict do nothing` preserves the existing
+  already-on-list-is-not-an-error behavior (the TS copies check
+  error code 23505, `src/lib/supabase/grocery.ts:455-458`).
+- The two TS `openEntry` copies
+  (`src/lib/supabase/grocery.ts:440-459` and the edge twin,
+  `grocery.ts:171-185`) are replaced by calls to the RPC - the
+  logic is said once, in SQL. `setProductOnList` keeps its
+  signature and forwards.
+- The product's "newest entry" reads by most recent `added_at`
+  regardless of state (the last purchase is the natural last
+  amount).
+- User scoping follows the repo's RPC conventions (invoker,
+  user-scoped; the service-role edge call passes its `ctx.userId`
+  explicitly). The `schema-dml-columns` guardrail test scans
+  function bodies, but plpgsql bodies are otherwise unvalidated by
+  sync - the RPC must be exercised by the QA run, not trusted to a
+  green sync.
 
 ### C. The chat tool cannot add recipe ingredients
 
@@ -204,27 +249,8 @@ the 2026-11-29 row.
 
 ## OPEN QUESTIONS
 
-**Q1. Sidebar and panel revives carry no amount.** Ticking a row
-in the sidebar, or tapping an acquired row on the panel, revives
-the product with an empty amount - for recipe AND standalone
-products. Neither surface has recipe text, so B's recipe read
-cannot reach them. Options:
-
-- **(a) Recommended: a revive with no amount inherits the
-  product's most recent entry.** A `before insert` trigger on
-  `grocery_list_entries` copies `count` / `unit` from the
-  product's newest entry when both arrive null. One place covers
-  every writer (sidebar, panel, tool `add`, any future path); the
-  recipe checkbox paths pass an explicit amount and are
-  unaffected. The inherited amount can be stale for a recipe
-  product whose recipe changed since; the user can edit it, and
-  the recipe checkbox remains the way to get the current amount.
-  Closes the gap for standalone items too.
-- **(b)** Same rule, in the two TS writers (`openEntry` in
-  `src/lib/supabase/grocery.ts:440-459` and its edge twin
-  `grocery.ts:171-185`) instead of a trigger. Two copies.
-- **(c)** Leave the sidebar and panel revives amount-less;
-  recipe amounts come only from the checkbox paths.
+None open. The sidebar/panel revive gap (former Q1) is resolved by
+the entry-opening RPC (section B1).
 
 ## TEST AND QA COVERAGE
 
@@ -269,7 +295,10 @@ land with their milestone, written to fail first.
 ## MILESTONES
 
 1. QA baseline on unchanged code; tests pinning current behavior.
-2. A + B checkbox paths (+ Q1's chosen fix), with their tests.
+2. A + B + B1 (browser checkbox amounts, the entry-opening RPC,
+   and the two TS copies rewired to it), with their tests.
+   The RPC is exercised in the QA baseline setup, since plpgsql
+   bodies are not validated by schema sync.
 3. C (tool refuses recipe adds; description rewrite), with the
    Deno changes and the grocery-tool QA restructure.
 4. D (browser stops writing the note; QA expected text; the
@@ -282,6 +311,12 @@ land with their milestone, written to fail first.
 - Amounts on the recipe checkbox paths are read from the recipe at
   add time, never stored on the product (user, 2026-11-30, option
   "a").
+- Re-adds from surfaces without recipe text (sidebar, panel,
+  tool) inherit the product's previous amount, implemented as one
+  entry-opening SQL function, NOT a trigger (user, 2026-11-30:
+  a trigger's logic is invisible at the call site and survives
+  only through comments; the function names the behavior where
+  each writer calls it).
 - Recipe products never reuse standalone products, and the reverse
   (user, 2026-11-30).
 - The chat model never adds recipe ingredients; only the user does,
