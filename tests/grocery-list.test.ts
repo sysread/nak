@@ -466,16 +466,18 @@ describe('groceryQtyFromIngredient', () => {
 });
 
 describe('groceryProductFromIngredient', () => {
-  it('carries quantity/unit verbatim and links the recipe', () => {
+  it('carries quantity/unit verbatim, links the recipe, writes no note', () => {
     const payload = groceryProductFromIngredient(
       ingredient({ name: 'onion', qty: '2-3', unit: 'large' }),
       { id: 'rec-1', title: 'French Onion Soup' }
     );
+    // The recipe title surfaces through the view's recipe_title on
+    // every read; a written note would go stale on a rename.
     expect(payload).toEqual({
       name: 'onion',
       count: '2-3',
       unit: 'large',
-      note: 'For French Onion Soup',
+      note: null,
       recipe_id: 'rec-1',
     });
   });

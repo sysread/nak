@@ -176,7 +176,8 @@ below name which surface they mean.
   only files the recipe in the sidebar's Upcoming bucket).
 - (4) Both boxes stay checked. The Groceries main panel (5) shows
   `eggs` (with `3`) and `flour` (with `200 g`), each noting
-  `For <recipe title>`, under **Other**; the sidebar lists both rows
+  the recipe title, under **Other** (or a model-filed section -
+  see the auto-sectioning note); the sidebar lists both rows
   with checked boxes.
 - (6) `eggs` moves into the **Dairy** card; the **Other** card keeps
   `flour`. Within a card, items order alphabetically by name.
@@ -265,9 +266,10 @@ below name which surface they mean.
   (middle dots between parts), also wrapping in full. Neither line
   is clipped at phone-narrow width, and the space-free name breaks
   mid-word rather than pushing the row wider than its card or the
-  drawer. A recipe-sourced row whose note is exactly
-  `For <recipe title>` shows that note ONCE, without the recipe
-  title repeated after it.
+  drawer. A recipe-sourced row's detail line shows the recipe
+  title (from the row's recipe link) exactly once - a
+  user-written "For <recipe title>" note also renders once, not
+  doubled with the title.
 - (24) The dropdown leads with BOTH create actions - (Other) and
   (Auto) - since the name matches nothing. After clicking (Auto),
   `frozen waffles` appears under **Other** immediately with a small

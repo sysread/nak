@@ -171,9 +171,11 @@ const DETAIL_SEPARATOR = ' \u00b7 ';
  * rather than an empty line.
  *
  * The recipe title is dropped when the note is exactly the
- * `"For <title>"` string the Cookbook ingredient checkbox writes -
+ * `"For <title>"` string historical recipe-checkbox writes stamped -
  * that note already names the recipe, and printing both stutters
- * ("For Chili . Chili").
+ * ("For Chili . Chili"). New checkbox adds write no note (the title
+ * column carries it), but the dedupe stays: it also keeps a
+ * user-written "For Chili" note from doubling the title.
  *
  * These three parts share one line because the item NAME owns the
  * line above it: a long name has to wrap in full rather than get
@@ -626,10 +628,12 @@ export function groceryQtyFromIngredient(ingredient: Ingredient): {
 /**
  * Build the createGroceryProduct payload for a checked recipe
  * ingredient: name and cooklang quantity/unit verbatim (free-form
- * text by design; the quantity lands on the product's open entry),
- * a note naming the source recipe, and the recipe link that scopes
- * the product to the invalidation trigger. Section is left null
- * (unfiled) - the shopper files it later if they care.
+ * text by design; the quantity lands on the product's open entry)
+ * and the recipe link that scopes the product to the invalidation
+ * trigger. No note: the row's `recipe_title` (grocery_products_view)
+ * already names the recipe on every surface, and a written note goes
+ * stale on a rename. Section is left null (unfiled) - the shopper
+ * files it later if they care.
  */
 export function groceryProductFromIngredient(
   ingredient: Ingredient,
@@ -638,13 +642,13 @@ export function groceryProductFromIngredient(
   name: string;
   count: string | null;
   unit: string | null;
-  note: string;
+  note: null;
   recipe_id: string;
 } {
   return {
     name: ingredient.name,
     ...groceryQtyFromIngredient(ingredient),
-    note: `For ${recipe.title}`,
+    note: null,
     recipe_id: recipe.id,
   };
 }

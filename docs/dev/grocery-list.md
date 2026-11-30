@@ -267,9 +267,12 @@ grocery_products / grocery_list_entries":
   recipe view UN-PLANS: `removeProductFromList` deletes the open
   entry, records no purchase, and leaves the product row as this
   recipe's memory for that ingredient.
-- First-time checking creates a product carrying a `"For <title>"`
-  note, `recipe_id`, and a null section (unfiled), plus an open
-  entry with the cooklang qty/unit verbatim.
+- First-time checking creates a product carrying `recipe_id` and a
+  null section (unfiled), plus an open entry with the cooklang
+  qty/unit verbatim. No note is written - the recipe title renders
+  on every surface from the row's `recipe_title`, and a note would
+  go stale on a rename. (Older rows may still carry a historical
+  "For <title>" note; a one-time cleanup nulled them in prod.)
 - The detail pane also has an "Add all to grocery list" button:
   revives existing off-list products, creates the rest (deduped by
   normalized name via `partitionIngredientsForAdd`), skips products
