@@ -143,8 +143,7 @@ recipe's CURRENT amount at add time:
   helper's comment and `docs/dev/grocery-list.md`; the scaling
   plan inherits the rule.
 
-### B1. The entry-opening RPC (covers sidebar, panel, tool, and any
-future writer)
+### B1. The entry-opening RPC (covers sidebar, panel, tool, and any future writer)
 
 Opening a list entry becomes one SQL function in `schema.sql`,
 `public.open_grocery_list_entry(user_id, product_id, count, unit)`:
