@@ -130,9 +130,10 @@ the 2026-11-29 row.
   is a no-op.
 - `itemDetailLine` keeps its dedupe until the cleanup has run in
   prod, then drops it.
-- Manual one-off (not in schema.sql): the "Kevin's sous vide
-  chicken" row. Options: link it to the couscous recipe and rename
-  it to `sous vide chicken breasts`, or delete it. The user's call.
+- The one standalone product carrying a "For ..." note ("Kevin's
+  sous vide chicken", the 2026-11-29 row) was deleted by hand in
+  prod on 2026-11-30 (user's call). No standalone product with a
+  "For ..." note remains, so nothing needs linking.
 
 ## TEST AND QA COVERAGE (before code)
 
@@ -158,7 +159,7 @@ first and runs against the unchanged code:
 1. QA baseline + failing-first tests for A and B.
 2. A + B (browser and tool tiers).
 3. C (tool drops recipe adds; description rewrite).
-4. D (stop writing notes, schema cleanup), the manual row fix.
+4. D (stop writing notes, schema cleanup).
 5. Docs: `docs/dev/grocery-list.md`, `docs/dev/cookbook.md`,
    `docs/user/grocery-list.md`; QA re-run logged.
 
