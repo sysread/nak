@@ -210,6 +210,17 @@ describe('canCreateGroceryItem', () => {
   it('refuses a name already on the list', () => {
     expect(canCreateGroceryItem('MILK', suggestions, onList)).toBe(false);
   });
+  it('CURRENT BEHAVIOR: a same-name recipe product counts as a collision (M2 flips this)', () => {
+    // MILESTONE-2 PIN: after the recipe-separation change the create
+    // affordance must ignore recipe-linked rows, so a standalone
+    // "butter" stays creatable while a recipe's "butter" exists.
+    const recipeRow = item({
+      name: 'butter',
+      recipe_id: 'rec-1',
+      recipe_title: 'Cornbread',
+    });
+    expect(canCreateGroceryItem('butter', [recipeRow], [])).toBe(false);
+  });
 });
 
 describe('sectionOrderAfterDrag', () => {
@@ -414,6 +425,25 @@ describe('partitionIngredientsForAdd', () => {
     );
     expect(reviveIds).toEqual(['e1']);
     expect(create.map((i) => i.name)).toEqual(['salt']);
+  });
+
+  it('CURRENT BEHAVIOR: same-name ingredients collapse, first occurrence wins (M2 pins the amount)', async () => {
+    // MILESTONE-2 PIN: the plan documents first-occurrence-wins for
+    // same-name ingredients; when revive carries amounts, the first
+    // occurrence's amount is the one that reaches the entry.
+    const { partitionIngredientsForAdd } = await import(
+      '../src/lib/ui/grocery-list'
+    );
+    const { create } = partitionIngredientsForAdd(
+      [
+        ingredient({ name: 'butter', qty: '1', unit: 'tbsp' }),
+        ingredient({ name: 'Butter', qty: '50', unit: 'g' }),
+      ],
+      new Map()
+    );
+    expect(create).toHaveLength(1);
+    expect(create[0]!.qty).toBe('1');
+    expect(create[0]!.unit).toBe('tbsp');
   });
 });
 
