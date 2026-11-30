@@ -696,7 +696,10 @@ keystrokes; the LLM tool path keeps using `listRecipes`.
   against `parseCooklang`). Any new write path that touches
   `cooklang` inherits that side effect by construction; a write
   path that changes ingredients WITHOUT touching `cooklang` would
-  silently skip it (none exists today). Cooking mode (above) shares
+  silently skip it (none exists today). Checkbox adds (first add
+  AND re-adds) pass the recipe's CURRENT cooklang amount through
+  `groceryQtyFromIngredient` - the seam the planned recipe-scaling
+  feature multiplies through. Cooking mode (above) shares
   the checkboxes with this bridge and shares the `activeSessions`
   settings map with the shopping trip - the two features' session
   writes must go through `updateActiveSessions`.

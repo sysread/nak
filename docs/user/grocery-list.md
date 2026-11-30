@@ -28,10 +28,12 @@ direct adds.
 Open any recipe - every ingredient row carries a checkbox, and
 tapping anywhere on the row (the box or the ingredient text)
 toggles it. Checking one puts that ingredient on the grocery list
-with its quantity carried over verbatim and a note naming the
-recipe; unchecking it removes it again. An **Add all to grocery
-list** button above the recipe checks everything at once (items
-already on the list are left alone).
+with its quantity carried over verbatim; unchecking it removes it
+again. An **Add all to grocery list** button above the recipe
+checks everything at once (items already on the list are left
+alone). The recipe's name shows under the item in the list - no
+note is written, so a recipe rename never leaves a stale label
+behind.
 
 Every ingredient you check gets its own permanent entry, scoped to
 that recipe: file this recipe's "corn" into Frozen once and it
@@ -55,7 +57,10 @@ Two things to know:
 - The checkbox means "this is on my list right now." Removing the
   item from the list (or checking it off during a shopping trip)
   unchecks it on the recipe too; re-checking it puts the same item
-  back on the list, in its remembered section.
+  back on the list, in its remembered section, with the recipe's
+  current quantity. Items revived from anywhere else (the sidebar,
+  the bought history, the assistant) reuse their previous
+  quantity.
 - **Editing a recipe removes its renamed or deleted ingredients
   from the grocery list.** Ingredients whose names survive the edit
   keep their entries (and sections); ones that disappear from the
@@ -78,9 +83,10 @@ Above the suggestions sit two create actions:
 - **Add "..." (Other)** - always available (Enter triggers it):
   the item lands unfiled in the Other card, for you to file
   yourself. This is also how you create a new variant of a name
-  you already have.
-- **Add "..." (Auto)** - shown when the name doesn't match
-  anything you have: the item lands in Other and then hops into
+  you already have - including when a recipe's ingredient shares
+  the name; your own item and the recipe's stay separate.
+- **Add "..." (Auto)** - shown when the name doesn't match one of
+  your own items: the item lands in Other and then hops into
   the section the app picks for it a moment later, judging by your
   own sections and what you've filed where. While it's deciding, a
   small spinner turns next to the item's name. If it can't decide,
@@ -182,7 +188,12 @@ Two behaviors worth knowing:
   your list history, the assistant puts THAT one back on the list -
   its section and past purchases stay attached - instead of
   creating a duplicate. Saying it twice is harmless; already-listed
-  items just get reported as such.
+  items just get reported as such. Items the assistant adds get
+  the quantity it gave them, or their previous quantity if none.
+- **The assistant never adds a recipe's ingredients.** Recipe
+  ingredients come from the checkboxes on the recipe in the
+  Cookbook, so the names and amounts always match what the recipe
+  says - ask the assistant and it will point you there.
 - **The assistant never checks things off.** Tapping a row to mark
   it bought is yours alone - your purchase history records only
   what you actually put in the cart. The assistant can remove an

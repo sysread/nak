@@ -99,7 +99,10 @@ owns current reality.
   labels, the row detail line (`itemDetailLine` - qty / note /
   recipe title joined for the block under an item's name, shared by
   both list surfaces), the add-input create-vs-revive decision
-  (`canCreateGroceryItem`), the acquired disclosure copy, the DnD
+  (`canCreateGroceryItem` - recipe-linked rows are ignored, so a
+  shared name never hides the create action), the open-entry
+  amount rule (`groceryQtyFromIngredient` - the scaling seam), the
+  acquired disclosure copy, the DnD
   next-state helpers (`sectionOrderAfterDrag` + the `sectionDropEdge`
   insertion-line decision), the shopping-trip helpers
   (`isShoppingTripActive` - a delegate of the shared session policy,
@@ -273,6 +276,19 @@ grocery_products / grocery_list_entries":
   on every surface from the row's `recipe_title`, and a note would
   go stale on a rename. (Older rows may still carry a historical
   "For <title>" note; a one-time cleanup nulled them in prod.)
+- Every entry-opening write - the checkbox bridge, the sidebar
+  tick, the panel re-list, the chat tool - funnels through the
+  `open_grocery_list_entry` RPC (`supabase/schema.sql`), which
+  INHERITS the product's most recent entry's amount when the caller
+  passes null, and no-ops on a concurrent open entry (`on conflict`
+  against the partial unique index; the arbiter predicate must be
+  spelled out - a bare `on conflict do nothing` does not infer a
+  partial index). The checkbox paths pass the recipe's CURRENT
+  amount (`groceryQtyFromIngredient`) so a re-check after a recipe
+  edit carries the new amount; amount-less surfaces inherit.
+  Same-name ingredients collapse first-occurrence-wins, so a recipe
+  listing `@butter{1%tbsp}` and later `@butter{50%g}` plans the
+  first amount.
 - The detail pane also has an "Add all to grocery list" button:
   revives existing off-list products, creates the rest (deduped by
   normalized name via `partitionIngredientsForAdd`), skips products
@@ -364,12 +380,12 @@ sections payload), add (batch, idempotent), remove (un-plan),
 update (rename / note / section / planned quantity). Browser half
 `src/lib/tools/grocery.schema.ts` (schema-only, a `serverSideTool`
 in the `groceryToolbox`), edge half
-`supabase/functions/venice/tools/grocery.ts` (b-strict
-service-role writes, direct table writes - no grocery CRUD RPC
-takes a `p_user_id`, so the recipe combo's RPC path has no
-equivalent here).
+`supabase/functions/venice/tools/grocery.ts`. The entry-opening
+write rides the shared `open_grocery_list_entry` RPC (parameterized
+on `p_user_id`, so the service key works); everything else is
+direct table writes plus the view read.
 
-Two contracts carry the design:
+Three contracts carry the design:
 
 - **The un-plan boundary.** `remove` deletes the open entry and
   never stamps `acquired_at`. Purchase history records only real
@@ -377,16 +393,23 @@ Two contracts carry the design:
   purchase op is deliberately absent from the tool (deferral in
   `./planned-changes.md`). The toolbox description teaches the
   model this boundary.
-- **The tiered name probe on add.** A recipe-context add probes
-  that recipe's products, then standalone staples - never another
-  recipe's product, which would silently cross the invalidation
-  trigger's cleanup boundary. A standalone add probes standalone
-  products, then anything (sidebar checkbox parity). Within the
-  winning tier, multiple matches resolve to the most recently
-  updated row and the outcome reports it; remove/update, which
-  edit, refuse ambiguity with candidates instead. Revive beats
-  create everywhere - the learned section and purchase history
-  stay with the product.
+- **Recipe ingredients are user-added, full stop.** The tool never
+  adds a recipe's ingredients: a passed `recipe_id` is REFUSED with
+  a message pointing at the recipe's checkboxes (the property stays
+  declared in the schema - removing it would die in the central
+  validator with a generic unrecognized-parameter error before the
+  teaching message could reach the model; the `rejectRating`
+  pattern). The name probe is standalone-only in both directions -
+  a standalone add never revives a recipe product and vice versa
+  (the 2026-11-29 baseline showed the model drifting names and
+  amounts through free-text arguments, then silently retrying
+  around a rejected field). The model must also add items only
+  when the user asks.
+- **The standalone name probe on add.** Multiple standalone
+  matches resolve to the most recently updated row and the outcome
+  reports it; remove/update, which edit, refuse ambiguity with
+  candidates instead. Revive beats create everywhere - the learned
+  section and purchase history stay with the product.
 
 Machine-chosen sections (the model filing an item via the
 `section` param) stamp `section_source: 'auto'` - the same
