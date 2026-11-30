@@ -58,11 +58,11 @@ unaffected.
   `CustomEvent` (`nak:recipes:changed`) so tools stay UI-unaware - its
   handler calls `loadRecipes`, i.e. a tool mutation resets the list to
   the top rather than trying to patch a row in the middle of a page.
-- `src/lib/tools/recipe_*.schema.ts` — the eleven LLM tools' wire
+- `src/lib/tools/recipe*.schema.ts` — the recipe tools' wire
   schemas (name, description, JSON Schema parameters). Schema only;
   the browser never executes a recipe tool.
 - `supabase/functions/venice/tools/recipes.ts` (the recipe combination
-tool - one op-switch def over list / get / save / delete),
+  tool - one op-switch def over list / get / save / delete),
   `recipe_photos.ts` (the photo combination tool - one op-switch
   def over attach/remove/reorder/label), and
   `recipe_records.ts` (the cooking-log combination tool - one
@@ -72,7 +72,7 @@ tool - one op-switch def over list / get / save / delete),
   `_recipe_helpers.ts` holds `readRecipePhotoMeta`, the "newest
   version's link set" read that the get op and the save op's edit form
   both answer photo questions with. Mutating tools reach the UI
-  through the realtime relay, not `notifyCookbookChanged` - see the
+  through the realtime relay, not a direct `emitCookbookChange` - see the
   relay gotcha below.
 - `src/lib/supabase.ts` — `Recipe`, `RecipeVersion`, `RecipePhoto`,
   `RecipePhotoMeta`, `RecipePhotoInput`, and `RecipeRecord` types +
@@ -667,8 +667,9 @@ keystrokes; the LLM tool path keeps using `listRecipes`.
 
 ## Interactions
 
-- **Tools** (`./tools.md`) — fourteen recipe tools registered in
-  `src/lib/tools/index.ts`'s `TOOLS` array. Every tool is declared
+- **Tools** (`./tools.md`) — the recipe tools, grouped in the
+  `cooking` toolbox and registered in `src/lib/tools/index.ts`'s
+  `TOOLS` array. Every tool is declared
   on every request (there is no gating mechanism), so they appear in
   the system-prompt catalog automatically.
 - **Chat** (`./chat.md`) — hosts the Cookbook panel, the drawer tab,
