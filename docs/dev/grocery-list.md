@@ -89,7 +89,7 @@ owns current reality.
   query), the OPTIMISTIC check-off flow
   (`toggleGroceryProductOnList` + `pendingToggles` + `writeError`),
   and a post-load reconcile that re-asserts in-flight optimistic
-  rows. `loadGroceries`.
+  rows.
 - `src/lib/grocery-events.ts` - the rune-free event bus
   (`nak:grocery:changed`): `emitGroceryChange` / `onGroceryChange`.
   Mirrors `cookbook-events.ts`.
@@ -550,8 +550,9 @@ Deployed via its own line in `deploy.yml`.
 - **LLM tools** (`./tools.md`) - the `grocery` combination tool
   (list / add / remove / update), added 2026-11-12 after shipping
   tool-less deliberately. Its writes are covered by the realtime
-  relay like any other writer; its recipe-context adds link
-  `recipe_id` so the invalidation trigger cleans them up; its
+  relay like any other writer; it never creates recipe-linked
+  products (a passed `recipe_id` is refused - recipe ingredients
+  are user-added from the recipe's checkboxes); its
   un-plan boundary (never stamp a purchase) is pinned in the tool
   contract and the toolbox description.
 

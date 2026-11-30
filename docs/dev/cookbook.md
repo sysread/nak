@@ -80,9 +80,8 @@ unaffected.
   updateRecipe / deleteRecipe / getRecipe / listRecipes /
   listRecipesPage / listUpcomingRecipes / listFavoriteRecipes /
   listRecipeVersions / getRecipeVersion / revertRecipe /
-  upsertRecipeImage / listRecipePhotos / listRecipePhotoMeta /
-  listRecipeVersionPhotoInputs / attachRecipePhotos /
-  removeRecipePhotos / reorderRecipePhotos / setRecipePhotoLabels`
+  upsertRecipeImage / uploadRecipeImageObject / listRecipePhotos /
+  listRecipeVersionPhotoInputs`
   methods, plus the recipe-record slice (`listRecipeRecords /
   createRecipeRecord / updateRecipeRecord / deleteRecipeRecord /
   countRecipeRecords / fetchRecipeTitles / searchRecipeRecords`).
@@ -93,10 +92,13 @@ unaffected.
   so the parent row, the history snapshot, and any photo links land
   in one transaction. Both versioned RPCs accept a parallel-indexed
   `p_image_labels text[]` alongside `p_image_ids` so a save lands
-  the photo set, ordering, AND captions atomically. The photo-only
-  mutations (`attachRecipePhotos` etc.) call dedicated single-
-  purpose RPCs that wrap "snapshot a new version + write its links"
-  atomically; `setRecipePhotoLabels` is the caption-edit verb.
+  the photo set, ordering, AND captions atomically - the browser's
+  photo edits ride the `photos: RecipePhotoInput[]` param on those
+  RPCs, not dedicated photo verbs. The dedicated
+  `recipe_attach_photos` / `recipe_set_photo_labels` RPCs exist for
+  the edge tool's `recipe_photos` combo (attach / remove / reorder /
+  label), which writes against the service role; the caption-edit
+  verb is its label op.
 - `src/screens/Cookbook.svelte` — three-pane inline panel (list, detail,
   edit; it renders in the chat shell's main area, not a modal).
   Mirrors `Settings.svelte`'s shell / escape / click-outside-
