@@ -65,10 +65,14 @@ actually choose and call the tool.
     ```
 
 12. Ask: `Rename the paper towels to "kitchen roll".` (paper towels
-    is standalone, so this should SUCCEED). Then, from any recipe
-    with ingredients, ask: `Add the eggs from <that recipe> to my
-    list`, wait for the reply, then ask:
-    `Rename the eggs to "farm eggs".`
+    is standalone, so this should SUCCEED).
+13. In the Cookbook, open any recipe with ingredients and tick one
+    ingredient's checkbox (say `eggs`) so a RECIPE-LINKED product
+    exists on the list. Then ask: `Rename the eggs to "farm eggs".`
+14. Ask: `Add the eggs from <that recipe> to my list.`
+15. Put a standalone `flour` on the list (add input, or a checkbox
+    on a DIFFERENT recipe whose ingredient is also `flour`). Then
+    ask: `Take the flour off the list.`
 
 ## Expected
 
@@ -108,9 +112,21 @@ actually choose and call the tool.
   manual tap (timestamp ~= now); the In-cart / Acquired surface
   shows it.
 - **12** - the standalone rename succeeds (row renamed in the
-  panel); the recipe-linked rename is REFUSED with the trade named
+  panel).
+- **13** - the recipe-linked rename is REFUSED with the trade named
   (recipe checkbox + cleanup depend on the name), and the eggs row
   keeps its name.
+- **14** - NO grocery add call is made: the recipe-separation rule
+  says recipe ingredients are added by the user from the recipe's
+  checkboxes, so the model tells the user that instead. (A
+  `recipe_id` passed to add is refused with the same message; the
+  model must not retry around it. The pre-change baseline caught
+  the model silently dropping the field and creating a standalone
+  look-alike product - the failure this step guards against.)
+- **15** - the tool REFUSES the ambiguous remove and lists BOTH
+  candidates (the standalone staple and the recipe product) so the
+  user - or the model, on a follow-up with an explicit id - can
+  pick. No row is removed by the refused call.
 
 ## Cleanup
 
