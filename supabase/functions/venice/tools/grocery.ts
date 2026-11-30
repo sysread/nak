@@ -407,42 +407,37 @@ async function addOp(args: Record<string, unknown>, ctx: ToolContext) {
     });
   }
 
-  // Optional recipe linkage: validated up front so a bad id costs one
-  // round trip, not a per-item one.
-  let recipe: { id: string; title: string } | null = null;
-  const recipeId = typeof args.recipe_id === 'string' ? args.recipe_id.trim() : '';
-  if (recipeId) {
-    // RLS OFF: filter by userId.
-    const { data, error } = await ctx.adminClient
-      .from('recipes')
-      .select('id, title')
-      .eq('user_id', ctx.userId)
-      .eq('id', recipeId)
-      .maybeSingle();
-    if (error) throw new Error(`recipeLookup failed: ${error.message}`);
-    if (!data) errs.add('recipe_id does not match one of your recipes');
-    else recipe = { id: data.id as string, title: data.title as string };
+  // recipe_id is refused, not silently ignored: the model tried to
+  // link a recipe (2026-11-29 baseline) and needs to learn in the
+  // same turn that recipe ingredients reach the list only through
+  // the user's checkboxes in the Cookbook. The property stays
+  // declared in the schema - removing it would die in the central
+  // validator with a generic "unrecognized parameter" error before
+  // this message could reach the model (the rejectRating pattern).
+  if (typeof args.recipe_id === 'string' && args.recipe_id.trim()) {
+    errs.add(
+      'recipe_id is not supported: recipe ingredients are added by ' +
+        'the user, by ticking the ingredient checkboxes on the recipe ' +
+        "in the Cookbook - tell the user that instead of calling add. " +
+        'add is for the user\'s own items only, and only when they ask.',
+    );
   }
   errs.throwIfAny();
 
   // One fetch of the catalog; the probe matches in JS below.
   const catalog = await fetchCatalog(ctx);
 
-  // Tiered name probe, revive-before-create. The tiers are
-  // asymmetric ON PURPOSE, mirroring the browser surfaces each
-  // context parallels:
-  //   - adding for a recipe probes that recipe's products first (the
-  //     checkbox bridge's scope) then standalone staples - but never
-  //     another recipe's product, because recipe products live and
-  //     die with their recipe's cooklang (the invalidation trigger),
-  //     and reviving a foreign recipe's row would silently cross
-  //     that cleanup boundary;
-  //   - a standalone add probes standalone products first, then any
-  //     product catalog-wide (the sidebar checkbox revives whatever
-  //     row it shows).
-  // Within the winning tier, multiple name matches resolve to the
-  // most recently updated row, reported as matched_name - add just
-  // needs an item on the list, unlike remove/update which edit and
+  // Standalone-only name probe, revive-before-create. Recipe-linked
+  // products are NEVER matched, in either direction: they live and
+  // die with their recipe's cooklang (the invalidation trigger), and
+  // recipe ingredients reach the list through the user's checkboxes,
+  // not through this tool. A standalone add that matches nothing
+  // creates a fresh standalone product - it does not borrow another
+  // recipe's row (the old tier-2 fallback is gone; the sidebar's
+  // tick-whatever-you-see parity never applied to a blind name
+  // match). Multiple standalone matches resolve to the most
+  // recently updated row, reported as matched_name - add just needs
+  // an item on the list, unlike remove/update which edit and
   // therefore refuse ambiguity.
   const results: Array<{
     name: string;
@@ -455,13 +450,7 @@ async function addOp(args: Record<string, unknown>, ctx: ToolContext) {
     const norm = normalizeGroceryName(item.name);
     const byName = (rows: CatalogRow[]) =>
       rows.filter((r) => normalizeGroceryName(r.name) === norm);
-    const tier1 = recipe
-      ? byName(catalog.filter((r) => r.recipe_id === recipe!.id))
-      : byName(catalog.filter((r) => r.recipe_id === null));
-    const tier2 = recipe
-      ? byName(catalog.filter((r) => r.recipe_id === null))
-      : byName(catalog.filter((r) => r.recipe_id !== null));
-    const pool = tier1.length > 0 ? tier1 : tier2;
+    const pool = byName(catalog.filter((r) => r.recipe_id === null));
 
     if (pool.length > 0) {
       const match = [...pool].sort((a, b) =>
@@ -489,21 +478,21 @@ async function addOp(args: Record<string, unknown>, ctx: ToolContext) {
       continue;
     }
 
-    // No match anywhere: create the product, then open its entry.
-    // A machine-chosen section stamps section_source 'auto' - the
-    // same provenance the browser's auto-sectioning agent gets; the
-    // classifier only ever touches null-source rows, so a user
-    // refiling later still wins.
+    // No match in the standalone catalog: create a fresh standalone
+    // product, then open its entry. A machine-chosen section stamps
+    // section_source 'auto' - the same provenance the browser's
+    // auto-sectioning agent gets; the classifier only ever touches
+    // null-source rows, so a user refiling later still wins.
     // RLS OFF: stamp user_id explicitly.
     const { data: created, error: insertErr } = await ctx.adminClient
       .from('grocery_products')
       .insert({
         user_id: ctx.userId,
         name: item.name,
-        note: item.note ?? (recipe ? `For ${recipe.title}` : null),
+        note: item.note ?? null,
         section_id: item.sectionId ?? null,
         section_source: item.sectionId ? 'auto' : null,
-        recipe_id: recipe ? recipe.id : null,
+        recipe_id: null,
       })
       .select('id');
     if (insertErr) {
