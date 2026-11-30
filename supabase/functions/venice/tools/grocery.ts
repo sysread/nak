@@ -21,10 +21,10 @@
 // the shopping-trip "In cart" split. There is deliberately no
 // purchase op (docs/dev/planned-changes.md carries the deferral).
 //
-// No RPCs: the recipe combo's write path rides RPCs that take an
-// explicit p_user_id, but no user-facing grocery CRUD RPC takes one
-// - the grocery RPCs resolve the caller from auth.uid(), which is
-// null under the service key. Every op here is direct table writes
+// The entry-opening write path rides the open_grocery_list_entry RPC
+// (which takes an explicit p_user_id; the grocery RPCs that resolve
+// the caller from auth.uid() are null under the service key, but this
+// one is parameterized). Everything else here is direct table writes
 // plus the view read.
 //
 // Per-op required fields (id XOR name on remove/update, per-item
@@ -162,26 +162,26 @@ function toItem(row: ItemRow, sections: SectionRow[]) {
 }
 
 /**
- * Open (or re-open) the product's list entry. Mirror of openEntry in
- * src/lib/supabase/grocery.ts: 23505 = unique_violation on the
- * one-open-entry-per-product partial index, meaning the product is
- * already on the list from a concurrent surface - which is the state
- * the caller wanted, not an error.
+ * Open (or re-open) the product's list entry via the shared
+ * open_grocery_list_entry RPC (supabase/schema.sql) - the one writer
+ * every surface funnels through. Its `on conflict do nothing` carries
+ * the tolerance this copy used to enforce by checking 23505: the
+ * product already on the list from a concurrent surface is the state
+ * the caller wanted, not an error. Null count/unit inherit the
+ * product's most recent entry's amount.
  */
 async function openEntry(
   ctx: ToolContext,
   productId: string,
   qty: { count: string | null; unit: string | null },
 ): Promise<void> {
-  const { error } = await ctx.adminClient.from('grocery_list_entries').insert({
-    user_id: ctx.userId,
-    product_id: productId,
-    count: qty.count,
-    unit: qty.unit,
+  const { error } = await ctx.adminClient.rpc('open_grocery_list_entry', {
+    p_user_id: ctx.userId,
+    p_product_id: productId,
+    p_count: qty.count,
+    p_unit: qty.unit,
   });
-  if (error && error.code !== '23505') {
-    throw new Error(`openGroceryEntry failed: ${error.message}`);
-  }
+  if (error) throw new Error(`openGroceryEntry failed: ${error.message}`);
 }
 
 // One fetch of the user's catalog for name-based matching. The

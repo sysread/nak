@@ -436,7 +436,7 @@ export async function createGroceryProduct(
   return product;
 }
 
-/** Insert an open entry, tolerating one already being open. */
+/** Open the product's entry via the shared entry-opening RPC. */
 async function openEntry(
   client: SupabaseClient,
   userId: string,
@@ -444,18 +444,15 @@ async function openEntry(
   qty: { count: string | null; unit: string | null },
   signal?: AbortSignal
 ): Promise<void> {
-  let q = client.from('grocery_list_entries').insert({
-    user_id: userId,
-    product_id: productId,
-    count: qty.count,
-    unit: qty.unit,
+  let q = client.rpc('open_grocery_list_entry', {
+    p_user_id: userId,
+    p_product_id: productId,
+    p_count: qty.count,
+    p_unit: qty.unit,
   });
   if (signal) q = q.abortSignal(signal);
   const { error } = await q;
-  // 23505 = unique_violation on the one-open-entry-per-product index:
-  // the product is already on the list (a concurrent add from another
-  // surface), which is the state the caller wanted - not an error.
-  if (error && error.code !== '23505') throw new SupabaseError(error.message);
+  if (error) throw new SupabaseError(error.message);
 }
 
 /**

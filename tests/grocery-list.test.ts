@@ -210,16 +210,19 @@ describe('canCreateGroceryItem', () => {
   it('refuses a name already on the list', () => {
     expect(canCreateGroceryItem('MILK', suggestions, onList)).toBe(false);
   });
-  it('CURRENT BEHAVIOR: a same-name recipe product counts as a collision (M2 flips this)', () => {
-    // MILESTONE-2 PIN: after the recipe-separation change the create
-    // affordance must ignore recipe-linked rows, so a standalone
-    // "butter" stays creatable while a recipe's "butter" exists.
+  it('ignores recipe products: a shared name never hides the create action', () => {
+    // Recipe-separation: a recipe-linked "butter" is not the user's
+    // own item, so a standalone "butter" stays creatable.
     const recipeRow = item({
       name: 'butter',
       recipe_id: 'rec-1',
       recipe_title: 'Cornbread',
     });
-    expect(canCreateGroceryItem('butter', [recipeRow], [])).toBe(false);
+    expect(canCreateGroceryItem('butter', [recipeRow], [])).toBe(true);
+    // ...while a same-name standalone row still collides.
+    expect(
+      canCreateGroceryItem('butter', [item({ name: 'butter' })], [])
+    ).toBe(false);
   });
 });
 
@@ -414,7 +417,7 @@ describe('partitionIngredientsForAdd', () => {
       ['flour', { id: 'f1', onList: true }],
       ['eggs', { id: 'e1', onList: false }],
     ]);
-    const { reviveIds, create } = partitionIngredientsForAdd(
+    const { revive, create } = partitionIngredientsForAdd(
       [
         ingredient({ name: 'Flour' }),
         ingredient({ name: 'eggs' }),
@@ -423,14 +426,13 @@ describe('partitionIngredientsForAdd', () => {
       ],
       entries
     );
-    expect(reviveIds).toEqual(['e1']);
+    expect(revive).toEqual([
+      { id: 'e1', ingredient: ingredient({ name: 'eggs' }) },
+    ]);
     expect(create.map((i) => i.name)).toEqual(['salt']);
   });
 
-  it('CURRENT BEHAVIOR: same-name ingredients collapse, first occurrence wins (M2 pins the amount)', async () => {
-    // MILESTONE-2 PIN: the plan documents first-occurrence-wins for
-    // same-name ingredients; when revive carries amounts, the first
-    // occurrence's amount is the one that reaches the entry.
+  it('same-name ingredients collapse, first occurrence wins', async () => {
     const { partitionIngredientsForAdd } = await import(
       '../src/lib/ui/grocery-list'
     );
@@ -444,6 +446,22 @@ describe('partitionIngredientsForAdd', () => {
     expect(create).toHaveLength(1);
     expect(create[0]!.qty).toBe('1');
     expect(create[0]!.unit).toBe('tbsp');
+  });
+});
+
+describe('groceryQtyFromIngredient', () => {
+  it('carries the cooklang qty/unit verbatim as the open-entry payload', async () => {
+    const { groceryQtyFromIngredient } = await import(
+      '../src/lib/ui/grocery-list'
+    );
+    expect(
+      groceryQtyFromIngredient(ingredient({ name: 'rice', qty: '1/2', unit: 'cup' }))
+    ).toEqual({ count: '1/2', unit: 'cup' });
+    // An amount-less ingredient inherits via the entry-opening RPC.
+    expect(groceryQtyFromIngredient(ingredient({ name: 'salt' }))).toEqual({
+      count: null,
+      unit: null,
+    });
   });
 });
 
