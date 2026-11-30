@@ -1,7 +1,8 @@
 # Grocery recipe-separation plan
 
-Status: REFINING - round 1 (deep-mode lens fan-out) folded in,
-round 2 (fresh reviewer) dispatched. Prerequisite for
+Status: REFINED - two rounds complete (round 1: seven-lens
+fan-out; round 2: fresh reviewer, both audits PASS after
+revision). Prerequisite for
 [`recipe-scaling-plan.md`](./recipe-scaling-plan.md).
 
 ## SYNOPSIS
@@ -146,22 +147,29 @@ recipe's CURRENT amount at add time:
 ### B1. The entry-opening RPC (covers sidebar, panel, tool, and any future writer)
 
 Opening a list entry becomes one SQL function in `schema.sql`,
-`public.open_grocery_list_entry(user_id, product_id, count, unit)`:
+`public.open_grocery_list_entry(p_user_id, p_product_id, p_count,
+p_unit)`:
 
 ```sql
 insert into grocery_list_entries (user_id, product_id, count, unit)
   select p_user_id, p_product_id
-       , coalesce(p_count, last_entry.count)
-       , coalesce(p_unit, last_entry.unit)
-    from ... the product's newest entry ...
+       , coalesce(p_count, (select entry.count from ... newest entry ...))
+       , coalesce(p_unit,  (select entry.unit from ... newest entry ...))
       on conflict do nothing;
 ```
 
+- The inherit reads come from scalar subqueries, not a from-clause
+  join: a product with no prior entry must still insert (with
+  nulls inherited as null), not silently no-op. First-time creates
+  call this RPC immediately after the product insert
+  (`grocery.ts:432`), so the empty-history case is the common one.
 - `coalesce` (the compact `case`) inherits the previous entry's
   amount per column when the caller passes null - so a sidebar
   tick, a panel revive, or a tool add that carries no amount
-  reuses the product's last amount. The recipe checkbox paths
-  pass an explicit amount and are unaffected.
+  reuses the product's last amount. The recipe checkbox paths pass
+  an explicit amount when the ingredient HAS one; an ingredient
+  with no amount (`@salt`) passes null and inherits, which is the
+  wanted behavior for a re-add of a quantity-less staple.
 - **Why a function and not a trigger** (user, 2026-11-30): a
   trigger is action at a distance - the behavior lives only in
   `schema.sql`, and every call site needs a comment that must
@@ -178,16 +186,27 @@ insert into grocery_list_entries (user_id, product_id, count, unit)
   (`src/lib/supabase/grocery.ts:440-459` and the edge twin,
   `grocery.ts:171-185`) are replaced by calls to the RPC - the
   logic is said once, in SQL. `setProductOnList` keeps its
-  signature and forwards.
+  signature and forwards; all its callers
+  (`Cookbook.svelte:1334,1257-1258`, `GroceryList.svelte:169`,
+  `grocery-store.svelte.ts:250-255`, `Groceries.svelte:435`) are
+  covered unchanged.
 - The product's "newest entry" reads by most recent `added_at`
   regardless of state (the last purchase is the natural last
-  amount).
-- User scoping follows the repo's RPC conventions (invoker,
-  user-scoped; the service-role edge call passes its `ctx.userId`
-  explicitly). The `schema-dml-columns` guardrail test scans
-  function bodies, but plpgsql bodies are otherwise unvalidated by
-  sync - the RPC must be exercised by the QA run, not trusted to a
-  green sync.
+  amount). No index on `(product_id, added_at)` exists today; add
+  `grocery_list_entries_product_added_idx` in the same change (the
+  inherit lookup is on every revive path).
+- Grants, both sides call this RPC: `grant execute ... to
+  authenticated` (browser, per the `mark_second_thoughts_acted`
+  precedent, `schema.sql:1177-1179`) and `grant execute ... to
+  service_role` (edge). Supabase revokes EXECUTE from PUBLIC on
+  functions, so a missing browser grant fails the call at
+  PostgREST. SECURITY INVOKER; the browser passes its `auth.uid()`
+  as `p_user_id` under RLS, the edge passes its `ctx.userId` under
+  the service-role bypass (the `consolidate_memories` pattern,
+  `schema.sql:2424-2441`). The `schema-dml-columns` guardrail test
+  scans function bodies, but plpgsql bodies are otherwise
+  unvalidated by sync - the RPC must be exercised by the QA run,
+  not trusted to a green sync.
 
 ### C. The chat tool cannot add recipe ingredients
 
@@ -212,17 +231,22 @@ the 2026-11-29 row.
 - Every product `add` creates is standalone; the recipe lookup
   (`grocery.ts:410-425`) and the recipe branch of the probe go.
 - Description rewrites, all in `src/lib/tools/grocery.schema.ts`:
-  the tool description's recipe sentence (lines 96-98), the item
-  note's "defaults to 'For <title>'" text (lines 189-195), and the
-  `recipe_id` property description (lines 209-216). New wording:
-  recipe ingredients are added by the user from the recipe's
-  checkboxes in the Cookbook; when the user wants a recipe's
-  ingredients on the list, tell them that instead of calling add;
-  add items only when the user asks (the 2026-11-29 turn added a
-  list unprompted). `formatGroceryArgs` keeps `recipe_id` in its
-  key list (line 46) so a refused call still renders its argument.
-- The tier-probe comment blocks (`grocery.ts:41-50`, `431-446`)
-  are rewritten to the standalone-only rule.
+  the tool description's recipe sentence (lines 96-98) and its
+  revive sentence (lines 92-95, "an EXISTING catalog product is
+  revived" becomes standalone-only), the item note's "defaults to
+  'For <title>'" text (lines 189-195), and the `recipe_id`
+  property description (lines 209-216). New wording: recipe
+  ingredients are added by the user from the recipe's checkboxes
+  in the Cookbook; when the user wants a recipe's ingredients on
+  the list, tell them that instead of calling add; add items only
+  when the user asks (the 2026-11-29 turn added a list unprompted).
+  `formatGroceryArgs` keeps `recipe_id` in its key list (line 46)
+  so a refused call still renders its argument.
+- Comment rewrites in `supabase/functions/venice/tools/grocery.ts`:
+  the tier-probe comment block (`grocery.ts:431-446`) and the file
+  header's "No RPCs" note (`grocery.ts:24-28`, which B1 makes
+  false). The header comment at lines 41-50 is the schema-caps
+  mirror note, NOT a tier comment; leave it alone.
 - `remove` and `update` keep working on recipe products as today
   (un-plan, note, section, quantity; rename already refused,
   `grocery.ts:671-675`).
