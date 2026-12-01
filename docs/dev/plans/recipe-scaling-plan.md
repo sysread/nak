@@ -269,6 +269,7 @@ that local parse as-is (no change to the current code path);
 Scaled runs `scaleRecipe` on it first and feeds the SCALED AST
 into the existing `recipeToPlainText` / `recipeToMarkdown`
 renderers. Scale == 1 copies straight through with no modal.
+
 - **The records ZIP keeps authored size by design**: the
   cooking-log ZIP's `recipe.md` (`buildRecipeMarkdown`,
   `src/lib/recipe-records-export.ts:65`) renders the recipe as
