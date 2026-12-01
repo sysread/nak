@@ -171,8 +171,10 @@ import surface). Browser-only; the edge never scales.
   cups` for the rounded `1 1/8`). Desktop: native hover tooltip.
   Mobile: a LONG-PRESS ON THE BADGE ITSELF opens a small inline
   dialog with the precise amount.
-  **The badge sits INSIDE the grocery `<label>`** (the amount span
-  is inside `cook-buy-label`, cooklang-render.ts:457), so a naive
+  **The badge sits INSIDE the grocery label element** (the amount
+  span
+  is inside the cook-buy-label class, cooklang-render.ts:457), so
+  a naive
   tap forwards to the checkbox (grocery add in list mode, used-mark
   in cooking mode). The detail pane's existing delegated click
   handler on each render container (the same seam that intercepts
