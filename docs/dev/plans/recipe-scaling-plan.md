@@ -111,8 +111,9 @@ scales):
   result was ROUNDED (snap moved it), the scaled ingredient carries
   `preciseQty`, and the HTML renderer emits a small badge after the
   amount (`<span class="cook-qty-approx">, a tilde-class glyph)
-  whose `title` attribute holds the precise amount (`1.125 cups`
-  for the rounded `1 1/8`). Desktop: native hover tooltip. Mobile:
+  whose HTML title attribute holds the precise amount (`1.125
+  cups` for the rounded `1 1/8`). Desktop: native hover tooltip.
+  Mobile:
   a LONG-PRESS ON THE BADGE ITSELF opens a small inline dialog with
   the precise amount - scoped to the badge element so it can never
   collide with the grocery-checkbox tap on the row. Plain-text and
