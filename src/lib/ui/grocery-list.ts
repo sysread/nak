@@ -171,9 +171,11 @@ const DETAIL_SEPARATOR = ' \u00b7 ';
  * rather than an empty line.
  *
  * The recipe title is dropped when the note is exactly the
- * `"For <title>"` string the Cookbook ingredient checkbox writes -
+ * `"For <title>"` string historical recipe-checkbox writes stamped -
  * that note already names the recipe, and printing both stutters
- * ("For Chili . Chili").
+ * ("For Chili . Chili"). New checkbox adds write no note (the title
+ * column carries it), but the dedupe stays: it also keeps a
+ * user-written "For Chili" note from doubling the title.
  *
  * These three parts share one line because the item NAME owns the
  * line above it: a long name has to wrap in full rather than get
@@ -218,9 +220,12 @@ export function canCreateGroceryItem(
 ): boolean {
   const key = normalizeGroceryName(query);
   if (key.length === 0) return false;
-  return ![...suggestions, ...onList].some(
-    (i) => normalizeGroceryName(i.name) === key
-  );
+  // Recipe products are not the user's own items - they live and die
+  // with their recipe's checkboxes, and a shared name must never hide
+  // the create action for a standalone item (the same stance
+  // searchGrocerySuggestions takes server-side).
+  const own = [...suggestions, ...onList].filter((i) => i.recipe_id === null);
+  return !own.some((i) => normalizeGroceryName(i.name) === key);
 }
 
 /**
@@ -578,15 +583,18 @@ export function recipeCheckboxItemIds(
  * Plan the "add all ingredients" batch: which existing products to
  * revive (present but off the list) and which ingredients need a
  * fresh product, deduped by normalized name so a recipe that
- * mentions @butter twice adds it once. Already-on-list products are
- * skipped - the batch is idempotent, so mashing the button is
- * harmless.
+ * mentions @butter twice adds it once (the FIRST occurrence's
+ * amount is the one that reaches the entry - see
+ * groceryQtyFromIngredient). Already-on-list products are skipped -
+ * the batch is idempotent, so mashing the button is harmless.
+ * Revive carries the matched ingredient through so the caller can
+ * open the entry with the recipe's current amount.
  */
 export function partitionIngredientsForAdd(
   ingredients: readonly Ingredient[],
   entries: ReadonlyMap<string, RecipeCheckboxItem>
-): { reviveIds: string[]; create: Ingredient[] } {
-  const reviveIds: string[] = [];
+): { revive: Array<{ id: string; ingredient: Ingredient }>; create: Ingredient[] } {
+  const revive: Array<{ id: string; ingredient: Ingredient }> = [];
   const create: Ingredient[] = [];
   const seen = new Set<string>();
   for (const ing of ingredients) {
@@ -595,18 +603,37 @@ export function partitionIngredientsForAdd(
     seen.add(key);
     const entry = entries.get(key);
     if (entry === undefined) create.push(ing);
-    else if (!entry.onList) reviveIds.push(entry.id);
+    else if (!entry.onList) revive.push({ id: entry.id, ingredient: ing });
   }
-  return { reviveIds, create };
+  return { revive, create };
+}
+
+/**
+ * The grocery-list amount for a recipe ingredient: the cooklang
+ * qty/unit verbatim as an open-entry payload. Same-name ingredients
+ * collapse upstream (first occurrence wins), so this pair is the
+ * plan-documented amount rule - and the seam the recipe-scaling
+ * feature will multiply through. Data-side only; the display-side
+ * formatter is itemQuantityLabel. An ingredient with no amount
+ * returns nulls, which the entry-opening RPC reads as "inherit the
+ * previous entry's amount".
+ */
+export function groceryQtyFromIngredient(ingredient: Ingredient): {
+  count: string | null;
+  unit: string | null;
+} {
+  return { count: ingredient.qty, unit: ingredient.unit };
 }
 
 /**
  * Build the createGroceryProduct payload for a checked recipe
  * ingredient: name and cooklang quantity/unit verbatim (free-form
- * text by design; the quantity lands on the product's open entry),
- * a note naming the source recipe, and the recipe link that scopes
- * the product to the invalidation trigger. Section is left null
- * (unfiled) - the shopper files it later if they care.
+ * text by design; the quantity lands on the product's open entry)
+ * and the recipe link that scopes the product to the invalidation
+ * trigger. No note: the row's `recipe_title` (grocery_products_view)
+ * already names the recipe on every surface, and a written note goes
+ * stale on a rename. Section is left null (unfiled) - the shopper
+ * files it later if they care.
  */
 export function groceryProductFromIngredient(
   ingredient: Ingredient,
@@ -615,14 +642,13 @@ export function groceryProductFromIngredient(
   name: string;
   count: string | null;
   unit: string | null;
-  note: string;
+  note: null;
   recipe_id: string;
 } {
   return {
     name: ingredient.name,
-    count: ingredient.qty,
-    unit: ingredient.unit,
-    note: `For ${recipe.title}`,
+    ...groceryQtyFromIngredient(ingredient),
+    note: null,
     recipe_id: recipe.id,
   };
 }

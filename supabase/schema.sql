@@ -4411,6 +4411,11 @@ create index if not exists grocery_list_entries_user_acquired_idx
   on public.grocery_list_entries (user_id, acquired_at desc)
   where acquired_at is not null;
 
+-- The entry-opening RPC's amount-inherit lookup: most recent entry
+-- per product.
+create index if not exists grocery_list_entries_product_added_idx
+  on public.grocery_list_entries (product_id, added_at desc);
+
 alter table public.grocery_list_entries enable row level security;
 
 drop policy if exists "grocery_list_entries are self-selectable" on public.grocery_list_entries;
@@ -4428,6 +4433,60 @@ create policy "grocery_list_entries are self-updatable" on public.grocery_list_e
 drop policy if exists "grocery_list_entries are self-deletable" on public.grocery_list_entries;
 create policy "grocery_list_entries are self-deletable" on public.grocery_list_entries
   for delete using (auth.uid() = user_id);
+
+-- The ONE way every surface opens a list entry (the browser's
+-- setProductOnList, the recipe checkbox bridge, the edge grocery
+-- tool). An amount-less revive - a sidebar tick or panel re-list has
+-- no recipe text in hand - inherits the product's most recent
+-- entry's amount via the coalesce reads; the recipe checkbox paths
+-- pass the recipe's CURRENT amount explicitly, and a quantity-less
+-- ingredient passes null and inherits on a re-add. A named function
+-- rather than a trigger so the inherit behavior is visible at every
+-- call site; scalar subqueries (not a from-clause join) so a product
+-- with no entry history still inserts. on conflict do nothing
+-- carries the 23505 tolerance the TS copies used to enforce: a
+-- concurrent surface already opened the entry, which is the state
+-- the caller wanted. SECURITY INVOKER: the browser call runs under
+-- the caller's RLS (entries are self-insertable/self-selectable);
+-- the edge function's service role bypasses it and passes its
+-- user_id explicitly.
+create or replace function public.open_grocery_list_entry(
+  p_user_id uuid,
+  p_product_id uuid,
+  p_count text,
+  p_unit text
+)
+returns void
+language sql
+security invoker
+as $$
+  insert into public.grocery_list_entries (user_id, product_id, count, unit)
+    select p_user_id
+         , p_product_id
+         , coalesce(p_count, (
+             select e.count
+               from public.grocery_list_entries e
+              where e.product_id = p_product_id
+              order by e.added_at desc
+              limit 1
+           ))
+         , coalesce(p_unit, (
+             select e.unit
+               from public.grocery_list_entries e
+              where e.product_id = p_product_id
+              order by e.added_at desc
+              limit 1
+           ))
+      -- The arbiter predicate must name the partial index's predicate
+      -- explicitly: a partial unique index is not inferable by a bare
+      -- on conflict do nothing.
+      on conflict (product_id) where acquired_at is null do nothing;
+$$;
+
+-- Called by the browser (authenticated) and the edge function
+-- (service_role) alike.
+grant execute on function public.open_grocery_list_entry(uuid, uuid, text, text)
+  to authenticated, service_role;
 
 -- Recipe-change invalidation. Ingredients are embedded in the recipe's
 -- cooklang markup, not discrete rows, so products key on the

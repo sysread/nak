@@ -158,11 +158,11 @@ Ladle into bowls and top with @fresh parsley{1/4%cup} and @sumac{1%tbsp}.
 Two entry points:
 
 - **The book icon in the sidebar footer.** Opens the full Cookbook
-  modal: list of every recipe you've saved, with detail and edit
+  panel: list of every recipe you've saved, with detail and edit
   panes.
 - **The Recipes tab in the conversation drawer.** Shows the same list
   next to your threads. Clicking a recipe opens it in the Cookbook
-  modal on the detail pane.
+  panel on the detail pane.
 
 ## Adding a recipe
 

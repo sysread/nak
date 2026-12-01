@@ -87,15 +87,18 @@ export const grocerySchema = {
     "section filter ('Other' = the unfiled intake bucket), status " +
     "'on_list' (default) | 'acquired' (recent purchases, a recency " +
     "window) | 'all' (the whole catalog, alphabetical); returns items " +
-    'plus the section names. add: put items on the list - items is an ' +
-    'array of {name (required), count, unit, note, section}; ' +
-    'idempotent: an item already on the list is reported as such, and ' +
-    'an EXISTING catalog product is revived (its learned section and ' +
-    'purchase history kept) instead of duplicated; section must be an ' +
-    "existing section name ('Other' or omitted = leave unfiled for " +
-    'the user to file); pass recipe_id when adding a recipe\'s ' +
-    "ingredients so items stay linked to it (a missing note defaults " +
-    "to 'For <title>'). remove: take one item OFF the list by id or " +
+    'plus the section names. add: put the user\'s OWN items on the ' +
+    'list - items is an array of {name (required), count, unit, ' +
+    'note, section}; idempotent: an item already on the list is ' +
+    'reported as such, and an EXISTING standalone product is revived ' +
+    '(its learned section and purchase history kept) instead of ' +
+    'duplicated; section must be an existing section name (\'Other\' ' +
+    'or omitted = leave unfiled for the user to file). Recipe ' +
+    'ingredients are NEVER added through this tool: the user adds ' +
+    'them by ticking the ingredient checkboxes on the recipe in the ' +
+    'Cookbook - when the user wants a recipe\'s ingredients on the ' +
+    'list, tell them that instead of calling add. Only add items ' +
+    'when the user asks. remove: take one item OFF the list by id or ' +
     'name - an un-plan, NOT a purchase (the user checks items off ' +
     'themselves in the app; only real buys belong to purchase ' +
     'history); reports honestly when nothing matched. update: edit one ' +
@@ -190,8 +193,8 @@ export const grocerySchema = {
               type: 'string',
               maxLength: MAX_GROCERY_NOTE_CHARS,
               description:
-                'Optional note. Defaults to "For <title>" when ' +
-                'recipe_id is given and no note is provided.',
+                'Optional note carried verbatim onto a newly created ' +
+                'item (no default is applied).',
             },
             section: {
               type: 'string',
@@ -209,10 +212,10 @@ export const grocerySchema = {
       recipe_id: {
         type: 'string',
         description:
-          'add only. Optional recipe UUID - pass it when adding a ' +
-          "recipe's ingredients so the created items stay linked to " +
-          'it (they are cleaned up automatically when the recipe ' +
-          'changes).',
+          'NOT SUPPORTED on add: passing it is refused. Recipe ' +
+          'ingredients are added by the user, by ticking the ' +
+          'ingredient checkboxes on the recipe in the Cookbook - ' +
+          'never through this tool.',
       },
       rename: {
         type: 'string',

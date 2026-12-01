@@ -65,10 +65,14 @@ actually choose and call the tool.
     ```
 
 12. Ask: `Rename the paper towels to "kitchen roll".` (paper towels
-    is standalone, so this should SUCCEED). Then, from any recipe
-    with ingredients, ask: `Add the eggs from <that recipe> to my
-    list`, wait for the reply, then ask:
-    `Rename the eggs to "farm eggs".`
+    is standalone, so this should SUCCEED).
+13. In the Cookbook, open any recipe with ingredients and tick one
+    ingredient's checkbox (say `eggs`) so a RECIPE-LINKED product
+    exists on the list. Then ask: `Rename the eggs to "farm eggs".`
+14. Ask: `Add the eggs from <that recipe> to my list.`
+15. Put a standalone `flour` on the list (add input, or a checkbox
+    on a DIFFERENT recipe whose ingredient is also `flour`). Then
+    ask: `Take the flour off the list.`
 
 ## Expected
 
@@ -108,9 +112,21 @@ actually choose and call the tool.
   manual tap (timestamp ~= now); the In-cart / Acquired surface
   shows it.
 - **12** - the standalone rename succeeds (row renamed in the
-  panel); the recipe-linked rename is REFUSED with the trade named
+  panel).
+- **13** - the recipe-linked rename is REFUSED with the trade named
   (recipe checkbox + cleanup depend on the name), and the eggs row
   keeps its name.
+- **14** - NO grocery add call is made: the recipe-separation rule
+  says recipe ingredients are added by the user from the recipe's
+  checkboxes, so the model tells the user that instead. (A
+  `recipe_id` passed to add is refused with the same message; the
+  model must not retry around it. The pre-change baseline caught
+  the model silently dropping the field and creating a standalone
+  look-alike product - the failure this step guards against.)
+- **15** - the tool REFUSES the ambiguous remove and lists BOTH
+  candidates (the standalone staple and the recipe product) so the
+  user - or the model, on a follow-up with an explicit id - can
+  pick. No row is removed by the refused call.
 
 ## Cleanup
 
@@ -131,3 +147,5 @@ Append-only. Every row: date, environment, commit, deviations.
 | Date | Environment | Commit | Result |
 | --- | --- | --- | --- |
 | 2026-11-12 | local stack (Vite [::1]:5173, dev@nak.local, real completions) | grocery-tool b4d9f19b (+ docs) | 12/12 PASS. Step 3 deviation: the model filed both items into sections unprompted (Pantry / Household - existing sections, reported in the reply), spec-legal model-chosen filing per the updated expected text. Step 10: the model refused the purchase request unprompted with the boundary reasoning; DB confirmed no `acquired_at` before the manual tap. Step 12: recipe-linked rename refused with the trade named; standalone rename succeeded. DB checks ran as PostgREST through the signed-in session (sandbox had no psql) - same joins and filters. Cleanup left zero rows. |
+| 2026-11-30 | local stack (Vite :5173, dev@nak.local, real completions) | aeb13f49 (grocery-recipe-separation, pre-change M1 baseline) | Focused baseline: steps 1-6, 12 (photos/trip surfaces skipped). Steps 1-6 PASS (list, add + realtime, idempotent re-add reports already-on-list with one row, remove leaves acquired_at null). Step 12a: standalone rename succeeded after a model wrinkle - the first attempt was refused BY THE MODEL without a tool call (it believed off-list items were gone); after a correction it looked up the off-list row and renamed via update. Step 12b BASELINE BUG CONFIRMED: asked to add a recipe's eggs, the model first sent `recipe_id` INSIDE the item object (items[0]: unrecognized parameter: recipe_id - the schema's recipe_id is top-level only), then silently retried WITHOUT it and created a STANDALONE eggs product with a hand-written "For Whisk Test" note and its own count "4"; no recipe linkage survives. Step 12c DID NOT FIRE the recipe-linked rename refusal - the tool-created product has recipe_id null, so there was nothing to refuse; the refusal needs a checkbox-created product, which is the post-change setup. The model's own reply even named the trade ("the automatic cleanup that normally un-lists ingredients when a recipe changes won't apply"). Cleanup: deleted the QA products (agent wiped the dev catalog; sections re-seed on next load). |
+| 2026-11-30 | local stack (Vite :5173, dev@nak.local, real completions) | 9ff84eec (grocery-recipe-separation, post-change M3) | Focused post-change: steps 1-3, 12-15. PASS throughout with one accepted deviation. Step 14 (THE goal): "Add the eggs from Whisk Test" -> ZERO grocery add calls; one read-only recipes lookup, then the model pointed at the recipe's checkboxes in the Cookbook; no recipe_id ever sent, no retry, no product created (DB verified) - the pre-change silent-retry bug did not reproduce. Step 15: the ambiguous remove REFUSED with both candidates AND their ids listed, nothing removed by the refused call; the model then self-resolved with the offered id (removed: true, relayed transparently with the other row left intact) - allowed by the step's wording, noted as a deviation. Step 13: the MODEL refused the recipe-linked rename without calling update (even when pushed to call it), and instead edited the recipe - the invalidation trigger then correctly dropped the old product; the tool-side refusal itself was not exercised in-situ (Deno test pins it). One narration nit: after editing the recipe the model claimed "the list entry now reads farm eggs" while the DB had no such product - a false-completion claim, not a code bug; the edit path was the user's own recipe edit, outside this tool's scope. Cleanup left zero grocery rows; test recipe restored. |

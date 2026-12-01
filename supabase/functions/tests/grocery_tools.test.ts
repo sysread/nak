@@ -70,7 +70,13 @@ function fakeCtx(opts: Opts = {}): { ctx: ToolContext; queries: RecordedQuery[] 
       };
       return c;
     },
-    rpc: () => Promise.resolve({ data: [], error: null }),
+    rpc: (fn: string, args: Record<string, unknown>) => {
+      queries.push({
+        table: `rpc:${fn}`,
+        calls: [{ method: 'rpc', args: [args] }],
+      });
+      return Promise.resolve({ data: [], error: null });
+    },
   } as unknown as SupabaseClient;
 
   return {
@@ -261,11 +267,15 @@ Deno.test('grocery add: no catalog match creates the product, then opens its ent
   assertEquals(insertArgs.section_source, 'auto');
   assertEquals(insertArgs.recipe_id, null);
 
-  const entryInsert = queryOn(queries, 'grocery_list_entries')[0]!;
-  const entryArgs = callsOf(entryInsert, 'insert')[0]![0] as Record<string, unknown>;
-  assertEquals(entryArgs.product_id, 'p-new');
-  assertEquals(entryArgs.count, '2');
-  assertEquals(entryArgs.unit, 'kg');
+  // The entry rides the shared open_grocery_list_entry RPC (which
+  // inherits amounts on null); the RPC carries the 23505 tolerance
+  // the old direct insert checked by hand.
+  const entryRpc = queryOn(queries, 'rpc:open_grocery_list_entry')[0]!;
+  const entryArgs = callsOf(entryRpc, 'rpc')[0]![0] as Record<string, unknown>;
+  assertEquals(entryArgs.p_user_id, 'u-1');
+  assertEquals(entryArgs.p_product_id, 'p-new');
+  assertEquals(entryArgs.p_count, '2');
+  assertEquals(entryArgs.p_unit, 'kg');
 
   assertEquals(result.results, [
     { name: 'Flour', status: 'created', product_id: 'p-new' },
@@ -301,10 +311,10 @@ Deno.test('grocery add: off-list catalog match revives, keeping the learned sect
   // deliberately ignored on revival (browser add-all parity).
   assertEquals(queryOn(queries, 'grocery_products').length, 0);
 
-  const entryInsert = queryOn(queries, 'grocery_list_entries')[0]!;
-  const entryArgs = callsOf(entryInsert, 'insert')[0]![0] as Record<string, unknown>;
-  assertEquals(entryArgs.product_id, 'p-flour');
-  assertEquals(entryArgs.count, '1');
+  const entryRpc = queryOn(queries, 'rpc:open_grocery_list_entry')[0]!;
+  const entryArgs = callsOf(entryRpc, 'rpc')[0]![0] as Record<string, unknown>;
+  assertEquals(entryArgs.p_product_id, 'p-flour');
+  assertEquals(entryArgs.p_count, '1');
 
   assertEquals(result.results, [
     { name: 'Flour', status: 'revived', product_id: 'p-flour', matched_name: 'flour' },
@@ -374,120 +384,96 @@ Deno.test('grocery add: multi-match within the winning tier picks the most recen
   ]);
 });
 
-Deno.test('grocery add: recipe context probes that recipe then standalone, never a foreign recipe product', async () => {
-  // Catalog: lasagna's own flour (tier 1), a standalone flour (tier
-  // 2), and a DIFFERENT recipe's flour (never revived for this add).
-  const catalog = {
-    data: [
-      {
-        id: 'p-foreign', name: 'flour', recipe_id: 'r-other',
-        section_id: null, on_list: false,
-        updated_at: '2026-11-12T00:00:00Z',
-      },
-      {
-        id: 'p-standalone', name: 'flour', recipe_id: null,
-        section_id: 'sec-bakery', on_list: false,
-        updated_at: '2026-11-11T00:00:00Z',
-      },
-      {
-        id: 'p-lasagna', name: 'flour', recipe_id: 'r-lasagna',
-        section_id: null, on_list: false,
-        updated_at: '2026-10-01T00:00:00Z',
-      },
-    ],
-    error: null,
-  };
-
-  const tier1 = fakeCtx({
-    rows: {
-      grocery_sections: [SECTIONS],
-      recipes: [{ data: { id: 'r-lasagna', title: 'Lasagna' }, error: null }],
-      grocery_products_view: [catalog],
-    },
-  });
-  const tier1Result = (await run(
-    'add',
-    { recipe_id: 'r-lasagna', items: [{ name: 'flour' }] },
-    tier1.ctx,
-  )) as { results: Array<Record<string, unknown>> };
-  // The recipe's own product wins even though the standalone row is
-  // more recently updated - tier order beats recency.
-  assertEquals(tier1Result.results[0]!.product_id, 'p-lasagna');
-
-  const tier2 = fakeCtx({
-    rows: {
-      grocery_sections: [SECTIONS],
-      recipes: [{ data: { id: 'r-soup', title: 'Soup' }, error: null }],
-      grocery_products_view: [catalog],
-    },
-  });
-  const tier2Result = (await run(
-    'add',
-    { recipe_id: 'r-soup', items: [{ name: 'flour' }] },
-    tier2.ctx,
-  )) as { results: Array<Record<string, unknown>> };
-  // No tier-1 match for r-soup: the standalone staple revives, and
-  // the FOREIGN recipe's product - newest of all - does not.
-  assertEquals(tier2Result.results[0]!.product_id, 'p-standalone');
-});
-
-Deno.test('grocery add: standalone context probes standalone first, then any product', async () => {
-  const catalog = {
-    data: [
-      {
-        id: 'p-recipe', name: 'flour', recipe_id: 'r-lasagna',
-        section_id: null, on_list: false,
-        updated_at: '2026-11-12T00:00:00Z',
-      },
-      {
-        id: 'p-standalone', name: 'flour', recipe_id: null,
-        section_id: null, on_list: false,
-        updated_at: '2026-10-01T00:00:00Z',
-      },
-    ],
-    error: null,
-  };
+Deno.test('grocery add: recipe_id is refused with the checkbox message', async () => {
   const { ctx } = fakeCtx({
-    rows: {
-      grocery_sections: [SECTIONS],
-      grocery_products_view: [catalog],
-    },
+    rows: { grocery_sections: [SECTIONS] },
   });
 
-  const result = (await run('add', { items: [{ name: 'flour' }] }, ctx)) as {
-    results: Array<Record<string, unknown>>;
-  };
-  // Sidebar checkbox parity: a standalone add may revive a recipe
-  // product when no standalone variant exists - but standalone
-  // wins when both exist, regardless of recency.
-  assertEquals(result.results[0]!.product_id, 'p-standalone');
-});
-
-Deno.test('grocery add: recipe linkage defaults the note and stamps recipe_id on creates', async () => {
-  const { ctx, queries } = fakeCtx({
+  await assertRejects(
+    () => run('add', { recipe_id: 'r-lasagna', items: [{ name: 'flour' }] }, ctx),
+    Error,
+    'recipe_id is not supported',
+  );
+  // The refusal teaches the path, not just the rule.
+  const { ctx: probeCtx } = fakeCtx({
     rows: {
       grocery_sections: [SECTIONS],
-      recipes: [{ data: { id: 'r-lasagna', title: 'Lasagna' }, error: null }],
       grocery_products_view: [{ data: [], error: null }],
+    },
+  });
+  try {
+    await run('add', { recipe_id: 'x', items: [{ name: 'flour' }] }, probeCtx);
+    throw new Error('expected refusal');
+  } catch (e) {
+    const msg = (e as Error).message;
+    if (!msg.includes('checkboxes')) throw new Error(`bad refusal text: ${msg}`);
+  }
+});
+
+Deno.test('grocery add: recipe products are never matched, in either direction', async () => {
+  // Case 1: only a recipe product carries the name - a standalone
+  // add creates a FRESH standalone row instead of reviving it.
+  const recipeOnly = fakeCtx({
+    rows: {
+      grocery_sections: [SECTIONS],
+      grocery_products_view: [
+        {
+          data: [
+            {
+              id: 'p-recipe', name: 'flour', recipe_id: 'r-lasagna',
+              section_id: null, on_list: false,
+              updated_at: '2026-11-12T00:00:00Z',
+            },
+          ],
+          error: null,
+        },
+      ],
       grocery_products: [{ data: [{ id: 'p-new' }], error: null }],
     },
   });
+  const result = (await run('add', { items: [{ name: 'flour' }] }, recipeOnly.ctx)) as {
+    results: Array<Record<string, unknown>>;
+  };
+  assertEquals(result.results, [
+    { name: 'flour', status: 'created', product_id: 'p-new' },
+  ]);
+  const inserts = queryOn(recipeOnly.queries, 'grocery_products');
+  const insertArgs = callsOf(inserts[0]!, 'insert')[0]![0] as Record<string, unknown>;
+  assertEquals(insertArgs.recipe_id, null);
+  // No recipe lookup ran - the recipes table is never read on add.
+  assertEquals(queryOn(recipeOnly.queries, 'recipes').length, 0);
 
-  await run(
-    'add',
-    { recipe_id: 'r-lasagna', items: [{ name: 'ricotta' }, { name: 'eggs', note: 'free-range' }] },
-    ctx,
-  );
-
-  const productInserts = queryOn(queries, 'grocery_products');
-  const first = callsOf(productInserts[0]!, 'insert')[0]![0] as Record<string, unknown>;
-  const second = callsOf(productInserts[1]!, 'insert')[0]![0] as Record<string, unknown>;
-  assertEquals(first.note, 'For Lasagna');
-  assertEquals(first.recipe_id, 'r-lasagna');
-  assertEquals(second.note, 'free-range');
+  // Case 2: both variants exist - the standalone row revives even
+  // though the recipe row is more recently updated.
+  const both = fakeCtx({
+    rows: {
+      grocery_sections: [SECTIONS],
+      grocery_products_view: [
+        {
+          data: [
+            {
+              id: 'p-recipe', name: 'flour', recipe_id: 'r-lasagna',
+              section_id: null, on_list: false,
+              updated_at: '2026-11-12T00:00:00Z',
+            },
+            {
+              id: 'p-standalone', name: 'flour', recipe_id: null,
+              section_id: null, on_list: false,
+              updated_at: '2026-10-01T00:00:00Z',
+            },
+          ],
+          error: null,
+        },
+      ],
+    },
+  });
+  const bothResult = (await run('add', { items: [{ name: 'flour' }] }, both.ctx)) as {
+    results: Array<Record<string, unknown>>;
+  };
+  assertEquals(bothResult.results[0]!.product_id, 'p-standalone');
 });
 
-Deno.test('grocery add: item validation - missing name, unknown keys, cap overruns, bad section, bad recipe', async () => {
+Deno.test('grocery add: item validation - missing name, unknown keys, cap overruns, bad section', async () => {
   const base = {
     rows: {
       grocery_sections: [SECTIONS],
@@ -527,17 +513,6 @@ Deno.test('grocery add: item validation - missing name, unknown keys, cap overru
       ),
     Error,
     'items[0].section "Deli" does not match one of your sections',
-  );
-
-  await assertRejects(
-    () =>
-      run(
-        'add',
-        { recipe_id: 'r-nope', items: [{ name: 'x' }] },
-        fakeCtx({ rows: { ...base.rows, recipes: [{ data: null, error: null }] } }).ctx,
-      ),
-    Error,
-    'recipe_id does not match one of your recipes',
   );
 });
 

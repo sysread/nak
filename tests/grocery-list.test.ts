@@ -210,6 +210,20 @@ describe('canCreateGroceryItem', () => {
   it('refuses a name already on the list', () => {
     expect(canCreateGroceryItem('MILK', suggestions, onList)).toBe(false);
   });
+  it('ignores recipe products: a shared name never hides the create action', () => {
+    // Recipe-separation: a recipe-linked "butter" is not the user's
+    // own item, so a standalone "butter" stays creatable.
+    const recipeRow = item({
+      name: 'butter',
+      recipe_id: 'rec-1',
+      recipe_title: 'Cornbread',
+    });
+    expect(canCreateGroceryItem('butter', [recipeRow], [])).toBe(true);
+    // ...while a same-name standalone row still collides.
+    expect(
+      canCreateGroceryItem('butter', [item({ name: 'butter' })], [])
+    ).toBe(false);
+  });
 });
 
 describe('sectionOrderAfterDrag', () => {
@@ -403,7 +417,7 @@ describe('partitionIngredientsForAdd', () => {
       ['flour', { id: 'f1', onList: true }],
       ['eggs', { id: 'e1', onList: false }],
     ]);
-    const { reviveIds, create } = partitionIngredientsForAdd(
+    const { revive, create } = partitionIngredientsForAdd(
       [
         ingredient({ name: 'Flour' }),
         ingredient({ name: 'eggs' }),
@@ -412,22 +426,58 @@ describe('partitionIngredientsForAdd', () => {
       ],
       entries
     );
-    expect(reviveIds).toEqual(['e1']);
+    expect(revive).toEqual([
+      { id: 'e1', ingredient: ingredient({ name: 'eggs' }) },
+    ]);
     expect(create.map((i) => i.name)).toEqual(['salt']);
+  });
+
+  it('same-name ingredients collapse, first occurrence wins', async () => {
+    const { partitionIngredientsForAdd } = await import(
+      '../src/lib/ui/grocery-list'
+    );
+    const { create } = partitionIngredientsForAdd(
+      [
+        ingredient({ name: 'butter', qty: '1', unit: 'tbsp' }),
+        ingredient({ name: 'Butter', qty: '50', unit: 'g' }),
+      ],
+      new Map()
+    );
+    expect(create).toHaveLength(1);
+    expect(create[0]!.qty).toBe('1');
+    expect(create[0]!.unit).toBe('tbsp');
+  });
+});
+
+describe('groceryQtyFromIngredient', () => {
+  it('carries the cooklang qty/unit verbatim as the open-entry payload', async () => {
+    const { groceryQtyFromIngredient } = await import(
+      '../src/lib/ui/grocery-list'
+    );
+    expect(
+      groceryQtyFromIngredient(ingredient({ name: 'rice', qty: '1/2', unit: 'cup' }))
+    ).toEqual({ count: '1/2', unit: 'cup' });
+    // An amount-less ingredient inherits via the entry-opening RPC.
+    expect(groceryQtyFromIngredient(ingredient({ name: 'salt' }))).toEqual({
+      count: null,
+      unit: null,
+    });
   });
 });
 
 describe('groceryProductFromIngredient', () => {
-  it('carries quantity/unit verbatim and links the recipe', () => {
+  it('carries quantity/unit verbatim, links the recipe, writes no note', () => {
     const payload = groceryProductFromIngredient(
       ingredient({ name: 'onion', qty: '2-3', unit: 'large' }),
       { id: 'rec-1', title: 'French Onion Soup' }
     );
+    // The recipe title surfaces through the view's recipe_title on
+    // every read; a written note would go stale on a rename.
     expect(payload).toEqual({
       name: 'onion',
       count: '2-3',
       unit: 'large',
-      note: 'For French Onion Soup',
+      note: null,
       recipe_id: 'rec-1',
     });
   });

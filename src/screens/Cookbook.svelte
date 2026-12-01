@@ -92,6 +92,7 @@
   import { autoFileProducts } from '$lib/grocery-section-agent';
   import {
     groceryProductFromIngredient,
+    groceryQtyFromIngredient,
     normalizeGroceryName,
     partitionIngredientsForAdd,
     recipeCheckboxItemIds,
@@ -1250,12 +1251,14 @@
         pendingNames = registerNames(pendingNames, batchNamesLocal);
         await Promise.allSettled([...bridgeWriteSettles]);
         const entries = recipeCheckboxItemIds(parsed.ingredients, recipeGroceryItems);
-        const { reviveIds, create } = partitionIngredientsForAdd(
+        const { revive, create } = partitionIngredientsForAdd(
           parsed.ingredients,
           entries
         );
-        for (const id of reviveIds) {
-          await withRequestTimeout(supabase.setProductOnList(id, true));
+        for (const { id, ingredient } of revive) {
+          await withRequestTimeout(
+            supabase.setProductOnList(id, true, groceryQtyFromIngredient(ingredient))
+          );
         }
         const created: Array<{ id: string; name: string }> = [];
         for (const ingredient of create) {
@@ -1325,39 +1328,47 @@
       try {
         const existing = recipeCheckboxItemIds(parsed.ingredients, recipeGroceryItems);
         const entry = existing.get(key);
+        // One lookup for both branches - the revive needs the
+        // ingredient's current cooklang amount, not just the create.
+        const ingredient = parsed.ingredients.find(
+          (i) => normalizeGroceryName(i.name) === key
+        );
         if (target.checked) {
           if (entry) {
             // A product already exists (bought on a past trip, or
             // un-planned earlier) - revive it, keeping its learned
-            // section, instead of inserting a duplicate.
+            // section, and open the entry with the recipe's CURRENT
+            // amount (groceryQtyFromIngredient; an amount-less
+            // ingredient passes null and the RPC inherits).
             if (!entry.onList) {
-              await withRequestTimeout(supabase.setProductOnList(entry.id, true));
-              wrote = true;
-            }
-          } else {
-            const ingredient = parsed.ingredients.find(
-              (i) => normalizeGroceryName(i.name) === key
-            );
-            if (ingredient) {
-              const product = await withRequestTimeout(
-                supabase.createGroceryProduct(
-                  groceryProductFromIngredient(ingredient, {
-                    id: recipe.id,
-                    title: recipe.title,
-                  })
+              await withRequestTimeout(
+                supabase.setProductOnList(
+                  entry.id,
+                  true,
+                  ingredient ? groceryQtyFromIngredient(ingredient) : undefined
                 )
               );
               wrote = true;
-              // First time this ingredient exists for the recipe -
-              // let the classifier file it (recipe as context). The
-              // currency check keeps a write settling after a recipe
-              // switch from re-populating the NEW recipe's busy set.
-              if (recipe.id === activeId) {
-                classifyRecipeProducts(
-                  [{ id: product.id, name: product.name }],
-                  recipe
-                );
-              }
+            }
+          } else if (ingredient) {
+            const product = await withRequestTimeout(
+              supabase.createGroceryProduct(
+                groceryProductFromIngredient(ingredient, {
+                  id: recipe.id,
+                  title: recipe.title,
+                })
+              )
+            );
+            wrote = true;
+            // First time this ingredient exists for the recipe -
+            // let the classifier file it (recipe as context). The
+            // currency check keeps a write settling after a recipe
+            // switch from re-populating the NEW recipe's busy set.
+            if (recipe.id === activeId) {
+              classifyRecipeProducts(
+                [{ id: product.id, name: product.name }],
+                recipe
+              );
             }
           }
         } else if (entry) {
