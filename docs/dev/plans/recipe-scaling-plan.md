@@ -129,10 +129,13 @@ import surface). Browser-only; the edge never scales.
   number grammar: `parseDurationNumber` (cooklang-render.ts:204-212)
   already defines decimal/fraction/mixed for timers, and
   `timerSpanSeconds` (:222) already splits ranges on `-`, en dash,
-  and "to". Export `parseDurationNumber` from cooklang-render (or
-  hoist both into cooklang-scale.ts and import back) so "what is a
-  cooklang number" has ONE definition, and reuse the range-split
-  shape so `2-3` and `2-3` tokenize identically in both places.
+  and "to". HOIST the number grammar into cooklang-scale.ts and
+  have cooklang-render import it from there (a runtime dependency
+  in ONE direction: render -> scale; the reverse would cycle,
+  because the renderer also imports the scaled-ingredient type for
+  the badge, type-only). "What is a cooklang number" then has ONE
+  definition, and the range-split shape is reused so `2-3` and
+  `2-3` tokenize identically in both places.
 - `scaleRecipe(recipe, scale)` returns a scaled view:
   - every scalable ingredient qty multiplied and re-formatted;
   - `servings` metadata multiplied when numeric;
@@ -282,11 +285,11 @@ The recipes tools live in the Deno island, and
 `supabase/functions/tests/recipe_tools.test.ts` already pins the
 list op's select string exactly (:113). The invisibility assertion
 EXTENDS that file: the get op's select (:139) and the save echo
-columns assert no `scale`, and the `recipe_update_with_version` /
+columns assert no `scale`. The `recipe_update_with_version` /
 `recipe_create_with_version` echo column lists in `schema.sql`
-assert the same (those RPC returns are the other model-visible
-surface). A future column-list edit that leaks the scale fails the
-gate.
+(the other model-visible surface) are asserted vitest-side by
+string-scan - the grant-pair test precedent. A future column-list
+edit that leaks the scale fails the gate either way.
 
 ## TEST AND QA COVERAGE
 
