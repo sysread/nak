@@ -37,7 +37,7 @@ export async function readRecipePhotoMeta(
     .order('created_at', { ascending: false })
     .limit(1)
     .maybeSingle();
-  if (error) throw new Error(`listRecipePhotoMeta failed: ${error.message}`);
+  if (error) throw new Error(`readRecipePhotoMeta failed: ${error.message}`);
   if (!versionRow) return [];
 
   const links = (versionRow as { recipe_version_images?: PhotoLinkRow[] | null })
