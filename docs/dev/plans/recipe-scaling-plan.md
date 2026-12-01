@@ -1,7 +1,8 @@
 # Recipe scaling plan
 
-Status: REFINING - round 1 (seven-lens fan-out) folded in; round 2
-pending. Prerequisite
+Status: REFINED - round 1 (seven-lens fan-out) + round 2 (fresh
+reviewer, both audits PASS) folded in; the post-round-2 revision is
+small and mechanical, unaudited per the two-round cap. Prerequisite
 [`grocery-recipe-separation-plan.md`](./grocery-recipe-separation-plan.md)
 landed as main 7e4efbf4.
 
@@ -108,7 +109,11 @@ AnyList transfer, which does its own arithmetic).
   recipes select - `getRecipe` (cookbook.ts:220-224),
   `listRecipes` (:100-104), `listRecipesPage`, `listUpcomingRecipes`
   (:192-198), `listFavoriteRecipes` (:204-211), and the search
-  ILIKE select (:262). Readers treat a missing/undefined scale as
+  ILIKE select (:262) - AND to the semantic-search RPC's return
+  table (`search_recipes_by_embedding`, schema.sql:5093-5119,
+  cast client-side at cookbook.ts:270-280), so a recipe found by
+  meaning-search renders at its stored scale rather than 1x.
+  Readers treat a missing/undefined scale as
   1, which covers stale offline rows transparently. The existing
   `makeRecipe` test fixtures (recipe-detail.test.ts,
   cookbook-screen.test.ts, cookbook-tools.test.ts) gain the field.
@@ -165,7 +170,16 @@ import surface). Browser-only; the edge never scales.
   whose HTML title attribute holds the precise amount (`1.125
   cups` for the rounded `1 1/8`). Desktop: native hover tooltip.
   Mobile: a LONG-PRESS ON THE BADGE ITSELF opens a small inline
-  dialog with the precise amount - scoped to the badge element so
+  dialog with the precise amount.
+  **The badge sits INSIDE the grocery `<label>`** (the amount span
+  is inside `cook-buy-label`, cooklang-render.ts:457), so a naive
+  tap forwards to the checkbox (grocery add in list mode, used-mark
+  in cooking mode). The detail pane's existing delegated click
+  handler on each render container (the same seam that intercepts
+  timer links) checks for the badge class, calls preventDefault so
+  the label never activates the checkbox, and handles the
+  interaction there; the long-press touchstart/touchend handling
+  lives in the same delegation point. Scoped to the badge element,
   it can never collide with the grocery-checkbox tap on the row.
   Plain-text and markdown exports carry the precise amount inline
   in parentheses instead (no hover surface there). The three
@@ -183,10 +197,11 @@ import surface). Browser-only; the edge never scales.
   not inside them - no in-repo precedent for a select inside a
   merged button group). Values 0.5x / 1x / 1.5x / 2x and a
   "Custom..." option; selecting Custom swaps in a small inline
-  numeric input with validation (positive decimal, respects the
-  column's 0-20 bound; invalid input shows the error and does not
-  write). A stored custom value shows as its own selected option
-  label (`2.5x`) until changed.
+  numeric input with validation (positive decimal - a decimal
+  POINT only, a comma like "1,5" is rejected with the same error
+  message; respects the column's 0-20 bound; invalid input shows
+  the error and does not write). A stored custom value shows as
+  its own selected option label (`2.5x`) until changed.
 - The dropdown/custom state machine, validation, and the modal
   open/queue decisions (section F) live in
   `src/lib/ui/cookbook-screen.ts` per the repo's layering rule -
@@ -230,6 +245,17 @@ recipe's amounts at the new scale?" Yes / No.
 - The modal's Yes is the consent for overwriting HAND-EDITED
   amounts: the copy says amounts on the list are replaced with the
   recipe's scaled amounts.
+- **The Yes waits for in-flight checkbox writes first**: the
+  existing `bridgeWriteSettles` registry (the promise set Add all
+  drains, Cookbook.svelte) is awaited before computing N and
+  applying, so a checkbox batch that captured click-time amounts
+  at the old scale cannot land after the rescale and silently
+  overwrite it. A batch STARTED while the modal is open behaves
+  the same way - its writes settle before the rescale reads.
+- A No applies to THAT change only; the next scale change re-asks
+  (no sticky dismissal).
+- Unmatched entries (a product whose name no longer parses) are
+  reported and left alone.
 - No leaves them; the next checkbox re-add gets the new scale via
   the bridge.
 
@@ -240,8 +266,14 @@ scaled touches nothing). Copy as text / Copy as Markdown when
 scale != 1 opens the same-shaped modal: "Copy at the original size
 or the scaled size (x1.5)?" Original / Scaled. Original renders
 that local parse as-is (no change to the current code path);
-Scaled runs `scaleRecipe` on it first. Scale == 1 copies straight
-through with no modal.
+Scaled runs `scaleRecipe` on it first and feeds the SCALED AST
+into the existing `recipeToPlainText` / `recipeToMarkdown`
+renderers. Scale == 1 copies straight through with no modal.
+- **The records ZIP keeps authored size by design**: the
+  cooking-log ZIP's `recipe.md` (`buildRecipeMarkdown`,
+  `src/lib/recipe-records-export.ts:65`) renders the recipe as
+  stored - an archival record, like the History panel - and gets
+  no interstitial. Only the two copy buttons ask.
 
 ### E. The grocery bridge reads scaled amounts
 
@@ -318,7 +350,10 @@ edit that leaks the scale fails the gate either way.
   recipe with on-list items (Yes path recomputes from the recipe;
   No path leaves them); copy interstitial both ways; cooking mode
   scaled; `=` locked amounts unchanged; timer unchanged at 2x;
-  badge hover (desktop) + long-press (mobile emulation). Baseline
+  badge hover (desktop) + long-press (mobile emulation); the
+  OFFLINE stale-scale case (a scale change on another device does
+  not reach the offline copy until the next online detail open).
+  Baseline
   run on unchanged code, re-run post-change, logged.
 
 ## MILESTONES
@@ -339,7 +374,9 @@ edit that leaks the scale fails the gate either way.
 6. Docs: `docs/dev/cookbook.md` (supersede the founding
    "no servings scaling" line, cite the reversal), the
    grocery-list Interactions bullet if the bridge wording changes,
-   `docs/user/cookbook.md`; QA baseline + post-change runs logged.
+   `docs/user/cookbook.md`, and a stale-scale line in
+   `docs/dev/offline-cache.md`; QA baseline + post-change runs
+   logged.
 
 ## DECISIONS
 
@@ -363,3 +400,6 @@ edit that leaks the scale fails the gate either way.
 - The interstitials are inline modals following the Wiki
   confirm-strip precedent, not window.confirm (the WebKit
   async-confirm hazard, Cookbook.svelte:906-911).
+- The cooking-log ZIP export stays authored-size (an archival
+  record, like History); only the two copy buttons ask (round-2
+  scope fix).
