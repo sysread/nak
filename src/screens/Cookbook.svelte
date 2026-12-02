@@ -2005,17 +2005,8 @@
                  narrow viewport the whole GROUPS wrap as units
                  instead of individual icons, so a wrap point never
                  splits "copy plain" from "copy markdown" mid-action. -->
-            <div class="cookbook-actions">
-              <!-- Scale control. Workflow state on the recipes row
-                   (no version row, no updated_at bump); the accent
-                   highlight reads loudly whenever the recipe is
-                   being viewed at anything other than authored size,
-                   so a recipe saved at 2x is never mistaken for one
-                   at 1x weeks later. "Custom..." swaps the select
-                   for a validated inline input; a stored custom
-                   value keeps its own labeled option. Disabled
-                   offline like the bookmark toggles (workflow
-                   writes are online-only). -->
+            <!-- The scale row: select + the scaled hint beside it. -->
+            <div class="cookbook-scale-row">
               <div class="cookbook-scale" class:scaled={displayScale !== 1}>
                 {#if customScaleOpen}
                   <!-- svelte-ignore a11y_autofocus -->
@@ -2050,7 +2041,8 @@
                   {#if customScaleError}
                     <span class="cookbook-scale-error" role="alert">{customScaleError}</span>
                   {/if}
-                {:else}                  <select
+                {:else}
+                  <select
                     bind:this={scaleSelectEl}
                     class="cookbook-scale-select"
                     value={scaleSelectValue(displayScale)}
@@ -2079,6 +2071,8 @@
                   {/if}
                 {/if}
               </div>
+            </div>
+            <div class="cookbook-actions">
               <!-- Copy group: plain text, Markdown, raw Cooklang. -->
               <div class="cookbook-action-group" role="group" aria-label="Copy actions">
                 <button
@@ -2934,14 +2928,21 @@
     display: inline-flex;
     gap: 0;
   }
-  /* The scale control: a native select beside the icon groups. The
-     accent border + label color when scaled is the load-bearing
-     highlight - a recipe saved at 2x must read as scaled weeks
-     later, so the non-1 state is loud, not subtle. */
+  /* The scale control's own row above the action bar: the native
+     select sizes to its widest option ("Custom...") and would shove
+     the icon groups sideways if it shared the action bar. The accent
+     border + label color when scaled is the load-bearing highlight -
+     a recipe saved at 2x must read as scaled weeks later, so the
+     non-1 state is loud, not subtle. */
+  .cookbook-scale-row {
+    display: flex;
+    justify-content: flex-start;
+    margin-bottom: 0.35rem;
+  }
   .cookbook-scale {
     display: inline-flex;
     align-items: center;
-    gap: 0.25rem;
+    gap: 0.5rem;
     max-width: 100%;
     flex-wrap: wrap;
   }
@@ -2954,6 +2955,7 @@
     background: var(--bg-2);
     color: var(--text);
     cursor: pointer;
+    max-width: 9rem;
   }
   .cookbook-scale.scaled .cookbook-scale-select {
     border-color: var(--accent);
@@ -2977,7 +2979,6 @@
   .cookbook-scale-hint {
     font-size: 0.8rem;
     color: var(--accent);
-    flex-basis: 100%;
   }
   /* The precision badge after a rounded amount. cursor:help + the
      title attribute carry the exact value on desktop; the tap note
