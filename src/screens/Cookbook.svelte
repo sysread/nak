@@ -2005,73 +2005,6 @@
                  narrow viewport the whole GROUPS wrap as units
                  instead of individual icons, so a wrap point never
                  splits "copy plain" from "copy markdown" mid-action. -->
-            <!-- The scale row: select + the scaled hint beside it. -->
-            <div class="cookbook-scale-row">
-              <div class="cookbook-scale" class:scaled={displayScale !== 1}>
-                {#if customScaleOpen}
-                  <!-- svelte-ignore a11y_autofocus -->
-                  <input
-                    class="cookbook-scale-input"
-                    type="text"
-                    inputmode="decimal"
-                    bind:value={customScaleDraft}
-                    onkeydown={(e) => {
-                      if (e.key === 'Enter') void onCustomScaleSubmit();
-                      if (e.key === 'Escape') onCustomScaleCancel();
-                    }}
-                    aria-label="Custom scale"
-                    placeholder="e.g. 2.5"
-                    autofocus
-                  />
-                  <button
-                    type="button"
-                    class="secondary icon-btn"
-                    onclick={() => void onCustomScaleSubmit()}
-                    disabled={scaleBusy}
-                    title="Set custom scale"
-                    aria-label="Set custom scale"
-                  >✓</button>
-                  <button
-                    type="button"
-                    class="secondary icon-btn"
-                    onclick={onCustomScaleCancel}
-                    title="Cancel"
-                    aria-label="Cancel custom scale"
-                  >✕</button>
-                  {#if customScaleError}
-                    <span class="cookbook-scale-error" role="alert">{customScaleError}</span>
-                  {/if}
-                {:else}
-                  <select
-                    bind:this={scaleSelectEl}
-                    class="cookbook-scale-select"
-                    value={scaleSelectValue(displayScale)}
-                    onchange={onScaleSelect}
-                    disabled={!offlineStatus.online || scaleBusy}
-                    aria-label="Recipe scale"
-                    title={displayScale !== 1
-                      ? `Scaled ${scaleLabel(displayScale)} - amounts below are scaled`
-                      : 'Recipe scale'}
-                  >
-                    {#each SCALE_PRESETS as p (p)}
-                      <option value={String(p)}>{scaleLabel(p)}</option>
-                    {/each}
-                    {#if scaleSelectValue(displayScale) === 'stored'}
-                      <option value="stored">{scaleLabel(displayScale)}</option>
-                    {/if}
-                    <option value="custom">Custom...</option>
-                  </select>
-                  {#if displayScale !== 1}
-                    <span class="cookbook-scale-hint">
-                      Scaled {scaleLabel(displayScale)} - amounts below are scaled
-                    </span>
-                  {/if}
-                  {#if scaleError}
-                    <span class="cookbook-scale-error" role="alert">{scaleError}</span>
-                  {/if}
-                {/if}
-              </div>
-            </div>
             <div class="cookbook-actions">
               <!-- Copy group: plain text, Markdown, raw Cooklang. -->
               <div class="cookbook-action-group" role="group" aria-label="Copy actions">
@@ -2230,6 +2163,77 @@
               <span class="subtle copy-feedback" aria-live="polite">
                 {copyFeedback ?? ''}
               </span>
+            </div>
+            <!-- The scale row sits BELOW the action bar: the read-side
+                 control (what the amounts mean) follows the write-side
+                 buttons, and the native select sizes to its widest
+                 option so sharing the bar would shove the icons
+                 sideways. -->
+            <div class="cookbook-scale-row">
+              <div class="cookbook-scale" class:scaled={displayScale !== 1}>
+                {#if customScaleOpen}
+                  <!-- svelte-ignore a11y_autofocus -->
+                  <input
+                    class="cookbook-scale-input"
+                    type="text"
+                    inputmode="decimal"
+                    bind:value={customScaleDraft}
+                    onkeydown={(e) => {
+                      if (e.key === 'Enter') void onCustomScaleSubmit();
+                      if (e.key === 'Escape') onCustomScaleCancel();
+                    }}
+                    aria-label="Custom scale"
+                    placeholder="e.g. 2.5"
+                    autofocus
+                  />
+                  <button
+                    type="button"
+                    class="secondary icon-btn"
+                    onclick={() => void onCustomScaleSubmit()}
+                    disabled={scaleBusy}
+                    title="Set custom scale"
+                    aria-label="Set custom scale"
+                  >✓</button>
+                  <button
+                    type="button"
+                    class="secondary icon-btn"
+                    onclick={onCustomScaleCancel}
+                    title="Cancel"
+                    aria-label="Cancel custom scale"
+                  >✕</button>
+                  {#if customScaleError}
+                    <span class="cookbook-scale-error" role="alert">{customScaleError}</span>
+                  {/if}
+                {:else}
+                  <select
+                    bind:this={scaleSelectEl}
+                    class="cookbook-scale-select"
+                    value={scaleSelectValue(displayScale)}
+                    onchange={onScaleSelect}
+                    disabled={!offlineStatus.online || scaleBusy}
+                    aria-label="Recipe scale"
+                    title={displayScale !== 1
+                      ? `Scaled ${scaleLabel(displayScale)} - amounts below are scaled`
+                      : 'Recipe scale'}
+                  >
+                    {#each SCALE_PRESETS as p (p)}
+                      <option value={String(p)}>{scaleLabel(p)}</option>
+                    {/each}
+                    {#if scaleSelectValue(displayScale) === 'stored'}
+                      <option value="stored">{scaleLabel(displayScale)}</option>
+                    {/if}
+                    <option value="custom">Custom...</option>
+                  </select>
+                  {#if displayScale !== 1}
+                    <span class="cookbook-scale-hint">
+                      Scaled {scaleLabel(displayScale)} - amounts below are scaled
+                    </span>
+                  {/if}
+                  {#if scaleError}
+                    <span class="cookbook-scale-error" role="alert">{scaleError}</span>
+                  {/if}
+                {/if}
+              </div>
             </div>
             {#if groceryRescaleAsk}
               <!-- The D1 grocery-rescale interstitial. Inline strip, NOT
@@ -2928,16 +2932,17 @@
     display: inline-flex;
     gap: 0;
   }
-  /* The scale control's own row above the action bar: the native
-     select sizes to its widest option ("Custom...") and would shove
-     the icon groups sideways if it shared the action bar. The accent
-     border + label color when scaled is the load-bearing highlight -
-     a recipe saved at 2x must read as scaled weeks later, so the
-     non-1 state is loud, not subtle. */
+  /* The scale control's own row BELOW the action bar: the read-side
+     control follows the write-side buttons, and the native select
+     sizes to its widest option ("Custom...") so sharing the bar would
+     shove the icons sideways. The accent border + label color when
+     scaled is the load-bearing highlight - a recipe saved at 2x must
+     read as scaled weeks later, so the non-1 state is loud, not
+     subtle. */
   .cookbook-scale-row {
     display: flex;
     justify-content: flex-start;
-    margin-bottom: 0.35rem;
+    margin-top: 0.35rem;
   }
   .cookbook-scale {
     display: inline-flex;
