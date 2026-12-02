@@ -488,10 +488,8 @@ function ingredientBulletLine(ing: Ingredient): string {
   // The exports have no hover surface, so the precise amount rides
   // inline in parentheses when the display moved off exact - same
   // data the HTML badge tooltips.
-  const approx =
-    (ing as ScaledIngredient).preciseQty
-      ? ` (~ ${approxTitle((ing as ScaledIngredient).preciseQty!, ing.unit)})`
-      : '';
+  const preciseQty = (ing as ScaledIngredient).preciseQty;
+  const approx = preciseQty ? ` (~ ${approxTitle(preciseQty, ing.unit)})` : '';
   const name = ing.optional ? `${ing.name} (optional)` : ing.name;
   const base = qty.length > 0 ? `- ${qty}${approx} ${name}` : `- ${name}`;
   return ing.note ? `${base} — ${ing.note}` : base;

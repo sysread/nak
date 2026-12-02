@@ -739,7 +739,7 @@ keystrokes; the LLM tool path keeps using `listRecipes`.
 - **Memory** (`./memory.md`) — scope contrast. A memory is "something
   about the user"; a recipe is "an item the user owns". Share the
   RLS posture and the tool-registry pattern; don't share data.
-- **Grocery list** (`./grocery-list.md`) — the ingredient-checkbox
+- **Grocery list** (`./grocery-list.md`) - the ingredient-checkbox
   bridge: `recipeToHtml`'s `ingredientCheckboxes` option, the
   detail pane's delegated handler + checked-state sync, and the
   `clear_stale_grocery_products_on_recipe_change` trigger, which
@@ -751,11 +751,13 @@ keystrokes; the LLM tool path keeps using `listRecipes`.
   path that changes ingredients WITHOUT touching `cooklang` would
   silently skip it (none exists today). Checkbox adds (first add
   AND re-adds) pass the recipe's CURRENT cooklang amount through
-  `groceryQtyFromIngredient` - the seam the planned recipe-scaling
-  feature multiplies through. Cooking mode (above) shares
-  the checkboxes with this bridge and shares the `activeSessions`
-  settings map with the shopping trip - the two features' session
-  writes must go through `updateActiveSessions`.
+  `groceryQtyFromIngredient` - scaled by the recipe's scale
+  (see "Scaling"). The scale-change interstitial is a SECOND
+  cookbook-to-grocery write path: the D1 Yes rewrites open entry
+  amounts from the scaled recipe (see "Scaling"). Cooking mode
+  (above) shares the checkboxes with this bridge and shares the
+  `activeSessions` settings map with the shopping trip - the two
+  features' session writes must go through `updateActiveSessions`.
 - **Offline cache** (`./offline-cache.md`) — a recipe's `favorite` or
   `upcoming` flag is what saves it offline: the offline-sync reconcile
   mirrors the union of both buckets into IndexedDB. The Cookbook

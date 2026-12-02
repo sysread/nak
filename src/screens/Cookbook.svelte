@@ -84,6 +84,7 @@
     scaleLabel,
     scaleLabelNumber,
     scaleSelectValue,
+    groceryItemCountLabel,
     seedDraftPhotos,
     storedScale,
     suggestedRevertMessage,
@@ -339,6 +340,7 @@
       copyFeedback = null;
       lightboxIndex = null;
       clearVersionState();
+      clearScaleTransientState();
       // Recipe was deselected. On mobile the list lives in the
       // drawer rather than a persistent column, so the shell auto-
       // opens the drawer here - otherwise the empty pane dead-ends
@@ -350,8 +352,26 @@
       copyFeedback = null;
       lightboxIndex = null;
       clearVersionState();
+      // The scale control's transient states belong to the recipe
+      // that was open: a modal left up across a switch would act on
+      // the NEW recipe's data (the D1 Yes handler reads the live
+      // grocery rows and scaled view), and the badge note would name
+      // an amount the new recipe never had.
+      clearScaleTransientState();
     }
   });
+
+  // Transient scale-control state (modals, badge note, editor, error)
+  // belongs to the open recipe; cleared on deselect and switch.
+  function clearScaleTransientState(): void {
+    groceryRescaleAsk = null;
+    groceryRescaleReport = null;
+    copyScaleAsk = null;
+    qtyBadgeNote = null;
+    customScaleOpen = false;
+    customScaleError = null;
+    scaleError = null;
+  }
 
   // Load versions + photos for whatever recipe the detail pane is
   // showing. Deliberately separate from the URL-sync effect above:
@@ -905,6 +925,7 @@
   let customScaleOpen = $state(false);
   let customScaleDraft = $state('');
   let customScaleError: string | null = $state(null);
+  let scaleError: string | null = $state(null);
   let scaleSelectEl: HTMLSelectElement | undefined = $state();
 
   const displayScale = $derived(storedScale(activeRecipe?.scale));
@@ -924,13 +945,17 @@
       // (the write never waits on a modal answer); the modal governs
       // only the follow-on effect on the list. A No applies to THAT
       // change only - the next change re-asks.
-      const onListCount = recipeGroceryItems.filter((i) => i.on_list).length;
+      const onListCount = recipeGroceryItems.filter(
+        (i) => i.on_list && i.entry_id !== null
+      ).length;
       if (shouldOpenGroceryRescale({ from, to, onListCount })) {
         groceryRescaleAsk = { to, n: onListCount };
         groceryRescaleReport = null;
       }
     } catch (err) {
-      editError = errMsg(err);
+      // The detail pane is where the control lives; editError renders
+      // only inside the edit form and would swallow the failure here.
+      scaleError = errMsg(err);
       resetScaleSelect();
     } finally {
       scaleBusy = false;
@@ -2021,8 +2046,7 @@
                   {#if customScaleError}
                     <span class="cookbook-scale-error" role="alert">{customScaleError}</span>
                   {/if}
-                {:else}
-                  <select
+                {:else}                  <select
                     bind:this={scaleSelectEl}
                     class="cookbook-scale-select"
                     value={scaleSelectValue(displayScale)}
@@ -2045,6 +2069,9 @@
                     <span class="cookbook-scale-hint">
                       Scaled {scaleLabel(displayScale)} - amounts below are scaled
                     </span>
+                  {/if}
+                  {#if scaleError}
+                    <span class="cookbook-scale-error" role="alert">{scaleError}</span>
                   {/if}
                 {/if}
               </div>
@@ -2215,9 +2242,8 @@
                    follow-on effect on the grocery list. -->
               <div class="cookbook-rescale-strip" role="alertdialog" aria-label="Rescale grocery items">
                 <p>
-                  You have {groceryRescaleAsk.n}
-                  {groceryRescaleAsk.n === 1 ? 'item' : 'items'} from this recipe on your
-                  grocery list. Update their amounts to the recipe's amounts at
+                  You have {groceryItemCountLabel(groceryRescaleAsk.n)} from this recipe
+                  on your grocery list. Update their amounts to the recipe's amounts at
                   {scaleLabel(groceryRescaleAsk.to)}? Hand-edited amounts are replaced.
                 </p>
                 <div class="cookbook-rescale-actions">
@@ -2239,11 +2265,13 @@
             {#if groceryRescaleReport}
               <p class="cookbook-qty-note" role="status">{groceryRescaleReport}</p>
             {/if}
-            {#if copyScaleAsk}
+            {#if copyScaleAsk && !groceryRescaleAsk}
               <!-- The D2 copy-at-scale interstitial: same inline-strip
                    pattern as the rescale ask (window.confirm is
                    WebKit-suppressed in async contexts, and the
-                   two-option shape does not map to OK/Cancel anyway). -->
+                   two-option shape does not map to OK/Cancel anyway).
+                   Suppressed while D1 is open - the plan's one-modal
+                   rule; D2 shows again once D1 is answered. -->
               <div class="cookbook-rescale-strip" role="alertdialog" aria-label="Copy at which scale">
                 <p>
                   This recipe is scaled {scaleLabel(displayScale)}. Copy at the

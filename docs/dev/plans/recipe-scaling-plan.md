@@ -406,3 +406,13 @@ edit that leaks the scale fails the gate either way.
 - The cooking-log ZIP export stays authored-size (an archival
   record, like History); only the two copy buttons ask (round-2
   scope fix).
+- The badge's touch interaction is a TAP (not the draft's
+  long-press): with the tap isolated from the checkbox label, a tap
+  is simpler and strictly more discoverable, and the desktop hover
+  title still carries the same amount (self-review fix, recorded
+  2026-12-02).
+- Snapping is unit-driven, not input-form-driven: a decimal amount
+  under an imperial or count unit snaps like a fraction input does
+  ("1.5 cup" at 1.333 -> "2 cups"), per the user's rounding spec;
+  only metric renders decimals (self-review alignment with the
+  plan's section B, 2026-12-02).

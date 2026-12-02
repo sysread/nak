@@ -62,9 +62,12 @@ const SNAP_DENOMINATORS = [2, 3, 4, 8] as const;
 
 /**
  * Absolute tolerance for accepting a snap: the largest miss the cook
- * is allowed not to see. 1/24 sits between two neighboring snap
- * targets (1/32 ≈ 0.031), keeping snapping generous enough to be
- * useful without rendering 1.4 tbsp as "1 3/8" when it wanted 1.4.
+ * is allowed not to see. 1/24 sits between neighboring snap targets,
+ * generous enough that ordinary multipliers land on a fraction - and
+ * every accepted snap that MOVED the number carries preciseQty, so
+ * the approximation is always one hover or tap away. A miss past the
+ * tolerance renders as a two-decimal decimal (badged with the exact
+ * value) instead of a lying fraction.
  */
 const SNAP_TOLERANCE = 1 / 24;
 
@@ -147,14 +150,14 @@ function formatFractionForm(exact: number): { text: string; precise?: string } {
       const frac = `${fracNum / g}/${best.den / g}`;
       text = whole > 0 ? `${whole} ${frac}` : frac;
     }
-    return Math.abs(value - exact) < 1e-9
+    return Math.abs(value - exact) < 1e-6
       ? { text }
       : { text, precise: decimalString(exact) };
   }
   // No clean snap: two decimals, badge carrying the exact value.
   const rounded = Math.round(exact * 100) / 100;
   const text = decimalString(rounded);
-  return Math.abs(rounded - exact) < 1e-9
+  return Math.abs(rounded - exact) < 1e-6
     ? { text }
     : { text, precise: decimalString(exact) };
 }
@@ -182,13 +185,14 @@ export function scaleQtyText(
     const value = parseCooklangNumber(part);
     if (value === null) return { text: qty };
     const exact = noiseTrim(value * scale);
-    // Metric units and decimal-form inputs render the exact decimal;
-    // fraction-form inputs snap. Unitless counts follow their input
-    // form ("2 eggs" stays count-shaped, "1/2 onion" stays fractional).
-    const fractionForm = !metric && part.includes('/');
+    // The UNIT decides the number family (the plan's rule): metric
+    // renders the exact decimal; everything else - imperial, count
+    // units, and unitless counts alike - snaps to cooking fractions
+    // regardless of how the input was written, so `1.5 cup` at 1.333
+    // reads as "2 cups" and `2 eggs` at 1.5 stays "3".
     let text: string;
     let partPrecise: string | undefined;
-    if (metric || !fractionForm) {
+    if (metric) {
       text = decimalString(exact);
     } else {
       const f = formatFractionForm(exact);

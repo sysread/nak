@@ -699,8 +699,13 @@ export function validateCustomScale(
   if (t.includes(',')) return { error: 'Use a decimal point, not a comma.' };
   const v = Number(t);
   if (!Number.isFinite(v) || v <= 0) return { error: 'Enter a positive number.' };
-  if (v > SCALE_MAX) return { error: `Scale tops out at ${SCALE_MAX}x.` };
-  return { value: Math.round(v * 100) / 100 };
+  // The column stores the ROUNDED value (2 decimals), so validate the
+  // rounded value - a raw 0.001 would round to 0 and violate the
+  // scale > 0 check at write time.
+  const rounded = Math.round(v * 100) / 100;
+  if (rounded <= 0) return { error: 'Enter a positive number.' };
+  if (rounded > SCALE_MAX) return { error: `Scale tops out at ${SCALE_MAX}x.` };
+  return { value: rounded };
 }
 
 /**
@@ -717,6 +722,11 @@ export function shouldOpenGroceryRescale(args: {
   onListCount: number;
 }): boolean {
   return args.from !== args.to && args.onListCount > 0;
+}
+
+/** Count-to-noun for the rescale ask: "1 item" / "3 items". */
+export function groceryItemCountLabel(n: number): string {
+  return `${n} ${n === 1 ? 'item' : 'items'}`;
 }
 
 /**

@@ -57,14 +57,16 @@ describe('parseCooklangNumber (the shared cooklang number grammar)', () => {
 });
 
 describe('scaleQtyText', () => {
-  it('scales decimals and keeps them decimal', () => {
+  it('scales decimals and keeps the unit-driven number family', () => {
+    // Unitless is fraction-family: exact integers render as integers,
+    // off-integer results snap to fractions.
     expect(scaleQtyText('1.5', 2, null).text).toBe('3');
-    expect(scaleQtyText('1.5', 0.5, null).text).toBe('0.75');
+    expect(scaleQtyText('1.5', 0.5, null).text).toBe('3/4');
   });
 
   it('scales integers', () => {
     expect(scaleQtyText('2', 1.5, null).text).toBe('3');
-    expect(scaleQtyText('2', 0.75, null).text).toBe('1.5');
+    expect(scaleQtyText('2', 0.75, null).text).toBe('1 1/2');
   });
 
   it('scales fractions and snaps to cooking denominators', () => {
@@ -102,15 +104,17 @@ describe('scaleQtyText', () => {
 
   it('sets preciseQty exactly when the display moved off the exact value', () => {
     // 1 1/8 is exact for 3/4 at 1.5 - no badge.
-    expect(scaleQtyText('3/4', 1.5, 'cup').precise).toBeUndefined;
+    expect(scaleQtyText('3/4', 1.5, 'cup').precise).toBeUndefined();
     // 2/3 at 0.5 = 1/3 exactly - no badge.
-    expect(scaleQtyText('2/3', 0.5, 'tsp').precise).toBeUndefined;
-    // 1 tbsp at 1.4: 1.4 has no snap within tolerance; the two-decimal
-    // fallback IS 1.4 - no badge.
-    expect(scaleQtyText('1', 1.4, 'tbsp').precise).toBeUndefined;
-    // 1/3 cup at 1.3 = 0.433333: snapped to 0.45? No snap within
-    // tolerance (1/3 -> 0.333 err .1, 3/8 -> .375 err .0417 > 1/24),
-    // so the 0.43 display moved off exact - badge.
+    expect(scaleQtyText('2/3', 0.5, 'tsp').precise).toBeUndefined();
+    // 1 tbsp at 1.4 = 1.4: snaps to 1 3/8 (miss 0.025 < 1/24), and the
+    // snap MOVED the number, so the badge carries 1.4.
+    const snapped = scaleQtyText('1', 1.4, 'tbsp');
+    expect(snapped.text).toBe('1 3/8');
+    expect(snapped.precise).toBe('1.4');
+    // 1/3 cup at 1.3 = 0.433333: the best snap (3/8) misses by more
+    // than the tolerance, so the two-decimal fallback 0.43 shows with
+    // the exact value badged.
     const r = scaleQtyText('1/3', 1.3, 'cup');
     expect(r.text).toBe('0.43');
     expect(r.precise).toBe('0.433333');
