@@ -1,0 +1,39 @@
+- generic [ref=e5]:
+  - complementary [ref=e6]:
+    - tablist "Drawer section" [ref=e8]:
+      - tab "Chats" [ref=e10] [cursor=pointer]
+      - tab "Groceries" [ref=e12] [cursor=pointer]
+      - tab "Recipes" [active] [selected] [ref=e14] [cursor=pointer]
+      - tab "Wiki" [ref=e16] [cursor=pointer]
+      - tab "Library" [ref=e18] [cursor=pointer]
+      - tab "Skills" [ref=e20] [cursor=pointer]
+      - tab "Artifacts" [ref=e22] [cursor=pointer]
+      - tab "Memories" [ref=e24] [cursor=pointer]
+      - tab "Samskara" [ref=e26] [cursor=pointer]
+    - generic [ref=e139]:
+      - generic [ref=e140]:
+        - searchbox "Search recipes" [ref=e141]
+        - generic [ref=e142]:
+          - generic [ref=e143]: Sort recipes
+          - combobox "Sort recipes" [ref=e144]:
+            - option "Recent" [selected]
+            - option "Rating"
+            - option "A-Z"
+      - button "Topics" [ref=e147] [cursor=pointer]
+      - button "Whisk Test" [ref=e153] [cursor=pointer]
+    - generic [ref=e65]:
+      - generic [ref=e66]: dev@nak.local
+      - generic [ref=e67]:
+        - button "Help" [ref=e68] [cursor=pointer]
+        - button "Settings" [ref=e72] [cursor=pointer]
+        - button "Sign out" [ref=e76] [cursor=pointer]
+  - main [ref=e80]:
+    - generic [ref=e81]:
+      - button "Hide threads" [expanded] [ref=e82] [cursor=pointer]
+      - button "New recipe" [ref=e155] [cursor=pointer]
+      - generic [ref=e159]: Recipes
+      - button "Show logs" [ref=e96] [cursor=pointer]
+    - paragraph [ref=e163]:
+      - text: Select a recipe from the list on the left, or click
+      - strong [ref=e164]: + New recipe
+      - text: above.

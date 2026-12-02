@@ -173,18 +173,20 @@ export function scaleQtyText(
   qty: string,
   scale: number,
   unit: string | null
-): { text: string; precise?: string } {
+): { text: string; precise?: string; exact: number } {
   const t = qty.trim();
-  if (t.startsWith('=')) return { text: qty };
+  if (t.startsWith('=')) return { text: qty, exact: Number.NaN };
   const parts = splitCooklangRange(t);
-  if (parts.length > 2) return { text: qty };
+  if (parts.length > 2) return { text: qty, exact: Number.NaN };
   const metric = isMetric(unit);
   const out: string[] = [];
   let precise: string | undefined;
+  let lastExact = Number.NaN;
   for (const part of parts) {
     const value = parseCooklangNumber(part);
-    if (value === null) return { text: qty };
+    if (value === null) return { text: qty, exact: Number.NaN };
     const exact = noiseTrim(value * scale);
+    lastExact = exact;
     // The UNIT decides the number family (the plan's rule): metric
     // renders the exact decimal; everything else - imperial, count
     // units, and unitless counts alike - snaps to cooking fractions
@@ -205,7 +207,26 @@ export function scaleQtyText(
     }
   }
   const text = parts.length === 2 ? out.join('-') : out[0]!;
-  return precise === undefined ? { text } : { text, precise };
+  return precise === undefined
+    ? { text, exact: lastExact }
+    : { text, precise, exact: lastExact };
+}
+
+/**
+ * Singularize a unit for a sub-1 amount: `3/4 cups` reads wrong;
+ * `3/4 cup` is what a cookbook prints. Heuristic, not a dictionary:
+ * strip a trailing `s` on non-metric displays when the amount is
+ * below one (guarded against "oz"-style units and "ss" endings).
+ * Only ever applied to the SCALED display - authored text is never
+ * rewritten.
+ */
+export function singularizeUnit(unit: string | null, exact: number): string | null {
+  if (!unit || exact >= 1) return unit;
+  const t = unit.trim();
+  if (t.length > 2 && t.endsWith('s') && !t.endsWith('ss')) {
+    return t.slice(0, -1);
+  }
+  return unit;
 }
 
 /**
@@ -247,9 +268,12 @@ export function scaleRecipe(recipe: Recipe, scale: number): ScaledRecipe {
       next = { ...ing };
     } else {
       const r = scaleQtyText(ing.qty, scale, ing.unit);
+      // Sub-1 amounts read with a singular unit on the scaled display
+      // only ("3/4 cup", never rewriting the authored source).
+      const unit = singularizeUnit(ing.unit, r.exact);
       next = r.precise === undefined
-        ? { ...ing, qty: r.text }
-        : { ...ing, qty: r.text, preciseQty: r.precise };
+        ? { ...ing, qty: r.text, unit }
+        : { ...ing, qty: r.text, unit, preciseQty: r.precise };
     }
     scaled.set(ing, next);
     return next;

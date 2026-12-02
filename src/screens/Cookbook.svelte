@@ -941,6 +941,10 @@
     try {
       await app.supabase.setRecipeScale(activeId, to);
       await refresh();
+      // The badge note describes the render that was up when the badge
+      // was tapped; a scale change re-renders every amount, so the
+      // note would name a value nothing on screen carries anymore.
+      qtyBadgeNote = null;
       // The D1 grocery-rescale decision: the scale itself has landed
       // (the write never waits on a modal answer); the modal governs
       // only the follow-on effect on the list. A No applies to THAT

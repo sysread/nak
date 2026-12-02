@@ -57,8 +57,10 @@ Needs a working Venice key for the tool-invisibility step (step 12).
    butter `3/4 tbsp` - regardless of what the entries used to say.
 9. Edit the `butter` grocery row by hand (pencil) to `1 tbsp`, then
    change the scale to `1x` and answer **Update amounts**. The
-   hand-edited `1 tbsp` is replaced by the recipe's authored
-   `1 1/2 tbsp`.
+   hand-edited `1 tbsp` is replaced by the recipe's authored amount,
+   rendered in the AUTHORED form - the authored text says
+   `1.5%tbsp`, so the pane reads `1.5 tbsp` (identity at 1x never
+   rewrites authored text).
 10. Check the badge: at `1.5x` the rice amount is `2 1/4 cups`
     (exact - no badge); find a badged amount by setting a custom
     scale of `1.3` (rice `2 cups`, badged: exact `1.95`). Hover the
@@ -101,7 +103,9 @@ Needs a working Venice key for the tool-invisibility step (step 12).
 - (7-9) D1: No leaves the entries as they are and is not sticky; Yes
   recomputes from the recipe at the new scale - hand-edited amounts
   are replaced (the strip's copy says so). The write lands on the
-  OPEN entries; purchase history is untouched.
+  OPEN entries; purchase history is untouched. The replacement
+  renders in the authored form (identity at 1x never rewrites
+  authored text).
 - (10-11) The badge appears exactly when the display moved off the
   exact value (never on metric, never on exact snaps); its hover
   title and tap strip agree; badge taps never reach the checkbox.

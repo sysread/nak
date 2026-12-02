@@ -1,0 +1,73 @@
+- generic [ref=f1e3]:
+  - complementary [ref=f1e4]:
+    - tablist "Drawer section" [ref=f1e6]:
+      - tab "Chats" [ref=f1e8] [cursor=pointer]
+      - tab "Groceries" [active] [selected] [ref=f1e10] [cursor=pointer]
+      - tab "Recipes" [ref=f1e12] [cursor=pointer]
+      - tab "Wiki" [ref=f1e14] [cursor=pointer]
+      - tab "Library" [ref=f1e16] [cursor=pointer]
+      - tab "Skills" [ref=f1e18] [cursor=pointer]
+      - tab "Artifacts" [ref=f1e20] [cursor=pointer]
+      - tab "Memories" [ref=f1e22] [cursor=pointer]
+      - tab "Samskara" [ref=f1e24] [cursor=pointer]
+    - generic [ref=f1e667]:
+      - searchbox "Search grocery items" [ref=f1e669]
+      - generic [ref=f1e670]:
+        - generic [ref=f1e671]: Status
+        - combobox "Filter by status" [ref=f1e672]:
+          - option "All" [selected]
+          - option "On list"
+          - option "Acquired"
+        - generic [ref=f1e673]: Section
+        - combobox "Filter by section" [ref=f1e674]:
+          - option "All sections" [selected]
+          - option "Produce"
+          - option "Bread"
+          - option "Deli"
+          - option "Meats"
+          - option "Dairy"
+          - option "Frozen"
+          - option "Snacks"
+          - option "Pantry"
+          - option "Beverages"
+          - option "Household"
+          - option "Other"
+      - generic [ref=f1e675] [cursor=pointer]:
+        - checkbox "Show recipe ingredients" [ref=f1e676]
+        - text: Show recipe ingredients
+      - paragraph [ref=f1e677]: No items yet. Add one above, or check ingredients off an upcoming or favorite recipe.
+    - generic [ref=f1e25]:
+      - generic [ref=f1e26]: dev@nak.local
+      - generic [ref=f1e27]:
+        - button "Help" [ref=f1e28] [cursor=pointer]
+        - button "Settings" [ref=f1e32] [cursor=pointer]
+        - button "Sign out" [ref=f1e36] [cursor=pointer]
+  - main [ref=f1e40]:
+    - generic [ref=f1e41]:
+      - button "Hide threads" [expanded] [ref=f1e42] [cursor=pointer]
+      - generic [ref=f1e678]: Groceries
+      - button "Show logs" [ref=f1e54] [cursor=pointer]
+    - generic [ref=f1e681]:
+      - generic [ref=f1e682]:
+        - searchbox "Add to grocery list" [ref=f1e683]
+        - generic [ref=f1e684]:
+          - button "Sections" [ref=f1e685] [cursor=pointer]
+          - button "Start shopping" [ref=f1e686] [cursor=pointer]
+      - generic [ref=f1e687] [cursor=pointer]:
+        - checkbox "Show empty sections" [ref=f1e688]
+        - text: Show empty sections
+      - generic [ref=f1e689]:
+        - heading "Pantry" [level=3] [ref=f1e690]
+        - button "Mark rice as acquired" [ref=f1e691]:
+          - generic [ref=f1e695]:
+            - generic [ref=f1e696]: rice
+            - generic [ref=f1e697]: 2 1/4 cups · Scale QA
+          - button "Edit rice" [ref=f1e698] [cursor=pointer]
+        - button "Mark stock as acquired" [ref=f1e701]:
+          - generic [ref=f1e705]:
+            - generic [ref=f1e706]: stock
+            - generic [ref=f1e707]: 4 1/2 cups · Scale QA
+          - button "Edit stock" [ref=f1e708] [cursor=pointer]
+      - generic [ref=f1e711]:
+        - heading "In cart" [level=3] [ref=f1e712]
+        - paragraph [ref=f1e713]: Items appear in this list as you mark them off of your shopping list. You must click "Start Shopping" to enable this feature.

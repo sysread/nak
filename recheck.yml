@@ -1,0 +1,143 @@
+- generic [ref=f8e3]:
+  - complementary [ref=f8e4]:
+    - tablist "Drawer section" [ref=f8e6]:
+      - tab "Chats" [ref=f8e8] [cursor=pointer]
+      - tab "Groceries" [ref=f8e10] [cursor=pointer]
+      - tab "Recipes" [selected] [ref=f8e12] [cursor=pointer]
+      - tab "Wiki" [ref=f8e14] [cursor=pointer]
+      - tab "Library" [ref=f8e16] [cursor=pointer]
+      - tab "Skills" [ref=f8e18] [cursor=pointer]
+      - tab "Artifacts" [ref=f8e20] [cursor=pointer]
+      - tab "Memories" [ref=f8e22] [cursor=pointer]
+      - tab "Samskara" [ref=f8e24] [cursor=pointer]
+    - generic [ref=f8e25]:
+      - generic [ref=f8e26]:
+        - searchbox "Search recipes" [ref=f8e27]
+        - generic [ref=f8e28]:
+          - generic [ref=f8e29]: Sort recipes
+          - combobox "Sort recipes" [ref=f8e30]:
+            - option "Recent" [selected]
+            - option "Rating"
+            - option "A-Z"
+      - button "Topics" [ref=f8e33] [cursor=pointer]
+      - button "Scale QA" [active] [ref=f8e39] [cursor=pointer]
+      - button "Whisk Test" [ref=f8e42] [cursor=pointer]
+    - generic [ref=f8e44]:
+      - generic [ref=f8e45]: dev@nak.local
+      - generic [ref=f8e46]:
+        - button "Help" [ref=f8e47] [cursor=pointer]
+        - button "Settings" [ref=f8e51] [cursor=pointer]
+        - button "Sign out" [ref=f8e55] [cursor=pointer]
+  - main [ref=f8e59]:
+    - generic [ref=f8e60]:
+      - button "Hide threads" [expanded] [ref=f8e61] [cursor=pointer]
+      - button "New recipe" [ref=f8e63] [cursor=pointer]
+      - generic [ref=f8e67]: Recipes
+      - button "Copy recipe ID" [ref=f8e77] [cursor=pointer]
+      - button "Show logs" [ref=f8e69] [cursor=pointer]
+    - generic [ref=f8e74]:
+      - generic [ref=f8e81]:
+        - generic [ref=f8e82]:
+          - heading "Scale QA" [level=2] [ref=f8e83]
+          - group "Recipe rating" [ref=f8e85]:
+            - button "Rate 1 star" [ref=f8e86] [cursor=pointer]
+            - button "Rate 2 stars" [ref=f8e89] [cursor=pointer]
+            - button "Rate 3 stars" [ref=f8e92] [cursor=pointer]
+            - button "Rate 4 stars" [ref=f8e95] [cursor=pointer]
+            - button "Rate 5 stars" [ref=f8e98] [cursor=pointer]
+        - generic [ref=f8e101]:
+          - generic [ref=f8e102]:
+            - combobox "Recipe scale" [ref=f8e103] [cursor=pointer]:
+              - option "0.5x"
+              - option "1x"
+              - option "1.5x"
+              - option "2x"
+              - option "1.3x" [selected]
+              - option "Custom..."
+            - generic [ref=f8e104]: Scaled 1.3x - amounts below are scaled
+          - group "Copy actions" [ref=f8e105]:
+            - button "Copy as plain text" [ref=f8e106] [cursor=pointer]
+            - button "Copy as Markdown" [ref=f8e110] [cursor=pointer]
+            - button "Copy Cooklang source" [ref=f8e115] [cursor=pointer]
+          - group "Bookmark toggles" [ref=f8e119]:
+            - button "Mark as upcoming" [ref=f8e120] [cursor=pointer]
+            - button "Mark as favorite" [ref=f8e125] [cursor=pointer]
+          - group "Modify actions" [ref=f8e129]:
+            - button "Edit recipe" [ref=f8e130] [cursor=pointer]
+            - button "Delete recipe" [ref=f8e133] [cursor=pointer]
+        - navigation "Recipe contents" [ref=f8e139]:
+          - list [ref=f8e140]:
+            - listitem [ref=f8e141]:
+              - button "Ingredients" [ref=f8e142] [cursor=pointer]
+            - listitem [ref=f8e143]:
+              - button "Instructions" [ref=f8e144] [cursor=pointer]
+        - generic [ref=f8e145]:
+          - button "Add all to grocery list" [ref=f8e146] [cursor=pointer]
+          - button "Make this now" [ref=f8e147] [cursor=pointer]
+        - generic [ref=f8e148]:
+          - generic [ref=f8e150]:
+            - term [ref=f8e151]: servings
+            - definition [ref=f8e152]: "5.2"
+          - heading "Ingredients" [level=3] [ref=f8e153]
+          - list [ref=f8e154]:
+            - listitem [ref=f8e155]:
+              - generic [ref=f8e156] [cursor=pointer]:
+                - checkbox "Add rice to grocery list" [ref=f8e157]
+                - generic [ref=f8e158]:
+                  - generic [ref=f8e159]: 1.95 cups
+                  - text: rice
+            - listitem [ref=f8e160]:
+              - generic [ref=f8e161] [cursor=pointer]:
+                - checkbox "Add stock to grocery list" [checked] [ref=f8e162]
+                - generic [ref=f8e163]:
+                  - generic [ref=f8e164]: 3 7/8 cups
+                  - text: ≈ stock
+            - listitem [ref=f8e165]:
+              - generic [ref=f8e166] [cursor=pointer]:
+                - checkbox "Add butter to grocery list" [checked] [ref=f8e167]
+                - generic [ref=f8e168]:
+                  - generic [ref=f8e169]: 1.95 tbsp
+                  - text: butter
+            - listitem [ref=f8e170]:
+              - generic [ref=f8e171] [cursor=pointer]:
+                - checkbox "Add salt to grocery list" [ref=f8e172]
+                - generic [ref=f8e173]: salt (optional)
+            - listitem [ref=f8e174]:
+              - generic [ref=f8e175] [cursor=pointer]:
+                - checkbox "Add salt to grocery list" [ref=f8e176]
+                - generic [ref=f8e177]:
+                  - generic [ref=f8e178]: =1 tsp
+                  - text: salt
+          - heading "Instructions" [level=3] [ref=f8e179]
+          - list [ref=f8e180]:
+            - listitem [ref=f8e181] [cursor=pointer]: Simmer rice with stock, butter,
+            - listitem [ref=f8e182] [cursor=pointer]: and salt.
+            - listitem [ref=f8e183] [cursor=pointer]: Finish with salt.
+        - group [ref=f8e184]:
+          - generic "History (2)" [ref=f8e185] [cursor=pointer]
+      - region "Records" [ref=f8e186]:
+        - generic [ref=f8e187]:
+          - heading "Records" [level=2] [ref=f8e188]
+          - button "Add record" [ref=f8e190] [cursor=pointer]
+        - generic [ref=f8e192]:
+          - searchbox "Search every recipe's cooking log by meaning…" [ref=f8e193]
+          - button "Search records" [ref=f8e194] [cursor=pointer]
+        - generic [ref=f8e198]:
+          - generic [ref=f8e199]:
+            - text: From
+            - textbox "From" [ref=f8e200]
+          - generic [ref=f8e201]:
+            - text: To
+            - textbox "To" [ref=f8e202]
+          - generic [ref=f8e203]:
+            - text: Tag
+            - combobox "Tag" [ref=f8e204]:
+              - option "All" [selected]
+          - generic [ref=f8e205]:
+            - text: Outcome
+            - combobox "Outcome" [ref=f8e206]:
+              - option "All" [selected]
+              - option "Success"
+              - option "Mixed"
+              - option "Failure"
+        - paragraph [ref=f8e207]: No records yet. Add one to start this recipe's cooking log.
