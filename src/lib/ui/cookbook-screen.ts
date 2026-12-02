@@ -24,6 +24,8 @@ import { MAX_ATTACHMENT_BYTES } from '$lib/attachments';
 import { MAX_RECIPE_COOKLANG_CHARS, MAX_RECIPE_TITLE_CHARS } from '$lib/recipe-limits';
 import type { ActiveSession } from '../supabase/types/settings';
 import type { Recipe, RecipePhoto, RecipePhotoInput } from '../supabase';
+import type { Ingredient } from '$lib/cooklang';
+import { normalizeGroceryName } from './grocery-list';
 import { findLoadedRecipe } from './recipe-list';
 
 // ---------------------------------------------------------------
@@ -641,3 +643,137 @@ export function createUsedMarkSync(io: {
   };
 }
 
+
+// ---------------------------------------------------------------
+// Scale control
+// ---------------------------------------------------------------
+
+/**
+ * The recipe scale multiplier: 1 = authored size. State lives on the
+ * recipes row (workflow state, not content - see setRecipeScale);
+ * these primitives cover the control's decisions. The modal open /
+ * queue decisions for the D1 grocery interstitial live here too so
+ * the state machine stays testable.
+ */
+export const SCALE_PRESETS = [0.5, 1, 1.5, 2] as const;
+
+export const SCALE_MAX = 20;
+
+/** Missing value (a stale offline row) reads as authored size. */
+export function storedScale(scale: number | undefined | null): number {
+  return scale ?? 1;
+}
+
+/** Compact control label: `1x`, `1.5x`, `2.5x`. */
+export function scaleLabel(scale: number): string {
+  return `${scaleLabelNumber(scale)}x`;
+}
+
+/** The bare number for input fields: `1`, `1.5`, `2.5`. */
+export function scaleLabelNumber(scale: number): string {
+  // Trailing-zero-free decimal; 1.5 stays "1.5", 2 stays "2".
+  return String(Math.round(scale * 100) / 100);
+}
+
+/**
+ * The `<select>` value for a stored scale: a preset's string, or
+ * 'stored' when a custom value is displayed as its own labeled
+ * option. ('custom' is reserved for the Custom... editor trigger.)
+ */
+export function scaleSelectValue(scale: number): string {
+  return (SCALE_PRESETS as readonly number[]).includes(scale)
+    ? String(scale)
+    : 'stored';
+}
+
+/**
+ * Validate the custom scale input: a decimal POINT only (a comma is
+ * a rejected shape, not a locale variant), positive, inside the
+ * column's (0, 20] bound. Returns the value or the error line.
+ */
+export function validateCustomScale(
+  raw: string
+): { value: number } | { error: string } {
+  const t = raw.trim();
+  if (t.length === 0) return { error: 'Enter a scale amount.' };
+  if (t.includes(',')) return { error: 'Use a decimal point, not a comma.' };
+  const v = Number(t);
+  if (!Number.isFinite(v) || v <= 0) return { error: 'Enter a positive number.' };
+  // The column stores the ROUNDED value (2 decimals), so validate the
+  // rounded value - a raw 0.001 would round to 0 and violate the
+  // scale > 0 check at write time.
+  const rounded = Math.round(v * 100) / 100;
+  if (rounded <= 0) return { error: 'Enter a positive number.' };
+  if (rounded > SCALE_MAX) return { error: `Scale tops out at ${SCALE_MAX}x.` };
+  return { value: rounded };
+}
+
+/**
+ * The D1 grocery-rescale modal decision: open only when the scale
+ * CHANGES (not on an initial load) and the recipe has on-list
+ * recipe-linked items. N === 0 copies straight through with no
+ * modal. The count comes from the pane's loaded grocery rows
+ * (on_list flags); a No answer applies to that change only - the
+ * next change re-asks.
+ */
+export function shouldOpenGroceryRescale(args: {
+  from: number;
+  to: number;
+  onListCount: number;
+}): boolean {
+  return args.from !== args.to && args.onListCount > 0;
+}
+
+/** Count-to-noun for the rescale ask: "1 item" / "3 items". */
+export function groceryItemCountLabel(n: number): string {
+  return `${n} ${n === 1 ? 'item' : 'items'}`;
+}
+
+/**
+ * The D1 grocery-rescale plan: match the recipe's on-list products to
+ * the recipe's SCALED ingredients by normalized name and derive each
+ * open entry's new amount from the recipe (NOT from the entry's
+ * current text, which may have been written at any earlier scale or
+ * hand-edited). Products off-list have no open entry - their closed
+ * purchase history is untouched. Unmatched products (name no longer
+ * parses from the recipe) are reported, not guessed at.
+ */
+export interface GroceryRescaleUpdate {
+  productId: string;
+  entryId: string;
+  name: string;
+  count: string | null;
+  unit: string | null;
+}
+
+export function groceryRescalePlan(args: {
+  products: ReadonlyArray<{
+    id: string;
+    name: string;
+    entry_id: string | null;
+    on_list: boolean;
+  }>;
+  ingredients: readonly Ingredient[];
+}): { updates: GroceryRescaleUpdate[]; unmatched: string[] } {
+  const byName = new Map(
+    args.ingredients.map((i) => [normalizeGroceryName(i.name), i] as const)
+  );
+  const updates: GroceryRescaleUpdate[] = [];
+  const unmatched: string[] = [];
+  for (const p of args.products) {
+    if (!p.on_list || !p.entry_id) continue;
+    const ing = byName.get(normalizeGroceryName(p.name));
+    if (!ing) {
+      unmatched.push(p.name);
+      continue;
+    }
+    updates.push({
+      productId: p.id,
+      entryId: p.entry_id,
+      name: p.name,
+      count: ing.qty,
+      unit: ing.unit,
+    });
+  }
+  return { updates, unmatched };
+}

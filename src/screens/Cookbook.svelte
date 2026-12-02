@@ -46,6 +46,7 @@
     recipeToc,
     recipeToMarkdown,
     recipeToPlainText,
+    scaleRecipe,
   } from '$lib/cooklang';
   import { MAX_RECIPE_COOKLANG_CHARS, MAX_RECIPE_TITLE_CHARS } from '$lib/recipe-limits';
   import {
@@ -79,9 +80,16 @@
     recipeDeleteConfirmMessage,
     recipeSaveError,
     resolveActiveRecipe,
+    SCALE_PRESETS,
+    scaleLabel,
+    scaleLabelNumber,
+    scaleSelectValue,
+    groceryItemCountLabel,
     seedDraftPhotos,
+    storedScale,
     suggestedRevertMessage,
     trimmedOrNull,
+    validateCustomScale,
     versionRowState,
     type DraftPhoto,
   } from '$lib/ui/cookbook-screen';
@@ -109,7 +117,9 @@
   import {
     createLoadGeneration,
     createUsedMarkSync,
+    groceryRescalePlan,
     registerNames,
+    shouldOpenGroceryRescale,
     toggleUsedKey,
     withoutNames,
   } from '$lib/ui/cookbook-screen';
@@ -330,6 +340,7 @@
       copyFeedback = null;
       lightboxIndex = null;
       clearVersionState();
+      clearScaleTransientState();
       // Recipe was deselected. On mobile the list lives in the
       // drawer rather than a persistent column, so the shell auto-
       // opens the drawer here - otherwise the empty pane dead-ends
@@ -341,8 +352,26 @@
       copyFeedback = null;
       lightboxIndex = null;
       clearVersionState();
+      // The scale control's transient states belong to the recipe
+      // that was open: a modal left up across a switch would act on
+      // the NEW recipe's data (the D1 Yes handler reads the live
+      // grocery rows and scaled view), and the badge note would name
+      // an amount the new recipe never had.
+      clearScaleTransientState();
     }
   });
+
+  // Transient scale-control state (modals, badge note, editor, error)
+  // belongs to the open recipe; cleared on deselect and switch.
+  function clearScaleTransientState(): void {
+    groceryRescaleAsk = null;
+    groceryRescaleReport = null;
+    copyScaleAsk = null;
+    qtyBadgeNote = null;
+    customScaleOpen = false;
+    customScaleError = null;
+    scaleError = null;
+  }
 
   // Load versions + photos for whatever recipe the detail pane is
   // showing. Deliberately separate from the URL-sync effect above:
@@ -884,6 +913,141 @@
   // two confirms (and two deletes).
   let deleteCountBusy = $state(false);
 
+  // --- scale control -------------------------------------------------
+  // The scale is workflow state on the recipes row (setRecipeScale:
+  // no version row, no updated_at bump), read back through
+  // activeRecipe.scale; a missing value (stale offline row) reads as
+  // 1 via storedScale. The select drives presets; "Custom..." swaps
+  // in an inline validated input. Decisions live in
+  // cookbook-screen.ts (scaleSelectValue / validateCustomScale /
+  // shouldOpenGroceryRescale - the last wired in by the D1 modal).
+  let scaleBusy = $state(false);
+  let customScaleOpen = $state(false);
+  let customScaleDraft = $state('');
+  let customScaleError: string | null = $state(null);
+  let scaleError: string | null = $state(null);
+  let scaleSelectEl: HTMLSelectElement | undefined = $state();
+
+  const displayScale = $derived(storedScale(activeRecipe?.scale));
+
+  function resetScaleSelect(): void {
+    if (scaleSelectEl) scaleSelectEl.value = scaleSelectValue(displayScale);
+  }
+
+  async function writeScale(to: number): Promise<void> {
+    const from = displayScale;
+    if (!app.supabase || !activeId || scaleBusy || from === to) return;
+    scaleBusy = true;
+    try {
+      await app.supabase.setRecipeScale(activeId, to);
+      await refresh();
+      // The badge note describes the render that was up when the badge
+      // was tapped; a scale change re-renders every amount, so the
+      // note would name a value nothing on screen carries anymore.
+      qtyBadgeNote = null;
+      // The D1 grocery-rescale decision: the scale itself has landed
+      // (the write never waits on a modal answer); the modal governs
+      // only the follow-on effect on the list. A No applies to THAT
+      // change only - the next change re-asks.
+      const onListCount = recipeGroceryItems.filter(
+        (i) => i.on_list && i.entry_id !== null
+      ).length;
+      if (shouldOpenGroceryRescale({ from, to, onListCount })) {
+        groceryRescaleAsk = { to, n: onListCount };
+        groceryRescaleReport = null;
+      }
+    } catch (err) {
+      // The detail pane is where the control lives; editError renders
+      // only inside the edit form and would swallow the failure here.
+      scaleError = errMsg(err);
+      resetScaleSelect();
+    } finally {
+      scaleBusy = false;
+    }
+  }
+
+  async function onScaleSelect(e: Event): Promise<void> {
+    const sel = e.currentTarget as HTMLSelectElement;
+    if (sel.value === 'custom') {
+      // Pre-fill the editor with the current custom value when one is
+      // already stored, so editing 2.5x doesn't start from blank.
+      customScaleDraft =
+        scaleSelectValue(displayScale) === 'stored' ? scaleLabelNumber(displayScale) : '';
+      customScaleError = null;
+      customScaleOpen = true;
+      return;
+    }
+    customScaleOpen = false;
+    await writeScale(Number(sel.value));
+  }
+
+  function onCustomScaleCancel(): void {
+    customScaleOpen = false;
+    customScaleError = null;
+    resetScaleSelect();
+  }
+
+  async function onCustomScaleSubmit(): Promise<void> {
+    const r = validateCustomScale(customScaleDraft);
+    if ('error' in r) {
+      customScaleError = r.error;
+      return;
+    }
+    customScaleOpen = false;
+    customScaleError = null;
+    await writeScale(r.value);
+  }
+
+  // --- D1: the grocery-rescale interstitial --------------------------
+  // Opens after a scale change lands when the recipe has on-list
+  // items. Yes drains in-flight checkbox writes, re-derives each open
+  // entry's amount from the recipe's SCALED ingredients (never from
+  // the entry's current text - mixed provenance would double-count),
+  // and reports unmatched products. No closes with no writes.
+  let groceryRescaleAsk = $state<{ to: number; n: number } | null>(null);
+  let groceryRescaleBusy = $state(false);
+  let groceryRescaleReport = $state<string | null>(null);
+
+  async function onGroceryRescaleYes(): Promise<void> {
+    const ask = groceryRescaleAsk;
+    if (!ask || !app.supabase) return;
+    groceryRescaleBusy = true;
+    try {
+      // Drain in-flight checkbox writes first: a batch that captured
+      // click-time amounts at the OLD scale must land before the
+      // rescale reads, or it would overwrite the rescale afterwards.
+      await Promise.allSettled([...bridgeWriteSettles]);
+      await withRequestTimeout(loadRecipeGroceryItems());
+      const plan = groceryRescalePlan({
+        products: recipeGroceryItems,
+        ingredients: scaledDetail?.ingredients ?? [],
+      });
+      for (const u of plan.updates) {
+        await withRequestTimeout(
+          app.supabase.updateGroceryListEntry(u.entryId, {
+            count: u.count,
+            unit: u.unit,
+          })
+        );
+      }
+      groceryRescaleReport =
+        plan.unmatched.length > 0
+          ? `Left alone (no matching ingredient): ${plan.unmatched.join(', ')}`
+          : null;
+      if (plan.updates.length > 0) emitGroceryChange();
+    } catch (err) {
+      groceryRescaleReport = errMsg(err);
+    } finally {
+      groceryRescaleBusy = false;
+      groceryRescaleAsk = null;
+      void withRequestTimeout(loadRecipeGroceryItems());
+    }
+  }
+
+  function onGroceryRescaleNo(): void {
+    groceryRescaleAsk = null;
+  }
+
   async function onDelete(id: string): Promise<void> {
     if (!app.supabase) return;
     // Confirm before destructive action — the tool-side delete has
@@ -945,24 +1109,55 @@
     }
   }
 
-  async function onCopyPlain(): Promise<void> {
+  // --- D2: copy-at-scale interstitial -------------------------------
+  // At scale 1 the copy buttons run unchanged. At any other scale the
+  // click opens the ask strip (Original / Scaled) instead of copying:
+  // the authored amounts vs the cook's scaled view are both legitimate
+  // answers, and guessing would be wrong half the time. The records
+  // ZIP export is deliberately NOT here - it stays authored-size (an
+  // archival record, like History).
+  let copyScaleAsk = $state<'plain' | 'markdown' | null>(null);
+
+  async function performCopy(
+    kind: 'plain' | 'markdown',
+    scaled: boolean
+  ): Promise<void> {
     const r = activeRecipe;
     if (!r) return;
-    const parsed = parseCooklang(r.cooklang);
-    await copyWithFeedback(recipeToPlainText(r.title, parsed), 'Copied.');
+    let parsed = parseCooklang(r.cooklang);
+    if (scaled) parsed = scaleRecipe(parsed, displayScale);
+    if (kind === 'plain') {
+      await copyWithFeedback(recipeToPlainText(r.title, parsed), 'Copied.');
+    } else {
+      const md = recipeToMarkdown(r.title, parsed, {
+        source: r.source,
+        sourceUrl: r.source_url,
+      });
+      await copyWithFeedback(md, 'Markdown copied.');
+    }
+  }
+
+  async function onCopyPlain(): Promise<void> {
+    if (displayScale !== 1) {
+      copyScaleAsk = 'plain';
+      return;
+    }
+    await performCopy('plain', false);
   }
 
   async function onCopyMarkdown(): Promise<void> {
-    const r = activeRecipe;
-    if (!r) return;
-    const parsed = parseCooklang(r.cooklang);
-    const md = recipeToMarkdown(r.title, parsed, {
-      source: r.source,
-      sourceUrl: r.source_url,
-    });
-    await copyWithFeedback(md, 'Markdown copied.');
+    if (displayScale !== 1) {
+      copyScaleAsk = 'markdown';
+      return;
+    }
+    await performCopy('markdown', false);
   }
 
+  function onCopyScaleChoice(scaled: boolean): void {
+    const kind = copyScaleAsk;
+    copyScaleAsk = null;
+    if (kind) void performCopy(kind, scaled);
+  }
   async function onCopyCooklang(): Promise<void> {
     const r = activeRecipe;
     if (!r) return;
@@ -1027,6 +1222,15 @@
     const r = activeRecipe;
     return r ? parseCooklang(r.cooklang) : null;
   });
+  // The SCALED view every consumer reads: display render, TOC, the
+  // grocery checkbox bridge, cooking mode. scaleRecipe composes inside
+  // this derived so a scale change re-derives everything at once; at
+  // scale 1 it is the identity (same object, no badge data). The edit
+  // pane and the copy handlers parse independently and stay unscaled.
+  const scaledDetail = $derived.by(() => {
+    if (!parsedDetail) return null;
+    return displayScale === 1 ? parsedDetail : scaleRecipe(parsedDetail, displayScale);
+  });
   // Grocery checkboxes render on EVERY recipe's live detail view.
   // They were originally gated on the upcoming / favorite bookmarks,
   // but a recipe's grocery items outlive its bookmark (un-bookmarking
@@ -1034,11 +1238,11 @@
   // manageable only from the Groceries tab - an inconsistency worse
   // than the extra checkboxes on recipes nobody is shopping for.
   const detailHtml = $derived(
-    parsedDetail
-      ? recipeToHtml(parsedDetail, { ingredientCheckboxes: true })
+    scaledDetail
+      ? recipeToHtml(scaledDetail, { ingredientCheckboxes: true })
       : ''
   );
-  const detailToc = $derived(parsedDetail ? recipeToc(parsedDetail) : []);
+  const detailToc = $derived(scaledDetail ? recipeToc(scaledDetail) : []);
   // Hide the TOC below two jump targets - a lone "Instructions" link
   // with nothing to skip past is noise, not navigation. Threshold
   // policy lives on recipeTocVisible.
@@ -1074,6 +1278,14 @@
     step?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     return step;
   }
+
+  // The precision badge's precise-amount note. A badge sits INSIDE
+  // the grocery checkbox's <label>, so its tap is intercepted in
+  // onRenderClick (preventDefault stops the label from forwarding) and
+  // the exact amount shows here instead - the touch interaction,
+  // alongside the badge's native hover title on desktop. Any other
+  // click in the render clears it.
+  let qtyBadgeNote = $state<string | null>(null);
 
   // --- grocery-bridge state (the ingredient checkboxes) ---
 
@@ -1186,8 +1398,8 @@
     const pending = pendingNames;
     const cooking = cookingActive;
     const used = usedRows;
-    if (!el || !parsedDetail) return;
-    const entries = recipeCheckboxItemIds(parsedDetail.ingredients, items);
+    if (!el || !scaledDetail) return;
+    const entries = recipeCheckboxItemIds(scaledDetail.ingredients, items);
     for (const input of el.querySelectorAll<HTMLInputElement>('input.cook-buy')) {
       const rawName = input.dataset.ing ?? '';
       const key = normalizeGroceryName(rawName);
@@ -1226,7 +1438,7 @@
 
   function onAddAllIngredients(): void {
     const recipe = activeRecipe;
-    const parsed = parsedDetail;
+    const parsed = scaledDetail;
     if (!recipe || !parsed || !app.supabase || addAllBusy) return;
     const supabase = app.supabase;
     addAllBusy = true;
@@ -1309,7 +1521,7 @@
       return;
     }
     const recipe = activeRecipe;
-    const parsed = parsedDetail;
+    const parsed = scaledDetail;
     if (!recipe || !parsed || !app.supabase) return;
     const supabase = app.supabase;
     const key = normalizeGroceryName(target.dataset.ing ?? '');
@@ -1423,7 +1635,7 @@
   // with checkboxes, which for a sectioned recipe is NOT the flat
   // parse's ingredient count (that dedupes across sections).
   const cookingRowTotal = $derived(
-    parsedDetail ? ingredientRowsForRecipe(parsedDetail).length : 0
+    scaledDetail ? ingredientRowsForRecipe(scaledDetail).length : 0
   );
   let cookingBusy = $state(false);
   let cookingError = $state<string | null>(null);
@@ -1637,6 +1849,20 @@
   // persistence — switching recipes replaces the HTML and wipes the
   // highlight.
   function onRenderClick(e: MouseEvent): void {
+    // The precision badge intercepts first: it sits INSIDE the grocery
+    // checkbox's <label>, so without preventDefault a tap would
+    // activate the checkbox (grocery add in list mode, used-mark in
+    // cooking mode). The precise amount shows in the note strip below
+    // the action bar; the hover title carries the same amount on
+    // desktop. Any other click clears the note and continues.
+    if (e.target instanceof Element && e.target.closest('.cook-qty-approx')) {
+      e.preventDefault();
+      e.stopPropagation();
+      const badge = e.target.closest('.cook-qty-approx');
+      qtyBadgeNote = badge instanceof Element ? (badge.getAttribute('title') ?? '') : null;
+      return;
+    }
+    if (qtyBadgeNote !== null) qtyBadgeNote = null;
     const container = e.currentTarget;
     if (!(container instanceof Element)) return;
     // A Timers-list link jumps to its step and marks it as the current
@@ -1780,6 +2006,79 @@
                  instead of individual icons, so a wrap point never
                  splits "copy plain" from "copy markdown" mid-action. -->
             <div class="cookbook-actions">
+              <!-- Scale control. Workflow state on the recipes row
+                   (no version row, no updated_at bump); the accent
+                   highlight reads loudly whenever the recipe is
+                   being viewed at anything other than authored size,
+                   so a recipe saved at 2x is never mistaken for one
+                   at 1x weeks later. "Custom..." swaps the select
+                   for a validated inline input; a stored custom
+                   value keeps its own labeled option. Disabled
+                   offline like the bookmark toggles (workflow
+                   writes are online-only). -->
+              <div class="cookbook-scale" class:scaled={displayScale !== 1}>
+                {#if customScaleOpen}
+                  <!-- svelte-ignore a11y_autofocus -->
+                  <input
+                    class="cookbook-scale-input"
+                    type="text"
+                    inputmode="decimal"
+                    bind:value={customScaleDraft}
+                    onkeydown={(e) => {
+                      if (e.key === 'Enter') void onCustomScaleSubmit();
+                      if (e.key === 'Escape') onCustomScaleCancel();
+                    }}
+                    aria-label="Custom scale"
+                    placeholder="e.g. 2.5"
+                    autofocus
+                  />
+                  <button
+                    type="button"
+                    class="secondary icon-btn"
+                    onclick={() => void onCustomScaleSubmit()}
+                    disabled={scaleBusy}
+                    title="Set custom scale"
+                    aria-label="Set custom scale"
+                  >✓</button>
+                  <button
+                    type="button"
+                    class="secondary icon-btn"
+                    onclick={onCustomScaleCancel}
+                    title="Cancel"
+                    aria-label="Cancel custom scale"
+                  >✕</button>
+                  {#if customScaleError}
+                    <span class="cookbook-scale-error" role="alert">{customScaleError}</span>
+                  {/if}
+                {:else}                  <select
+                    bind:this={scaleSelectEl}
+                    class="cookbook-scale-select"
+                    value={scaleSelectValue(displayScale)}
+                    onchange={onScaleSelect}
+                    disabled={!offlineStatus.online || scaleBusy}
+                    aria-label="Recipe scale"
+                    title={displayScale !== 1
+                      ? `Scaled ${scaleLabel(displayScale)} - amounts below are scaled`
+                      : 'Recipe scale'}
+                  >
+                    {#each SCALE_PRESETS as p (p)}
+                      <option value={String(p)}>{scaleLabel(p)}</option>
+                    {/each}
+                    {#if scaleSelectValue(displayScale) === 'stored'}
+                      <option value="stored">{scaleLabel(displayScale)}</option>
+                    {/if}
+                    <option value="custom">Custom...</option>
+                  </select>
+                  {#if displayScale !== 1}
+                    <span class="cookbook-scale-hint">
+                      Scaled {scaleLabel(displayScale)} - amounts below are scaled
+                    </span>
+                  {/if}
+                  {#if scaleError}
+                    <span class="cookbook-scale-error" role="alert">{scaleError}</span>
+                  {/if}
+                {/if}
+              </div>
               <!-- Copy group: plain text, Markdown, raw Cooklang. -->
               <div class="cookbook-action-group" role="group" aria-label="Copy actions">
                 <button
@@ -1938,6 +2237,64 @@
                 {copyFeedback ?? ''}
               </span>
             </div>
+            {#if groceryRescaleAsk}
+              <!-- The D1 grocery-rescale interstitial. Inline strip, NOT
+                   window.confirm: the scale write just settled, which is
+                   exactly the async context where WebKit suppresses a
+                   native confirm (see the delete-confirm note). The
+                   scale itself is already saved - this only governs the
+                   follow-on effect on the grocery list. -->
+              <div class="cookbook-rescale-strip" role="alertdialog" aria-label="Rescale grocery items">
+                <p>
+                  You have {groceryItemCountLabel(groceryRescaleAsk.n)} from this recipe
+                  on your grocery list. Update their amounts to the recipe's amounts at
+                  {scaleLabel(groceryRescaleAsk.to)}? Hand-edited amounts are replaced.
+                </p>
+                <div class="cookbook-rescale-actions">
+                  <button
+                    type="button"
+                    class="secondary"
+                    onclick={() => void onGroceryRescaleYes()}
+                    disabled={groceryRescaleBusy}
+                  >{groceryRescaleBusy ? 'Updating...' : 'Update amounts'}</button>
+                  <button
+                    type="button"
+                    class="secondary"
+                    onclick={onGroceryRescaleNo}
+                    disabled={groceryRescaleBusy}
+                  >Leave them</button>
+                </div>
+              </div>
+            {/if}
+            {#if groceryRescaleReport}
+              <p class="cookbook-qty-note" role="status">{groceryRescaleReport}</p>
+            {/if}
+            {#if copyScaleAsk && !groceryRescaleAsk}
+              <!-- The D2 copy-at-scale interstitial: same inline-strip
+                   pattern as the rescale ask (window.confirm is
+                   WebKit-suppressed in async contexts, and the
+                   two-option shape does not map to OK/Cancel anyway).
+                   Suppressed while D1 is open - the plan's one-modal
+                   rule; D2 shows again once D1 is answered. -->
+              <div class="cookbook-rescale-strip" role="alertdialog" aria-label="Copy at which scale">
+                <p>
+                  This recipe is scaled {scaleLabel(displayScale)}. Copy at the
+                  original size or the scaled size?
+                </p>
+                <div class="cookbook-rescale-actions">
+                  <button
+                    type="button"
+                    class="secondary"
+                    onclick={() => onCopyScaleChoice(true)}
+                  >Scaled ({scaleLabel(displayScale)})</button>
+                  <button
+                    type="button"
+                    class="secondary"
+                    onclick={() => onCopyScaleChoice(false)}
+                  >Original size</button>
+                </div>
+              </div>
+            {/if}
             <!-- Photo strip. Sits ABOVE the cooklang render so the
                  thumbnails appear just above the metadata block (where
                  servings lives) without the strip having to live inside
@@ -2028,7 +2385,7 @@
                  resets the highlights, and there's nothing to persist.
                  The same container is bound to `detailRenderEl` so a TOC
                  click can resolve its target id within this render. -->
-            {#if parsedDetail && parsedDetail.ingredients.length > 0}
+            {#if scaledDetail && scaledDetail.ingredients.length > 0}
               <!-- Batch shortcut for the per-row checkboxes below, plus
                    the cooking-mode toggle. Rendered by the template (not
                    the {@html} body) because both need Svelte state for
@@ -2061,6 +2418,14 @@
               {#if cookingError}
                 <p class="cookbook-cooking-error">{cookingError}</p>
               {/if}
+            {/if}
+            {#if qtyBadgeNote}
+              <!-- The precision badge's note strip: the exact scaled
+                   amount for a rounded display. Tap anywhere in the
+                   render to dismiss (handled in onRenderClick). -->
+              <p class="cookbook-qty-note" role="status">
+                Exact amount: <strong>{qtyBadgeNote}</strong>
+              </p>
             {/if}
             <!-- svelte-ignore a11y_click_events_have_key_events -->
             <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -2568,6 +2933,89 @@
   .cookbook-action-group {
     display: inline-flex;
     gap: 0;
+  }
+  /* The scale control: a native select beside the icon groups. The
+     accent border + label color when scaled is the load-bearing
+     highlight - a recipe saved at 2x must read as scaled weeks
+     later, so the non-1 state is loud, not subtle. */
+  .cookbook-scale {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .cookbook-scale-select {
+    font: inherit;
+    font-size: 0.85rem;
+    padding: 0.3rem 0.45rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-2);
+    color: var(--text);
+    cursor: pointer;
+  }
+  .cookbook-scale.scaled .cookbook-scale-select {
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .cookbook-scale-input {
+    font: inherit;
+    font-size: 0.85rem;
+    padding: 0.3rem 0.45rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-2);
+    color: var(--text);
+    width: 5.5rem;
+  }
+  .cookbook-scale-error {
+    font-size: 0.8rem;
+    color: var(--danger);
+  }
+  .cookbook-scale-hint {
+    font-size: 0.8rem;
+    color: var(--accent);
+    flex-basis: 100%;
+  }
+  /* The precision badge after a rounded amount. cursor:help + the
+     title attribute carry the exact value on desktop; the tap note
+     strip is the touch path. Styled as a quiet superscript so it
+     never reads as part of the amount itself. */
+  .cookbook-render :global(.cook-qty-approx) {
+    font-size: 0.75em;
+    color: var(--text-muted, var(--text));
+    opacity: 0.75;
+    cursor: help;
+    vertical-align: super;
+    user-select: none;
+  }
+  .cookbook-qty-note {
+    font-size: 0.85rem;
+    color: var(--text-muted, var(--text));
+    margin: 0.25rem 0 0;
+  }
+  .cookbook-qty-note strong {
+    color: var(--text);
+  }
+  /* The D1 rescale strip: an inline confirm following the Wiki
+     confirm-strip pattern (window.confirm is WebKit-suppressed in
+     this async context). */
+  .cookbook-rescale-strip {
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    padding: 0.6rem 0.8rem;
+    margin: 0.5rem 0;
+    background: var(--bg-2);
+  }
+  .cookbook-rescale-strip p {
+    margin: 0 0 0.5rem;
+    font-size: 0.9rem;
+  }
+  .cookbook-rescale-actions {
+    display: flex;
+    gap: 0.5rem;
   }
   .cookbook-actions :global(.cookbook-action-group > button.icon-btn:not(:first-child)) {
     margin-left: -1px;

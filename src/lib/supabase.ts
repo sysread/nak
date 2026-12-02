@@ -724,6 +724,10 @@ export class SupabaseService {
     return cookbookApi.setRecipeFavorite(this.client, id, favorite);
   }
 
+  async setRecipeScale(id: string, scale: number): Promise<void> {
+    return cookbookApi.setRecipeScale(this.client, id, scale);
+  }
+
   async deleteRecipe(id: string): Promise<void> {
     return cookbookApi.deleteRecipe(this.client, id);
   }

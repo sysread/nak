@@ -22,6 +22,18 @@ export { recipeToHtml, cooklangToHtml, recipeToc, recipeToPlainText, recipeToMar
 export type { RecipeHtmlOptions, RecipeTocSection, RecipeTocEntry } from './cooklang-render';
 
 // ---------------------------------------------------------------------------
+// Scaling
+// ---------------------------------------------------------------------------
+
+// The read-time scaler (scaleRecipe + the shared cooklang number
+// grammar it hoisted out of the renderer). Re-exported here so the
+// frontend keeps one Cooklang import surface; see cooklang-scale.ts
+// for the transform's contract.
+
+export { scaleRecipe, scaleQtyText, parseCooklangNumber, splitCooklangRange } from './cooklang-scale';
+export type { ScaledRecipe, ScaledIngredient, ScaledStep } from './cooklang-scale';
+
+// ---------------------------------------------------------------------------
 // Limits
 // ---------------------------------------------------------------------------
 

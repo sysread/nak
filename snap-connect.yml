@@ -1,0 +1,76 @@
+- generic [ref=e5]:
+  - complementary [ref=e6]:
+    - tablist "Drawer section" [ref=e8]:
+      - tab "Chats" [selected] [ref=e10] [cursor=pointer]
+      - tab "Groceries" [ref=e12] [cursor=pointer]
+      - tab "Recipes" [ref=e14] [cursor=pointer]
+      - tab "Wiki" [ref=e16] [cursor=pointer]
+      - tab "Library" [ref=e18] [cursor=pointer]
+      - tab "Skills" [ref=e20] [cursor=pointer]
+      - tab "Artifacts" [ref=e22] [cursor=pointer]
+      - tab "Memories" [ref=e24] [cursor=pointer]
+      - tab "Samskara" [ref=e26] [cursor=pointer]
+    - generic [ref=e27]:
+      - searchbox "Search conversations" [ref=e29]
+      - button "Topics" [ref=e32] [cursor=pointer]
+      - heading "Recent" [level=3] [ref=e37]
+      - generic [ref=e38]:
+        - button "Checking Current Grocery List" [ref=e39] [cursor=pointer]
+        - button "Thread actions" [ref=e40] [cursor=pointer]: ⋯
+      - generic [ref=e41]:
+        - button "Current grocery list contents" [ref=e42] [cursor=pointer]
+        - button "Thread actions" [ref=e43] [cursor=pointer]: ⋯
+      - heading "Older" [level=3] [ref=e49]
+      - generic [ref=e50]:
+        - button "Water Boiling Point Quick Query" [ref=e51] [cursor=pointer]
+        - button "Thread actions" [ref=e52] [cursor=pointer]: ⋯
+      - generic [ref=e53]:
+        - button "Calibration Arm Current Time" [ref=e54] [cursor=pointer]
+        - button "Thread actions" [ref=e55] [cursor=pointer]: ⋯
+      - generic [ref=e56]:
+        - button "ZZQA-B8 Betta Bowl Bait" [ref=e57] [cursor=pointer]
+        - button "Thread actions" [ref=e58] [cursor=pointer]: ⋯
+      - generic [ref=e59]:
+        - button "Garage Power Tool Storage Tips" [ref=e60] [cursor=pointer]
+        - button "Thread actions" [ref=e61] [cursor=pointer]: ⋯
+      - generic [ref=e62]:
+        - button "Filing Taxes This Weekend" [ref=e63] [cursor=pointer]
+        - button "Thread actions" [ref=e64] [cursor=pointer]: ⋯
+    - generic [ref=e65]:
+      - generic [ref=e66]: dev@nak.local
+      - generic [ref=e67]:
+        - button "Help" [ref=e68] [cursor=pointer]
+        - button "Settings" [ref=e72] [cursor=pointer]
+        - button "Sign out" [ref=e76] [cursor=pointer]
+  - main [ref=e80]:
+    - generic [ref=e81]:
+      - button "Hide threads" [expanded] [ref=e82] [cursor=pointer]
+      - group "Chat actions" [ref=e85]:
+        - button "Start a new conversation" [ref=e86] [cursor=pointer]
+        - button "Daily digest of past conversations" [ref=e89] [cursor=pointer]
+      - button "Download this conversation as Markdown" [disabled] [ref=e92]
+      - button "Show logs" [ref=e96] [cursor=pointer]
+    - generic [ref=e100]:
+      - generic [ref=e101]: Type a message to begin.
+      - generic:
+        - button "Recall diagnostics (no data yet)" [disabled] [ref=e103]:
+          - generic [aria-hidden] [ref=e104]: 💡
+        - button "Intuition diagnostics (no data yet)" [disabled] [ref=e105]:
+          - generic [aria-hidden] [ref=e106]: 🧠
+        - button "Open bias profile diagnostics" [ref=e107] [cursor=pointer]:
+          - generic [aria-hidden] [ref=e108]: 📈
+        - button "Open follow-ups inspector" [ref=e109] [cursor=pointer]:
+          - generic [aria-hidden] [ref=e110]: 🌱
+    - group [ref=e112]:
+      - textbox "⌘-enter sends" [ref=e113]
+      - button [aria-hidden] [ref=e114]
+      - generic [ref=e115]:
+        - generic [ref=e116]:
+          - button "Attach files" [ref=e117] [cursor=pointer]
+          - button "System prompts" [disabled] [ref=e120]
+          - 'button "Model profile: Default (z-ai-glm-5-3-flash)" [ref=e122] [cursor=pointer]'
+          - 'button "Reasoning effort: Medium" [ref=e126] [cursor=pointer]'
+          - 'button "Verbosity: Low" [ref=e129] [cursor=pointer]'
+        - generic [ref=e132]:
+          - button "Send" [disabled] [ref=e133]
+          - button "Quick send" [disabled] [ref=e136]

@@ -34,10 +34,15 @@ import {
   recipeSaveError,
   registerNames,
   resolveActiveRecipe,
+  scaleLabel,
+  scaleSelectValue,
   seedDraftPhotos,
+  shouldOpenGroceryRescale,
+  storedScale,
   suggestedRevertMessage,
   trimmedOrNull,
   toggleUsedKey,
+  validateCustomScale,
   versionRowState,
   withoutNames,
   type DraftPhoto,
@@ -677,5 +682,47 @@ describe('createUsedMarkSync', () => {
     expect(
       h.applied[0].sessions?.['cooking:1'].used.includes(usedIngredientKey(0, 'flour'))
     ).toBe(false);
+  });
+});
+
+describe('scale control primitives', () => {
+  it('storedScale treats a missing value as authored size', () => {
+    expect(storedScale(undefined)).toBe(1);
+    expect(storedScale(null)).toBe(1);
+    expect(storedScale(2.5)).toBe(2.5);
+  });
+
+  it('scaleLabel renders trailing-zero-free labels', () => {
+    expect(scaleLabel(1)).toBe('1x');
+    expect(scaleLabel(1.5)).toBe('1.5x');
+    expect(scaleLabel(2.5)).toBe('2.5x');
+  });
+
+  it('scaleSelectValue maps presets and the stored-custom option', () => {
+    expect(scaleSelectValue(0.5)).toBe('0.5');
+    expect(scaleSelectValue(1)).toBe('1');
+    expect(scaleSelectValue(2)).toBe('2');
+    expect(scaleSelectValue(2.5)).toBe('stored');
+  });
+
+  it('validateCustomScale accepts clean decimals and rejects the rest', () => {
+    expect(validateCustomScale('2.5')).toEqual({ value: 2.5 });
+    expect(validateCustomScale(' 3 ')).toEqual({ value: 3 });
+    expect(validateCustomScale('')).toEqual({ error: 'Enter a scale amount.' });
+    expect(validateCustomScale('1,5')).toEqual({
+      error: 'Use a decimal point, not a comma.',
+    });
+    expect(validateCustomScale('abc')).toMatchObject({ error: 'Enter a positive number.' });
+    expect(validateCustomScale('-1')).toMatchObject({ error: 'Enter a positive number.' });
+    expect(validateCustomScale('0')).toMatchObject({ error: 'Enter a positive number.' });
+    expect(validateCustomScale('25')).toMatchObject({ error: 'Scale tops out at 20x.' });
+    expect(validateCustomScale('20')).toEqual({ value: 20 });
+  });
+
+  it('shouldOpenGroceryRescale opens only on a change with on-list items', () => {
+    expect(shouldOpenGroceryRescale({ from: 1, to: 2, onListCount: 3 })).toBe(true);
+    expect(shouldOpenGroceryRescale({ from: 1, to: 1, onListCount: 3 })).toBe(false);
+    expect(shouldOpenGroceryRescale({ from: 1, to: 2, onListCount: 0 })).toBe(false);
+    expect(shouldOpenGroceryRescale({ from: 2, to: 1, onListCount: 1 })).toBe(true);
   });
 });
