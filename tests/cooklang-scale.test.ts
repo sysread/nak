@@ -175,4 +175,20 @@ describe('scaleRecipe', () => {
     expect(scaled.ingredients[0]!.qty).toBe('0.43');
     expect(scaled.ingredients[0]!.preciseQty).toBe('0.433333');
   });
+
+  it('singularizes the unit on sub-1 scaled amounts (display only)', () => {
+    const recipe = recipeOf([ing({ name: 'rice', qty: '1 1/2', unit: 'cups' })]);
+    const scaled = scaleRecipe(recipe, 0.5);
+    expect(scaled.ingredients[0]!.qty).toBe('3/4');
+    expect(scaled.ingredients[0]!.unit).toBe('cup');
+    // Authored text is never rewritten: the unscaled parse keeps its
+    // unit, and scale-1 identity returns the recipe untouched.
+    expect(recipe.ingredients[0]!.unit).toBe('cups');
+    // Short units like oz are guarded; sub-1 metric amounts stay
+    // decimal-form ("0.5 grams" is correct as written).
+    const oz = recipeOf([ing({ name: 'cheese', qty: '4', unit: 'oz' })]);
+    expect(scaleRecipe(oz, 0.25).ingredients[0]!.unit).toBe('oz');
+    const metric = recipeOf([ing({ name: 'flour', qty: '300', unit: 'grams' })]);
+    expect(scaleRecipe(metric, 0.5).ingredients[0]!.unit).toBe('grams');
+  });
 });
