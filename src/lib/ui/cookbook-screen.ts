@@ -24,6 +24,8 @@ import { MAX_ATTACHMENT_BYTES } from '$lib/attachments';
 import { MAX_RECIPE_COOKLANG_CHARS, MAX_RECIPE_TITLE_CHARS } from '$lib/recipe-limits';
 import type { ActiveSession } from '../supabase/types/settings';
 import type { Recipe, RecipePhoto, RecipePhotoInput } from '../supabase';
+import type { Ingredient } from '$lib/cooklang';
+import { normalizeGroceryName } from './grocery-list';
 import { findLoadedRecipe } from './recipe-list';
 
 // ---------------------------------------------------------------
@@ -715,4 +717,53 @@ export function shouldOpenGroceryRescale(args: {
   onListCount: number;
 }): boolean {
   return args.from !== args.to && args.onListCount > 0;
+}
+
+/**
+ * The D1 grocery-rescale plan: match the recipe's on-list products to
+ * the recipe's SCALED ingredients by normalized name and derive each
+ * open entry's new amount from the recipe (NOT from the entry's
+ * current text, which may have been written at any earlier scale or
+ * hand-edited). Products off-list have no open entry - their closed
+ * purchase history is untouched. Unmatched products (name no longer
+ * parses from the recipe) are reported, not guessed at.
+ */
+export interface GroceryRescaleUpdate {
+  productId: string;
+  entryId: string;
+  name: string;
+  count: string | null;
+  unit: string | null;
+}
+
+export function groceryRescalePlan(args: {
+  products: ReadonlyArray<{
+    id: string;
+    name: string;
+    entry_id: string | null;
+    on_list: boolean;
+  }>;
+  ingredients: readonly Ingredient[];
+}): { updates: GroceryRescaleUpdate[]; unmatched: string[] } {
+  const byName = new Map(
+    args.ingredients.map((i) => [normalizeGroceryName(i.name), i] as const)
+  );
+  const updates: GroceryRescaleUpdate[] = [];
+  const unmatched: string[] = [];
+  for (const p of args.products) {
+    if (!p.on_list || !p.entry_id) continue;
+    const ing = byName.get(normalizeGroceryName(p.name));
+    if (!ing) {
+      unmatched.push(p.name);
+      continue;
+    }
+    updates.push({
+      productId: p.id,
+      entryId: p.entry_id,
+      name: p.name,
+      count: ing.qty,
+      unit: ing.unit,
+    });
+  }
+  return { updates, unmatched };
 }

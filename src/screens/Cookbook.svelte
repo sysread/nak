@@ -116,7 +116,9 @@
   import {
     createLoadGeneration,
     createUsedMarkSync,
+    groceryRescalePlan,
     registerNames,
+    shouldOpenGroceryRescale,
     toggleUsedKey,
     withoutNames,
   } from '$lib/ui/cookbook-screen';
@@ -918,8 +920,15 @@
     try {
       await app.supabase.setRecipeScale(activeId, to);
       await refresh();
-      // The D1 grocery-rescale decision hooks in after the scale
-      // itself has landed (the write never waits on a modal answer).
+      // The D1 grocery-rescale decision: the scale itself has landed
+      // (the write never waits on a modal answer); the modal governs
+      // only the follow-on effect on the list. A No applies to THAT
+      // change only - the next change re-asks.
+      const onListCount = recipeGroceryItems.filter((i) => i.on_list).length;
+      if (shouldOpenGroceryRescale({ from, to, onListCount })) {
+        groceryRescaleAsk = { to, n: onListCount };
+        groceryRescaleReport = null;
+      }
     } catch (err) {
       editError = errMsg(err);
       resetScaleSelect();
@@ -958,6 +967,56 @@
     customScaleOpen = false;
     customScaleError = null;
     await writeScale(r.value);
+  }
+
+  // --- D1: the grocery-rescale interstitial --------------------------
+  // Opens after a scale change lands when the recipe has on-list
+  // items. Yes drains in-flight checkbox writes, re-derives each open
+  // entry's amount from the recipe's SCALED ingredients (never from
+  // the entry's current text - mixed provenance would double-count),
+  // and reports unmatched products. No closes with no writes.
+  let groceryRescaleAsk = $state<{ to: number; n: number } | null>(null);
+  let groceryRescaleBusy = $state(false);
+  let groceryRescaleReport = $state<string | null>(null);
+
+  async function onGroceryRescaleYes(): Promise<void> {
+    const ask = groceryRescaleAsk;
+    if (!ask || !app.supabase) return;
+    groceryRescaleBusy = true;
+    try {
+      // Drain in-flight checkbox writes first: a batch that captured
+      // click-time amounts at the OLD scale must land before the
+      // rescale reads, or it would overwrite the rescale afterwards.
+      await Promise.allSettled([...bridgeWriteSettles]);
+      await withRequestTimeout(loadRecipeGroceryItems());
+      const plan = groceryRescalePlan({
+        products: recipeGroceryItems,
+        ingredients: scaledDetail?.ingredients ?? [],
+      });
+      for (const u of plan.updates) {
+        await withRequestTimeout(
+          app.supabase.updateGroceryListEntry(u.entryId, {
+            count: u.count,
+            unit: u.unit,
+          })
+        );
+      }
+      groceryRescaleReport =
+        plan.unmatched.length > 0
+          ? `Left alone (no matching ingredient): ${plan.unmatched.join(', ')}`
+          : null;
+      if (plan.updates.length > 0) emitGroceryChange();
+    } catch (err) {
+      groceryRescaleReport = errMsg(err);
+    } finally {
+      groceryRescaleBusy = false;
+      groceryRescaleAsk = null;
+      void withRequestTimeout(loadRecipeGroceryItems());
+    }
+  }
+
+  function onGroceryRescaleNo(): void {
+    groceryRescaleAsk = null;
   }
 
   async function onDelete(id: string): Promise<void> {
@@ -1021,24 +1080,55 @@
     }
   }
 
-  async function onCopyPlain(): Promise<void> {
+  // --- D2: copy-at-scale interstitial -------------------------------
+  // At scale 1 the copy buttons run unchanged. At any other scale the
+  // click opens the ask strip (Original / Scaled) instead of copying:
+  // the authored amounts vs the cook's scaled view are both legitimate
+  // answers, and guessing would be wrong half the time. The records
+  // ZIP export is deliberately NOT here - it stays authored-size (an
+  // archival record, like History).
+  let copyScaleAsk = $state<'plain' | 'markdown' | null>(null);
+
+  async function performCopy(
+    kind: 'plain' | 'markdown',
+    scaled: boolean
+  ): Promise<void> {
     const r = activeRecipe;
     if (!r) return;
-    const parsed = parseCooklang(r.cooklang);
-    await copyWithFeedback(recipeToPlainText(r.title, parsed), 'Copied.');
+    let parsed = parseCooklang(r.cooklang);
+    if (scaled) parsed = scaleRecipe(parsed, displayScale);
+    if (kind === 'plain') {
+      await copyWithFeedback(recipeToPlainText(r.title, parsed), 'Copied.');
+    } else {
+      const md = recipeToMarkdown(r.title, parsed, {
+        source: r.source,
+        sourceUrl: r.source_url,
+      });
+      await copyWithFeedback(md, 'Markdown copied.');
+    }
+  }
+
+  async function onCopyPlain(): Promise<void> {
+    if (displayScale !== 1) {
+      copyScaleAsk = 'plain';
+      return;
+    }
+    await performCopy('plain', false);
   }
 
   async function onCopyMarkdown(): Promise<void> {
-    const r = activeRecipe;
-    if (!r) return;
-    const parsed = parseCooklang(r.cooklang);
-    const md = recipeToMarkdown(r.title, parsed, {
-      source: r.source,
-      sourceUrl: r.source_url,
-    });
-    await copyWithFeedback(md, 'Markdown copied.');
+    if (displayScale !== 1) {
+      copyScaleAsk = 'markdown';
+      return;
+    }
+    await performCopy('markdown', false);
   }
 
+  function onCopyScaleChoice(scaled: boolean): void {
+    const kind = copyScaleAsk;
+    copyScaleAsk = null;
+    if (kind) void performCopy(kind, scaled);
+  }
   async function onCopyCooklang(): Promise<void> {
     const r = activeRecipe;
     if (!r) return;
@@ -2116,6 +2206,63 @@
                 {copyFeedback ?? ''}
               </span>
             </div>
+            {#if groceryRescaleAsk}
+              <!-- The D1 grocery-rescale interstitial. Inline strip, NOT
+                   window.confirm: the scale write just settled, which is
+                   exactly the async context where WebKit suppresses a
+                   native confirm (see the delete-confirm note). The
+                   scale itself is already saved - this only governs the
+                   follow-on effect on the grocery list. -->
+              <div class="cookbook-rescale-strip" role="alertdialog" aria-label="Rescale grocery items">
+                <p>
+                  You have {groceryRescaleAsk.n}
+                  {groceryRescaleAsk.n === 1 ? 'item' : 'items'} from this recipe on your
+                  grocery list. Update their amounts to the recipe's amounts at
+                  {scaleLabel(groceryRescaleAsk.to)}? Hand-edited amounts are replaced.
+                </p>
+                <div class="cookbook-rescale-actions">
+                  <button
+                    type="button"
+                    class="secondary"
+                    onclick={() => void onGroceryRescaleYes()}
+                    disabled={groceryRescaleBusy}
+                  >{groceryRescaleBusy ? 'Updating...' : 'Update amounts'}</button>
+                  <button
+                    type="button"
+                    class="secondary"
+                    onclick={onGroceryRescaleNo}
+                    disabled={groceryRescaleBusy}
+                  >Leave them</button>
+                </div>
+              </div>
+            {/if}
+            {#if groceryRescaleReport}
+              <p class="cookbook-qty-note" role="status">{groceryRescaleReport}</p>
+            {/if}
+            {#if copyScaleAsk}
+              <!-- The D2 copy-at-scale interstitial: same inline-strip
+                   pattern as the rescale ask (window.confirm is
+                   WebKit-suppressed in async contexts, and the
+                   two-option shape does not map to OK/Cancel anyway). -->
+              <div class="cookbook-rescale-strip" role="alertdialog" aria-label="Copy at which scale">
+                <p>
+                  This recipe is scaled {scaleLabel(displayScale)}. Copy at the
+                  original size or the scaled size?
+                </p>
+                <div class="cookbook-rescale-actions">
+                  <button
+                    type="button"
+                    class="secondary"
+                    onclick={() => onCopyScaleChoice(true)}
+                  >Scaled ({scaleLabel(displayScale)})</button>
+                  <button
+                    type="button"
+                    class="secondary"
+                    onclick={() => onCopyScaleChoice(false)}
+                  >Original size</button>
+                </div>
+              </div>
+            {/if}
             <!-- Photo strip. Sits ABOVE the cooklang render so the
                  thumbnails appear just above the metadata block (where
                  servings lives) without the strip having to live inside
@@ -2819,6 +2966,24 @@
   }
   .cookbook-qty-note strong {
     color: var(--text);
+  }
+  /* The D1 rescale strip: an inline confirm following the Wiki
+     confirm-strip pattern (window.confirm is WebKit-suppressed in
+     this async context). */
+  .cookbook-rescale-strip {
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    padding: 0.6rem 0.8rem;
+    margin: 0.5rem 0;
+    background: var(--bg-2);
+  }
+  .cookbook-rescale-strip p {
+    margin: 0 0 0.5rem;
+    font-size: 0.9rem;
+  }
+  .cookbook-rescale-actions {
+    display: flex;
+    gap: 0.5rem;
   }
   .cookbook-actions :global(.cookbook-action-group > button.icon-btn:not(:first-child)) {
     margin-left: -1px;
