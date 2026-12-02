@@ -155,8 +155,8 @@ import surface). Browser-only; the edge never scales.
   decides the output form.
   - **Metric units** (a closed set: g, kg, mg, ml, l, cl, dl) get
     the EXACT decimal - computed, trailing zeros trimmed
-    (250 g at 1.5 = 375; 0.5 l at 1.25 = 0.625). No rounding
-    happens, so no badge ever appears on a metric amount.
+    (250 g at 1.5 = 375; 0.15 l at 1.333 = 0.19995, exactly). No
+    rounding happens, so no badge ever appears on a metric amount.
   - **Everything else** - imperial (cup, tbsp, tsp, oz, lb, quart,
     pint, fl oz, stick) AND count units (can, pack, clove, bunch)
     AND unitless counts - gets FRACTIONS, snapped to the cooking

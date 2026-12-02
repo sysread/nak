@@ -22,6 +22,7 @@
 
 import { parseCooklang } from './cooklang';
 import type { Recipe, Step, Ingredient, Timer } from './cooklang';
+import { parseCooklangNumber, splitCooklangRange } from './cooklang-scale';
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -199,16 +200,13 @@ const UNIT_SECONDS: Record<string, number> = {
 /**
  * Parse one duration number as written: `30`, `1.5`, `1/2`, or a
  * mixed number `1 1/2`. Null for anything else so the caller can
- * refuse to total a list it can't fully read.
+ * refuse to total a list it can't fully read. Hoisted into
+ * cooklang-scale (which owns the cooklang number grammar) and
+ * imported back here - the scaler and the timer reader must agree
+ * on what a number is, and one definition cannot drift.
  */
 function parseDurationNumber(s: string): number | null {
-  const t = s.trim();
-  if (/^\d+(\.\d+)?$/.test(t)) return Number(t);
-  const frac = /^(?:(\d+)\s+)?(\d+)\/(\d+)$/.exec(t);
-  if (frac && Number(frac[3]) !== 0) {
-    return Number(frac[1] ?? 0) + Number(frac[2]) / Number(frac[3]);
-  }
-  return null;
+  return parseCooklangNumber(s);
 }
 
 /**
@@ -219,7 +217,7 @@ function parseDurationNumber(s: string): number | null {
 function timerSpanSeconds(timer: Timer): [number, number] | null {
   const perUnit = UNIT_SECONDS[(timer.unit ?? '').toLowerCase()];
   if (perUnit === undefined) return null;
-  const parts = timer.duration.split(/\s*(?:-|\u2013|\bto\b)\s*/);
+  const parts = splitCooklangRange(timer.duration);
   if (parts.length > 2) return null;
   const nums = parts.map(parseDurationNumber);
   if (nums.some((n) => n === null)) return null;
