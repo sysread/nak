@@ -9,12 +9,16 @@ follows the Settings screen's shell conventions.
 
 The cookbook is a staging area for recipes the user wants to capture,
 tidy, and cook from. Intentionally narrow on recipe mechanics - no
-meal planning, no servings scaling - but it feeds the in-app
-grocery list: every recipe's detail pane carries per-ingredient
-checkboxes that push items onto the Groceries drawer tab (see
+meal planning - but it feeds the in-app grocery list: every recipe's
+detail pane carries per-ingredient checkboxes that push items onto
+the Groceries drawer tab (see
 [`./grocery-list.md`](./grocery-list.md)). The model can read,
 write, and edit recipes via tools; the user can do the same via the
-Cookbook panel.
+Cookbook panel. Recipes can also be cooked at a scale (the
+multiplier on the detail pane; see "Scaling" below) - a founding
+version of the cookbook excluded servings scaling on the theory
+that the transfer-target apps did their own arithmetic; the in-app
+grocery bridge and cooking mode made that exclusion wrong.
 
 Storage layout follows `memories` deliberately — recipes are
 user-owned notes that the LLM can also author, same row-level
@@ -445,6 +449,53 @@ sync` is a no-op.
 **Retention**: unbounded by design. The cookbook is small and the
 user opted in to keeping every revision so the History panel reads
 as a complete diary.
+
+## Scaling
+
+The multiplier on the detail pane's action bar: 0.5x / 1x / 1.5x /
+2x, or a validated custom decimal (0-20 bound, decimal point only).
+One transform scales a parsed recipe at read time
+(`scaleRecipe`, `src/lib/cooklang-scale.ts` - amount strings are
+parsed, multiplied, and re-formed; the scaled view feeds the detail
+render, TOC, grocery checkbox bridge, and cooking mode). Timers,
+cookware, and step prose are never touched (doubling a recipe does
+not double the bake time; amounts do not appear in prose anyway -
+the tokenizer replaces ingredient tokens with bare names).
+Number form follows the unit: metric renders the exact decimal
+(never rounded, never badged), everything else renders fractions
+snapped to {2,3,4,8} within 1/24, with a `preciseQty` badge on the
+scaled ingredient when the display moved off exact (hover title on
+desktop, a tap-isolated note strip on mobile - the badge sits
+inside the grocery checkbox's `<label>`, so the detail pane's
+delegated click handler intercepts it before the label forwards).
+
+- **Storage**: the `recipes.scale` column, bookmark-flag
+  discipline (no version row, no `updated_at` bump, outside every
+  trigger, `setRecipeScale` beside the bookmark setters; named
+  `recipes_scale_check` bounds it to (0, 20]).
+- **Model invisibility is a contract**: the recipes tools select
+  columns by name and never carry `scale`; the get op's select and
+  the versioned-write RPC echoes are pinned by tests
+  (`supabase/functions/tests/recipe_tools.test.ts` Deno-side,
+  `tests/cookbook-tools.test.ts` schema string-scan). The model
+  reasons about recipes at authored size; a scaled amount read back
+  into its context would be treated as the real one.
+- **The interstitials** (both inline strips, NOT `window.confirm` -
+  WebKit suppresses it in the async context the scale write
+  settles in): D1 asks whether to update the recipe's on-list
+  grocery items when the scale changes; Yes rewrites each open
+  entry's amount from the recipe's SCALED ingredients by
+  normalized-name match (`groceryRescalePlan`) - never from the
+  entry's stored text, whose provenance is mixed - after draining
+  in-flight checkbox writes, and reports unmatched products. D2
+  asks original-vs-scaled on Copy as text / Markdown at non-1
+  scale; the records ZIP export stays authored-size.
+- **Edit pane and History stay unscaled**: you edit and view the
+  authored source, not a projection.
+- Offline follows the bookmark pattern: the control disables, and
+  a scale-only change never refreshes the cached copy (the
+  reconcile compares `updated_at`); the cached recipe carries its
+  old scale until the next online detail open heals it.
 
 ## Cooking mode
 

@@ -154,7 +154,13 @@ server at any time.
 - **Cookbook** ([`./cookbook.md`](./cookbook.md)) - reuses the
   existing favorite / upcoming flags and their complete-bucket
   fetches; the recipe read-through routes the existing `getRecipe`
-  deep-link fallback through the cache.
+  deep-link fallback through the cache. The `scale` column rides the
+  cached row (a missing value reads as 1), but a scale-ONLY change
+  never refreshes the cache - the reconcile compares `updated_at`,
+  which scale changes deliberately don't bump - so an offline copy
+  carries the old scale until the next online detail open heals it
+  through the read-through. The scale control disables offline like
+  the bookmark toggles.
 - **Build & deploy** ([`./build-deploy.md`](./build-deploy.md)) - the
   service worker precaches the app shell that hosts all of this; the
   offline cache is the data layer the shell reads when the network is

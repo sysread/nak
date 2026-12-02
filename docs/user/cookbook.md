@@ -285,6 +285,44 @@ new order. Search is separate: typing in the box replaces the list
 with the closest matches (it does not page), and clearing the box
 returns to the scrollable browse list.
 
+## Scaling a recipe
+
+Cooking for a different number of people? The scale control on the
+recipe's detail pane multiplies every ingredient amount for you:
+**0.5x, 1x, 1.5x, 2x**, or **Custom...** for any amount up to 20x
+(type a decimal like `2.5`; press Enter or the check mark to set
+it, Escape or the X to cancel).
+
+- **What scales:** the ingredient amounts, the servings line, and
+  the amounts the recipe's grocery checkboxes add to your list.
+  What never scales: the cook times (doubling a recipe doesn't
+  double the bake), and amounts that aren't numbers ("to taste",
+  "a pinch") or are locked in the recipe text.
+- **The highlight is the point.** While a recipe is at anything
+  other than 1x, the control is highlighted and a hint names the
+  scale - so a recipe you scaled to 2x last month still tells you
+  so today. Setting it back to 1x returns everything to the
+  authored recipe.
+- **Fractions stay honest.** Metric amounts (grams, liters) show
+  the exact number. Cups, spoons, and counts snap to sensible
+  cooking fractions; when a fraction had to be rounded, a small
+  ~ badge appears next to it - hover it (or tap it on your phone)
+  to see the exact amount.
+- **Your grocery list asks first.** If items from this recipe are
+  already on your grocery list when you change the scale, a small
+  dialog asks whether to update their amounts to match. Saying no
+  leaves them alone; the next time you check the ingredient, the
+  new scale applies.
+- **Copying asks too.** Copy as text or Markdown on a scaled
+  recipe asks whether you want the original or the scaled version.
+- **The assistant never sees the scale.** Nak reads and edits
+  recipes at their authored size, so its edits and answers always
+  match the recipe as written.
+- **Only you can scale.** The scale is your cooking choice - the
+  model cannot set it, and it never appears in the recipe's edit
+  history. Changing it offline is disabled, like the other
+  workflow buttons.
+
 ## Marking recipes as "upcoming"
 
 When you're planning the next grocery run, you can mark recipes as
