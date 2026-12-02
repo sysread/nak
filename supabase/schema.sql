@@ -2714,6 +2714,33 @@ create index if not exists recipes_user_updated_idx
 alter table public.recipes
   add column if not exists upcoming boolean not null default false;
 
+-- Scale multiplier - workflow state, not recipe content, same
+-- discipline as the bookmark flags: no version row, no updated_at
+-- bump (the recency sort stays stable across scale changes), outside
+-- every trigger (the grocery invalidation and embedding-clearing
+-- triggers watch title/cooklang/source only). The chat model never
+-- sees this column - the recipes tools select columns by name and
+-- the model reasons about recipes at their authored size; the
+-- no-leak contract is pinned by supabase/functions/tests/
+-- recipe_tools.test.ts. 20 is generous headroom above any sane
+-- dinner multiplier; the constraint follows the rating check's
+-- pg_constraint do-block pattern (add constraint has no
+-- if not exists form).
+alter table public.recipes
+  add column if not exists scale numeric not null default 1;
+
+do $$ begin
+  if not exists (
+    select 1 from pg_constraint
+     where conname = 'recipes_scale_check'
+       and conrelid = 'public.recipes'::regclass
+  ) then
+    alter table public.recipes
+      add constraint recipes_scale_check
+      check (scale > 0 and scale <= 20);
+  end if;
+end $$;
+
 -- Partial index: at any moment only a handful of recipes are upcoming,
 -- so the index footprint stays tiny while still accelerating the
 -- listing query that filters on `upcoming = true`.
@@ -5103,6 +5130,7 @@ create or replace function public.search_recipes_by_embedding(
   upcoming boolean,
   favorite boolean,
   topics text[],
+  scale numeric,
   created_at timestamptz,
   updated_at timestamptz,
   similarity real
@@ -5112,8 +5140,10 @@ language sql stable security invoker as $$
   -- filter can be applied client-side over semantic hits without a
   -- second round trip. Tiny per-row overhead (1-6 short strings),
   -- well under the noise floor at recipe scale.
+  -- `scale` rides the row so a search hit opens at the recipe's
+  -- stored scale instead of silently resetting to 1x.
   select id, title, source, source_url, cooklang, rating,
-         upcoming, favorite, topics, created_at, updated_at,
+         upcoming, favorite, topics, scale, created_at, updated_at,
          (1 - (embedding <=> query_embedding))::real as similarity
     from public.recipes
    where user_id = auth.uid()

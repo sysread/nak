@@ -60,6 +60,13 @@ export interface Recipe {
    * dimensions (primary ingredients + cuisine + course + technique).
    */
   topics: string[];
+  /**
+   * The recipe's scale multiplier (1 = authored size). Workflow state
+   * with the same non-versioned, non-`updated_at`-bumping semantics
+   * as the bookmark flags; the chat model never sees it. Readers
+   * treat a missing value (a stale offline row) as 1.
+   */
+  scale?: number;
   created_at: string;
   updated_at: string;
   /** Populated only by `search_recipes_by_embedding`. */

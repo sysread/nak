@@ -54,6 +54,16 @@ import type {
 const RECIPE_IMAGE_SIGNED_URL_TTL_SECONDS = 60 * 60 * 6;
 
 /**
+ * The one recipes row projection every browser read uses. Column-
+ * explicit on purpose: `scale` rides here for the UI, and the recipe
+ * TOOLS' edge-side selects deliberately OMIT it (the model reasons
+ * about recipes at authored size; that no-leak contract is pinned in
+ * supabase/functions/tests/recipe_tools.test.ts).
+ */
+const RECIPE_SELECT =
+  'id, title, source, source_url, cooklang, rating, upcoming, favorite, topics, scale, created_at, updated_at';
+
+/**
  * Flatten `RecipePhotoInput[]` into the parallel arrays the
  * versioned recipe RPCs accept on the wire. Empty/whitespace labels
  * round-trip as null (the DB also normalises them server-side; we
@@ -100,7 +110,7 @@ export async function listRecipes(
   let q = client
     .from('recipes')
     .select(
-      'id, title, source, source_url, cooklang, rating, upcoming, favorite, topics, created_at, updated_at'
+      RECIPE_SELECT
     )
     .limit(limit);
   if (sort === 'rating') {
@@ -146,7 +156,7 @@ export async function listRecipesPage(
   let q = client
     .from('recipes')
     .select(
-      'id, title, source, source_url, cooklang, rating, upcoming, favorite, topics, created_at, updated_at'
+      RECIPE_SELECT
     );
   if (opts.sort === 'rating') {
     q = q
@@ -192,7 +202,7 @@ export async function listUpcomingRecipes(client: SupabaseClient): Promise<Recip
   const { data, error } = await client
     .from('recipes')
     .select(
-      'id, title, source, source_url, cooklang, rating, upcoming, favorite, topics, created_at, updated_at'
+      RECIPE_SELECT
     )
     .eq('upcoming', true)
     .order('updated_at', { ascending: false });
@@ -205,7 +215,7 @@ export async function listFavoriteRecipes(client: SupabaseClient): Promise<Recip
   const { data, error } = await client
     .from('recipes')
     .select(
-      'id, title, source, source_url, cooklang, rating, upcoming, favorite, topics, created_at, updated_at'
+      RECIPE_SELECT
     )
     .eq('favorite', true)
     .order('updated_at', { ascending: false });
@@ -220,7 +230,7 @@ export async function getRecipe(
   const { data, error } = await client
     .from('recipes')
     .select(
-      'id, title, source, source_url, cooklang, rating, upcoming, favorite, topics, created_at, updated_at'
+      RECIPE_SELECT
     )
     .eq('id', id)
     .maybeSingle();
@@ -260,7 +270,7 @@ export async function searchRecipes(
   const ilikePromise = client
     .from('recipes')
     .select(
-      'id, title, source, source_url, cooklang, rating, upcoming, favorite, topics, created_at, updated_at'
+      RECIPE_SELECT
     )
     .ilike('title', pattern)
     .order('updated_at', { ascending: false })
@@ -451,6 +461,25 @@ export async function setRecipeFavorite(
   const { error } = await client
     .from('recipes')
     .update({ favorite })
+    .eq('id', id);
+  if (error) throw new SupabaseError(error.message);
+}
+
+/**
+ * Store the recipe's scale multiplier. Same non-versioned, non-
+ * `updated_at`-bumping semantics as the bookmark setters - the scale
+ * is user workflow state, not content, so no version row is written
+ * and the recency sort stays stable. The DB constraint bounds it to
+ * (0, 20]; the UI validates before calling.
+ */
+export async function setRecipeScale(
+  client: SupabaseClient,
+  id: string,
+  scale: number
+): Promise<void> {
+  const { error } = await client
+    .from('recipes')
+    .update({ scale })
     .eq('id', id);
   if (error) throw new SupabaseError(error.message);
 }

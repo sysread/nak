@@ -10,6 +10,7 @@
  * out of scope; the client is stubbed down to its `.rpc` method.
  */
 import { describe, it, expect, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { SupabaseService } from '../src/lib/supabase';
 import type { Recipe, RecipeVersion } from '../src/lib/supabase';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -381,5 +382,30 @@ describe('SupabaseService.revertRecipe', () => {
       /version not found/
     );
     expect(rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe('model invisibility of recipes.scale (the plan G contract)', () => {
+  // The versioned-write RPCs' return tables are the model-visible
+  // echo surface (the save tool projects them). They must never carry
+  // the scale column: the model reasons about recipes at authored
+  // size. The recipes TOOLS' selects are pinned Deno-side
+  // (supabase/functions/tests/recipe_tools.test.ts); this pins the
+  // schema-side echoes by string-scan (the grant-pair test
+  // precedent). search_recipes_by_embedding DOES carry scale on
+  // purpose - it is browser-only (the drawer search), never a tool.
+  const sql = readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8');
+
+  function returnTableOf(fnName: string): string {
+    const start = sql.indexOf(`create or replace function public.${fnName}(`);
+    expect(start, `${fnName} exists in schema.sql`).toBeGreaterThan(-1);
+    const returnsIdx = sql.indexOf(') returns table (', start);
+    return sql.slice(returnsIdx, sql.indexOf('language', returnsIdx));
+  }
+
+  it('the versioned-write RPC echoes never expose scale', () => {
+    for (const fn of ['recipe_create_with_version', 'recipe_update_with_version']) {
+      expect(returnTableOf(fn).includes('scale'), fn).toBe(false);
+    }
   });
 });

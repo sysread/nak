@@ -23,6 +23,7 @@
 import { parseCooklang } from './cooklang';
 import type { Recipe, Step, Ingredient, Timer } from './cooklang';
 import { parseCooklangNumber, splitCooklangRange } from './cooklang-scale';
+import type { ScaledIngredient } from './cooklang-scale';
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -442,6 +443,14 @@ function ingredientsListItems(ings: Ingredient[], checkboxes: boolean, rowStart:
   for (const [i, ing] of ings.entries()) {
     const qty = formatQtyUnit(ing.qty, ing.unit);
     const qtyHtml = qty.length > 0 ? `<span class="cook-qty">${esc(qty)}</span> ` : '';
+    // Precision badge: the scaler stamps preciseQty when the displayed
+    // amount moved off the exact scaled value (a fraction snap or the
+    // two-decimal fallback). The renderer accepts both plain and
+    // scaled ASTs; the field's presence is the opt-in.
+    const preciseQty = (ing as ScaledIngredient).preciseQty;
+    const approxHtml = preciseQty
+      ? `<span class="cook-qty-approx" title="${esc(approxTitle(preciseQty, ing.unit))}">&#8776;</span> `
+      : '';
     const optHtml = ing.optional ? ' <span class="cook-optional">(optional)</span>' : '';
     const noteHtml = ing.note
       ? ` <span class="cook-note">${esc(ing.note)}</span>`
@@ -452,15 +461,20 @@ function ingredientsListItems(ings: Ingredient[], checkboxes: boolean, rowStart:
       // exactly two items (box, text) - bare inline spans would each
       // become their own flex item and break the row apart.
       out.push(
-        `<li class="cook-buy-row"><label class="cook-buy-label">${checkboxHtml}<span class="cook-buy-text">${qtyHtml}<span class="cook-name">${esc(ing.name)}</span>${optHtml}${noteHtml}</span></label></li>`
+        `<li class="cook-buy-row"><label class="cook-buy-label">${checkboxHtml}<span class="cook-buy-text">${qtyHtml}${approxHtml}<span class="cook-name">${esc(ing.name)}</span>${optHtml}${noteHtml}</span></label></li>`
       );
     } else {
       out.push(
-        `<li>${qtyHtml}<span class="cook-name">${esc(ing.name)}</span>${optHtml}${noteHtml}</li>`
+        `<li>${qtyHtml}${approxHtml}<span class="cook-name">${esc(ing.name)}</span>${optHtml}${noteHtml}</li>`
       );
     }
   }
   return out.join('');
+}
+
+/** The badge tooltip's text: the precise amount with its unit. */
+function approxTitle(preciseQty: string, unit: string | null): string {
+  return unit ? `${preciseQty} ${unit}` : preciseQty;
 }
 
 /**
@@ -471,8 +485,15 @@ function ingredientsListItems(ings: Ingredient[], checkboxes: boolean, rowStart:
  */
 function ingredientBulletLine(ing: Ingredient): string {
   const qty = formatQtyUnit(ing.qty, ing.unit);
+  // The exports have no hover surface, so the precise amount rides
+  // inline in parentheses when the display moved off exact - same
+  // data the HTML badge tooltips.
+  const approx =
+    (ing as ScaledIngredient).preciseQty
+      ? ` (~ ${approxTitle((ing as ScaledIngredient).preciseQty!, ing.unit)})`
+      : '';
   const name = ing.optional ? `${ing.name} (optional)` : ing.name;
-  const base = qty.length > 0 ? `- ${qty} ${name}` : `- ${name}`;
+  const base = qty.length > 0 ? `- ${qty}${approx} ${name}` : `- ${name}`;
   return ing.note ? `${base} — ${ing.note}` : base;
 }
 

@@ -208,3 +208,19 @@ Deno.test('get validates: id is required', async () => {
   const { ctx } = fakeCtx({});
   await assertRejects(() => run('get', {}, ctx), Error, 'id is required');
 });
+
+// --- model invisibility of the scale column -----------------------------
+//
+// The recipes tools must never expose recipes.scale: the model reasons
+// about recipes at their authored size, and a scaled amount read back
+// into the model's context would be treated as the real one. The list
+// select is pinned exactly in the list test above; this pins the get
+// select (the other model-visible read).
+
+Deno.test('get select omits scale (the model never sees the scale column)', async () => {
+  const { ctx, queries } = fakeCtx({ rows: { recipes: [{ data: null, error: null }] } });
+  await run('get', { id: 'r-1' }, ctx);
+  const rec = queries.find((q) => q.table === 'recipes')!;
+  const select = firstCall(rec, 'select')![0] as string;
+  assertEquals(select.includes('scale'), false);
+});

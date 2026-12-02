@@ -641,3 +641,78 @@ export function createUsedMarkSync(io: {
   };
 }
 
+
+// ---------------------------------------------------------------
+// Scale control
+// ---------------------------------------------------------------
+
+/**
+ * The recipe scale multiplier: 1 = authored size. State lives on the
+ * recipes row (workflow state, not content - see setRecipeScale);
+ * these primitives cover the control's decisions. The modal open /
+ * queue decisions for the D1 grocery interstitial live here too so
+ * the state machine stays testable.
+ */
+export const SCALE_PRESETS = [0.5, 1, 1.5, 2] as const;
+
+export const SCALE_MAX = 20;
+
+/** Missing value (a stale offline row) reads as authored size. */
+export function storedScale(scale: number | undefined | null): number {
+  return scale ?? 1;
+}
+
+/** Compact control label: `1x`, `1.5x`, `2.5x`. */
+export function scaleLabel(scale: number): string {
+  return `${scaleLabelNumber(scale)}x`;
+}
+
+/** The bare number for input fields: `1`, `1.5`, `2.5`. */
+export function scaleLabelNumber(scale: number): string {
+  // Trailing-zero-free decimal; 1.5 stays "1.5", 2 stays "2".
+  return String(Math.round(scale * 100) / 100);
+}
+
+/**
+ * The `<select>` value for a stored scale: a preset's string, or
+ * 'stored' when a custom value is displayed as its own labeled
+ * option. ('custom' is reserved for the Custom... editor trigger.)
+ */
+export function scaleSelectValue(scale: number): string {
+  return (SCALE_PRESETS as readonly number[]).includes(scale)
+    ? String(scale)
+    : 'stored';
+}
+
+/**
+ * Validate the custom scale input: a decimal POINT only (a comma is
+ * a rejected shape, not a locale variant), positive, inside the
+ * column's (0, 20] bound. Returns the value or the error line.
+ */
+export function validateCustomScale(
+  raw: string
+): { value: number } | { error: string } {
+  const t = raw.trim();
+  if (t.length === 0) return { error: 'Enter a scale amount.' };
+  if (t.includes(',')) return { error: 'Use a decimal point, not a comma.' };
+  const v = Number(t);
+  if (!Number.isFinite(v) || v <= 0) return { error: 'Enter a positive number.' };
+  if (v > SCALE_MAX) return { error: `Scale tops out at ${SCALE_MAX}x.` };
+  return { value: Math.round(v * 100) / 100 };
+}
+
+/**
+ * The D1 grocery-rescale modal decision: open only when the scale
+ * CHANGES (not on an initial load) and the recipe has on-list
+ * recipe-linked items. N === 0 copies straight through with no
+ * modal. The count comes from the pane's loaded grocery rows
+ * (on_list flags); a No answer applies to that change only - the
+ * next change re-asks.
+ */
+export function shouldOpenGroceryRescale(args: {
+  from: number;
+  to: number;
+  onListCount: number;
+}): boolean {
+  return args.from !== args.to && args.onListCount > 0;
+}
