@@ -2,8 +2,7 @@
 
 Vite + vite-plugin-pwa, GitHub Pages hosting, a sync-on-deploy
 step that applies `supabase/schema.sql` to the linked Supabase
-project. This is the full build / CI / deploy picture —
-nothing hidden.
+project. This is the full build / CI / deploy picture - nothing hidden.
 
 ## Role in the app
 
@@ -14,71 +13,70 @@ publishes it to GitHub Pages. A parallel CI step re-applies
 the canonical schema to Supabase before the build, so a
 schema-dependent code change can't ship against a stale DB.
 
-The app is a PWA — install it from the browser address bar
+The app is a PWA - install it from the browser address bar
 and it opens as a standalone window. Offline caching is
 automatic for every bundled asset, including the user-facing
 docs imported via `import.meta.glob`.
 
 ## Files
 
-- `vite.config.ts` — Vite + Svelte 5 + PWA plugin + Vitest
+- `vite.config.ts` - Vite + Svelte 5 + PWA plugin + Vitest
   config. `base` is overridable via `VITE_BASE` for GitHub
   Pages forks.
-- `package.json` — scripts (`dev`, `build`, `check`, `lint`,
+- `package.json` - scripts (`dev`, `build`, `check`, `lint`,
   `test`, `test:e2e`, `preview`). `pnpm` is the package
   manager of record.
-- `supabase/schema.sql` — single source of truth for the
+- `supabase/schema.sql` - single source of truth for the
   database. Applied by `mise run sync` (local) and by the
   `sync-supabase` CI job.
-- `scripts/sync.mjs` — the sync script. Interactive for
+- `scripts/sync.mjs` - the sync script. Interactive for
   `mise run sync`; non-interactive when both
   `SUPABASE_PROJECT_REF` and `SUPABASE_ACCESS_TOKEN` are
   in the env (CI mode).
-- `.mise.toml` — tool pinning (node, pnpm, supabase CLI) and
+- `.mise.toml` - tool pinning (node, pnpm, supabase CLI) and
   task definitions (`mise run sync`, `mise run setup`, etc.).
-- `.github/workflows/tests.yml` — runs `pnpm check / lint /
+- `.github/workflows/tests.yml` - runs `pnpm check / lint /
   test` on every push + PR.
-- `.github/workflows/deploy.yml` — uses `workflow_run` on the
+- `.github/workflows/deploy.yml` - uses `workflow_run` on the
   Tests workflow (success on `main`) and also supports manual
   `workflow_dispatch`. Runs the Supabase sync (when repo vars are
   configured), then builds and publishes to Pages.
 
 ## Entry points
 
-- **`pnpm dev`** — Vite dev server at `http://localhost:5173`.
+- **`pnpm dev`** - Vite dev server at `http://localhost:5173`.
   HMR handles source edits; changes to `docs/user/*.md`
   hot-reload too because they're imported via
   `import.meta.glob`.
-- **`pnpm build`** — production build into `dist/`. Emits one
+- **`pnpm build`** - production build into `dist/`. Emits one
   lazy chunk per user-doc markdown file plus the PWA artifacts
   (`sw.js`, `workbox-*.js`, `manifest.webmanifest`).
-- **`pnpm preview`** — serves the built `dist/` on
+- **`pnpm preview`** - serves the built `dist/` on
   `http://localhost:4173`. Use for a PWA smoke test (the dev
   server does not emit a service worker).
-- **`NAK_BUNDLE_STATS=1 pnpm build`** — also emits
+- **`NAK_BUNDLE_STATS=1 pnpm build`** - also emits
   `dist/stats.html`, the rollup-plugin-visualizer treemap.
   The recipe for bundle-shape work: parse it per-chunk to see
   which modules occupy a chunk (the bundle-split plan used
   this to measure the 882 kB entry before splitting it).
-- **`mise run check`** — the canonical full gate. Fires unit
+- **`mise run check`** - the canonical full gate. Fires unit
   tests (which include the markdownlint guardrail),
   svelte-check, and ESLint. CI runs the same task via
   `.github/workflows/tests.yml` so a green local check is a
   green CI job.
-- **`pnpm markdownlint`** (or `mise run markdownlint`) —
-  standalone markdownlint-cli2 pass over `docs/**/*.md`,
+- **`pnpm markdownlint`** (or `mise run markdownlint`) - standalone markdownlint-cli2 pass over `docs/**/*.md`,
   `README.md`, `CLAUDE.md`, `AGENTS.md`, and any nested
   `src/**/CLAUDE.md` files (loaded by Claude Code when working
   in those subtrees). Faster than the full test suite
   when iterating on docs. The pnpm script is the primary entry
-  point — `markdownlint-cli2` is a devDependency that
+  point - `markdownlint-cli2` is a devDependency that
   `pnpm install` provisions; the mise task is kept as a thin
   alias so either workflow works.
-- **`mise run sync`** — applies `supabase/schema.sql` to the
+- **`mise run sync`** - applies `supabase/schema.sql` to the
   linked project + merges the Pages URL into the auth
   allowlist. Interactive on first run (picks a project,
   writes `.nak/state.json`); idempotent after.
-- **`mise run branch-cleanup`** — garbage-collects stale
+- **`mise run branch-cleanup`** - garbage-collects stale
   remote branches. Defaults to `claude/*` older than 10 days
   (the convention for branches Claude Code on the web
   creates and abandons). Lists candidates, asks for
@@ -86,7 +84,7 @@ docs imported via `import.meta.glob`.
   one round-trip. Deletes regardless of merge status; local
   branches are left alone. Override with `--days N` and
   `--prefix STR`; `--yes` skips the prompt.
-- **Push to `main`** — triggers Tests → Deploy. The deploy
+- **Push to `main`** - triggers Tests → Deploy. The deploy
   runs sync-supabase → build → publish; sync-supabase now also
   deploys the `venice` edge function (a `supabase functions
   deploy` step), so functions ship on every deploy. The deployed
@@ -95,21 +93,20 @@ docs imported via `import.meta.glob`.
 
 ## Data model
 
-- **`public/`** — files Vite copies verbatim to the build
+- **`public/`** - files Vite copies verbatim to the build
   root. Currently just `icon.svg`.
-- **`docs/user/**/*.md`** — bundled via `import.meta.glob`
+- **`docs/user/**/*.md`** - bundled via `import.meta.glob`
   (see `./help.md`). NOT under `public/`; they go through
   the module graph and land as lazy chunks under
   `dist/assets/*.js`.
-- **`docs/dev/**/*.md`** — NOT bundled. GitHub-rendered only.
-- **`.nak/state.json`** — local scratch for sync.mjs's
+- **`docs/dev/**/*.md`** - NOT bundled. GitHub-rendered only.
+- **`.nak/state.json`** - local scratch for sync.mjs's
   project-resolution state. Gitignored.
-- **GitHub Pages deployment** — served at
+- **GitHub Pages deployment** - served at
   `https://<user>.github.io/<repo>/` by default; user/org
   pages at `https://<user>.github.io/` use `VITE_BASE=/` in
   repo vars.
-- **Repo secrets / vars consumed by CI** —
-  `SUPABASE_PROJECT_REF` (var), `SUPABASE_ACCESS_TOKEN`
+- **Repo secrets / vars consumed by CI** - `SUPABASE_PROJECT_REF` (var), `SUPABASE_ACCESS_TOKEN`
   (secret), `VITE_BASE` (var, optional).
 
 ## Contracts
@@ -118,7 +115,7 @@ docs imported via `import.meta.glob`.
   `supabase/schema.sql` uses `create if not exists` /
   `add column if not exists` / `drop policy if exists` +
   recreate / guarded `do $$` for `alter publication`. A
-  schema change that isn't idempotent is a bug — the next
+  schema change that isn't idempotent is a bug - the next
   `mise run sync` errors at someone else's statement, not
   yours.
 - **Tests gate the deploy.** Deploy workflow triggers on
@@ -160,7 +157,7 @@ docs imported via `import.meta.glob`.
   `git rev-parse --short=7 HEAD` (local) plus `new Date()`
   and inlines them as `__APP_COMMIT__` and
   `__APP_BUILD_TIME__` via `define`. `src/lib/update.svelte.ts`
-  is the only consumer — it exposes them as reactive state
+  is the only consumer - it exposes them as reactive state
   for Settings → About, and registers the SW with
   `registerType: 'prompt'` so `onNeedRefresh` flips an
   `available` flag when a new build lands. `UpdateBanner`
@@ -179,9 +176,9 @@ checking the other two.
 subdirectories the precache ignores (`globIgnores`) and `src/sw.ts`
 runtime-caches on first fetch (stale-while-revalidate):
 
-- `assets/hljs/` — highlight.js per-language grammars.
-- `assets/docs/` — the bundled Help corpus.
-- `assets/screens/` — lazily-opened screens (Settings, Memories,
+- `assets/hljs/` - highlight.js per-language grammars.
+- `assets/docs/` - the bundled Help corpus.
+- `assets/screens/` - lazily-opened screens (Settings, Memories,
   Library, ...). Cookbook and Wiki are deliberately NOT here: they
   render the offline cache, so they must be precached (see the
   Contracts section's service-worker entry for the failure this
@@ -220,20 +217,20 @@ changes hash only when a supabase dependency changes,
 
 ## Interactions with other features
 
-- **Every feature** — the build ships every feature, and
+- **Every feature** - the build ships every feature, and
   the sync job applies schema changes that every
   data-touching feature depends on. A broken schema
   migration halts the deploy; a broken build halts the
   publish.
-- **Testing** — the gate (`mise run check`) exists to keep a
+- **Testing** - the gate (`mise run check`) exists to keep a
   green Tests job from landing a change that breaks the
   deploy: `pnpm build` runs in the gate, and the postcss and
   markdownlint guardrail tests close the CSS and markdown
   versions of the same hole. See `./testing.md`.
-- **Help** — Vite's `import.meta.glob` is what makes the
+- **Help** - Vite's `import.meta.glob` is what makes the
   user docs ship with the PWA. Each doc file becomes its
   own lazy chunk in `dist/assets/`. See `./help.md`.
-- **Architecture (schema conventions)** — every load-
+- **Architecture (schema conventions)** - every load-
   bearing schema pattern (idempotent alters, RLS
   policies, claim RPCs, partial claim indexes) is
   enforced here on deploy. See `./architecture.md`.
@@ -251,7 +248,7 @@ changes hash only when a supabase dependency changes,
   `pnpm build && pnpm preview`.
 - **`registerType: 'prompt'` + manual SKIP_WAITING handler.**
   A newly-installed SW sits in 'waiting' until the page posts
-  `{type: 'SKIP_WAITING'}` — which happens from
+  `{type: 'SKIP_WAITING'}` - which happens from
   `src/lib/update.svelte.ts` when the user clicks the
   top-right "new version available" banner or the About pane's
   "Reload to update" button. `sw.ts` listens for that message
@@ -259,27 +256,26 @@ changes hash only when a supabase dependency changes,
   the fresh precache takes over. Asset URLs are already
   content-hashed by Vite, so no cache-buster is needed. If
   you ship a broken build, the prompt never fires for
-  users who haven't clicked Reload yet — you can push a
+  users who haven't clicked Reload yet - you can push a
   fix and the banner updates to the new SHA without anyone
   noticing the interim.
 - **`navigateFallbackDenylist: [/^\/api/]`** is a Workbox
-  setting — it prevents the SW from hijacking paths that
+  setting - it prevents the SW from hijacking paths that
   start with `/api`. Nak doesn't ship an `/api` of its
   own, but Venice's SDK shape and user-configurable
   Supabase hosts could one day land there; the denylist is
   defensive.
 - **Schema re-applies on every deploy.** Not a migration
-  per deploy — the whole file runs top-to-bottom. This is
+  per deploy - the whole file runs top-to-bottom. This is
   why every statement must be idempotent. A developer who
   writes a `create table foo (...)` without
   `if not exists` breaks the next deploy for everyone.
 - **The deploy job has no rollback story.** A bad schema
-  change that accidentally drops a column is permanent —
-  `drop column if exists` is valid SQL, it just runs. Get
+  change that accidentally drops a column is permanent - `drop column if exists` is valid SQL, it just runs. Get
   destructive changes reviewed before merging.
 - **`VITE_BASE=./` default.** Works for local dev and most
   Pages deployments. A fork hosting elsewhere (Cloudflare
-  Pages, Netlify) likely wants `/` — set it in repo vars.
+  Pages, Netlify) likely wants `/` - set it in repo vars.
 - **Supabase CLI is required for `mise run sync` locally
   but not in CI.** CI talks to the Management API
   directly via tokens. Fresh local installs without the
@@ -288,18 +284,18 @@ changes hash only when a supabase dependency changes,
   `workflow_call`.** Means Tests still runs on its own
   (its badge reflects real runs) and the Deploy only
   fires on success. Re-running a failed deploy doesn't
-  re-run tests — fix the tests, push, let them succeed,
+  re-run tests - fix the tests, push, let them succeed,
   and the deploy retriggers automatically.
 - **`public/icon.svg` is the only icon.** The manifest
   declares `sizes: 'any'` + `purpose: 'any maskable'`, so
   one SVG covers every device. Don't add PNG fallbacks
-  unless you hit a real UA incompatibility — maintaining
+  unless you hit a real UA incompatibility - maintaining
   raster icons at multiple sizes is a drag.
 
 ## Where to go next
 
-- `./architecture.md` — the data-layer conventions the
+- `./architecture.md` - the data-layer conventions the
   schema enforces.
-- `./help.md` — the user-docs bundling path.
-- `supabase/schema.sql` — the canonical schema, commented
+- `./help.md` - the user-docs bundling path.
+- `supabase/schema.sql` - the canonical schema, commented
   extensively.

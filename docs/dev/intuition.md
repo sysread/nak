@@ -83,8 +83,7 @@ cache; the cost is ~3 fast-model roundtrips of latency on turn
 thread by the first response.
 
 **The shared pregame window.** The pipeline (like context recall and
-the samskara bundle) races ONE shared deadline instant -
-`PRIME_WINDOW_MS` (12s) from the moment the window opens (right
+the samskara bundle) races ONE shared deadline instant - `PRIME_WINDOW_MS` (12s) from the moment the window opens (right
 after trigger evaluation; on gate turns the pipelines start after
 the gate settles and race the remainder). If it cannot deliver
 inside that window, the turn proceeds instead of
@@ -127,8 +126,7 @@ intuition / context-recall / samskara) marks when the bound fired.
   plus `STALE_FUSE_MS` (the injection-guard bound) and
   `countUserRounds` (the round-id counter). Read by the realtime
   decoder and the diagnostics modal.
-- `supabase/functions/venice/priming/intuition.ts` -
-  `runIntuitionPipeline`, the pipeline body, plus the exported
+- `supabase/functions/venice/priming/intuition.ts` - `runIntuitionPipeline`, the pipeline body, plus the exported
   `buildTranscript` (role stripping + the
   `PERCEPTION_TRANSCRIPT_MAX_CHARS` window valve). The feature gate
   (no model id = off) and the per-thread orchestration live in
@@ -140,8 +138,7 @@ intuition / context-recall / samskara) marks when the bound fired.
   synthesis runs against the rest); perception or synthesis failure
   aborts the run and returns null so the orchestrator leaves the
   prior cache in place.
-- `supabase/functions/_shared/priming-triggers.ts` -
-  `evaluatePreRoundTrigger`, built on the `computed_at_round`
+- `supabase/functions/_shared/priming-triggers.ts` - `evaluatePreRoundTrigger`, built on the `computed_at_round`
   debounce primitive: a trigger that lands in the same round as the
   last cache write no-ops. Shared by intuition and context-recall.
   Also holds `STALE_FUSE_ROUNDS` (server-only) and the canonical
@@ -284,16 +281,14 @@ demand.
   to `SAMSKARA_MINT_EVENT` directly - it just compares the
   current mood snapshot at turn-entry against the cache's
   snapshot.
-- **Context recall ([./context-recall.md](./context-recall.md))** -
-  parallel pipeline that rides the SAME trigger evaluator and
+- **Context recall ([./context-recall.md](./context-recall.md))** - parallel pipeline that rides the SAME trigger evaluator and
   fires alongside intuition on every cold-start / mood /
   stale fire. The two pipelines run in `Promise.all` so wall-clock
   cost is bounded by the slower of the two; their caches and
   inflight registries are sibling-but-separate. The shared
   `RoundCacheSnapshot` type in `triggers.ts` is what lets the
   evaluator read either cache without a cast.
-- **Bias profile ([./bias-profile.md](./bias-profile.md))** -
-  sibling cross-conversation pattern, no data flow. Intuition
+- **Bias profile ([./bias-profile.md](./bias-profile.md))** - sibling cross-conversation pattern, no data flow. Intuition
   fires per-thread on trigger events and produces a `<think>`
   block; bias profile fires across conversations in the
   background and produces a system-prompt section. Both
@@ -304,8 +299,7 @@ demand.
   env var from the source module is intentionally NOT carried
   over - nak's logger drawer has built-in level filters and a
   source-tag search, which fills the same role.
-- **Routing ([../user/intuition.md](../user/intuition.md))** -
-  the `'intuition'` modal value is added to the `Modal` union
+- **Routing ([../user/intuition.md](../user/intuition.md))** - the `'intuition'` modal value is added to the `Modal` union
   in `src/lib/routing.svelte.ts`. The Pill calls
   `navigate({ modal: 'intuition' })`.
 
@@ -340,8 +334,7 @@ demand.
   trigger.** The pre-round trigger may have already pushed an
   ephemeral message at index `intuitionMessageIdx`. When the
   title trigger lands a fresh payload, we splice the new
-  message into the same index rather than push another one -
-  otherwise the model sees two `<think>` blocks competing
+  message into the same index rather than push another one - otherwise the model sees two `<think>` blocks competing
   for influence on the same response.
 - **The marker is inside the `<think>` block.** Putting the
   marker outside (at the assistant message's content level)

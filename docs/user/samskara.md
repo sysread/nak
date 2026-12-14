@@ -4,9 +4,9 @@ Samskara is the layer of **instincts** Nak quietly forms about you as
 you chat. A samskara is a one-line predictive hunch - "in situations
 like X, this user tends to Y" - that Nak builds in the background from
 your conversations and uses to calibrate its replies. The forming
-happens on your own Supabase project, right after each exchange plus an
+happens on your own Supabase project, right after each turn plus an
 hourly catch-up pass - no tab needs to stay open, and a new instinct
-typically surfaces within a couple of turns of the exchange that earned
+typically surfaces within a couple of turns of the turn that earned
 it. Most of the time they stay invisible: the only in-chat cue is the
 small mood emoji in the bottom-right pill. The surfaces below are where
 you can deliberately look under the hood.
@@ -16,10 +16,10 @@ edit or delete it. A wrong instinct isn't permanent - it loses "health"
 on its own as later conversations contradict it, and eventually stops
 mattering. Instincts that never connect at all fade too: one that goes
 45 days without a single genuine engagement is quietly released, and
-when the corpus is full, a new instinct can displace one that has fired
+when the collection is full, a new instinct can displace one that has fired
 many times without ever actually mattering, one that proved itself
 only once, long ago, and hasn't genuinely engaged in months - or one
-whose health has sunk well below your corpus's own baseline through
+whose health has sunk well below your collection's own baseline through
 repeated failed predictions.
 
 You can see samskara from three places, by how specific the information
@@ -41,10 +41,11 @@ button in the top row of the panel jumps back to it; the per-instinct
 ### Overview
 
 The tab's home page, and what you land on when you open it. It's the
-global read - everything here covers the whole instinct-forming pipeline
-across all your conversations, not any one instinct - which is why it's
-the landing page and a single top-row button, rather than something that
-looked like it belonged to a selected instinct. Jump back here any time
+global read - everything here covers the whole instinct-forming
+pipeline
+across all your conversations, not any one instinct - which is why
+it's
+the landing page. Jump back here any time
 with the **Overview button** in the top row of the panel. One **Refresh**
 re-reads everything on the page at once.
 
@@ -70,8 +71,7 @@ invisible:
   raw age (shown alongside) is not itself a problem - the dot tracks the
   backlog of unincorporated instincts, not the clock.
 - **Activity** - how many instincts formed and fired recently, and how
-  often Nak learned from them. A low resolution rate is expected -
-  fired instincts are judged in a batch the day after a conversation
+  often Nak learned from them. A low resolution rate is expected - fired instincts are judged in a batch the day after a conversation
   settles, so recent fires are always still pending, and one-question
   conversations are skipped on purpose (too little signal to judge).
 - **Corpus** - headline counts: total instincts, how many are
@@ -93,10 +93,11 @@ Browse, search, filter, and sort every instinct Nak has formed:
 - **Sort** by newest, strongest, most-fired, or recently-fired.
 - **Hide similar** folds near-duplicate instincts under one
   representative; the slider controls how aggressively, and a line under
-  it shows how many remain after folding. The slider can dip below
-  zero: 1.0 means "identical", 0 means "unrelated as different
-  topics", and negative values fold claims the corpus sits between -
-  useful when you want only the truly distinct instincts to show.
+  it shows how many remain after folding. The slider can go below
+  zero: 1.0 folds only near-identical instincts, 0 folds anything
+  sharing a topic, and below zero folds progressively looser
+  matches - use the gentlest setting that leaves only the distinct
+  instincts showing.
 
 Click any row to see its detail - confidence, health, how often it has
 fired, how often those fires genuinely engaged (the **engagement** stat),
@@ -105,7 +106,7 @@ by real tests, weakly established but long idle (and so displaceable
 when a new instinct needs the room), still waiting on its first
 judgment, counting down toward being released as never-relevant, **dormant**
 (its last several judged fires were all loose matches - instincts
-like that are what the hourly reaper collects), or - for the newest instincts - still
+like that are what the hourly cleanup pass collects), or - for the newest instincts - still
 **warming up**. A warming-up instinct
 does not influence replies yet: Nak first checks it against your own
 past conversations (each one judged separately, at half weight) so the
@@ -130,6 +131,8 @@ when you switch conversations.
 Each of your messages carries a small **pulse icon** in its action row.
 Click it to expand a panel showing exactly which instincts fired on that
 turn - the ones that shaped Nak's reply to that specific message - along
-with how strongly each matched. This is the most granular view: the tab
-is the whole corpus, the mood pill is the conversation, and the pulse
-dropdown is one turn.
+with how strongly each matched. The panel also shows a row labeled
+**substrate**: Nak's own after-the-fact summary of what happened on
+that turn. This is the most granular view: the tab
+is the whole collection, the mood pill is the conversation, and the pulse
+panel is one turn.

@@ -15,10 +15,10 @@ relation graph).
 The memory feature now has two layers that coexist in the same
 store:
 
-- **Subconscious** — what the reflection agent writes in the
+- **Subconscious** - what the reflection agent writes in the
   background. Emergent, cross-thread, review-only from the chat
   model's POV. Historically the whole feature.
-- **Volitional** — what the chat model manipulates mid-turn via
+- **Volitional** - what the chat model manipulates mid-turn via
   `memory_reaffirm` / `memory_doubt` (confidence nudges) and
   `memory_relate` / `memory_unrelate` (graph edges). Explicit,
   inspectable, LLM-editable. Retrieval now surfaces a qualitative
@@ -50,20 +50,20 @@ the same tool harness the main chat uses.
 From the user's perspective this is the Memory feature documented
 in `docs/user/memory.md`. The dev side has five moving parts:
 
-1. **The store** — `memories` table, RLS-scoped, with a pgvector
+1. **The store** - `memories` table, RLS-scoped, with a pgvector
    `embedding` column populated asynchronously.
-2. **The writer** — the reflection agent runs in the venice edge
+2. **The writer** - the reflection agent runs in the venice edge
    function on the hourly sweep, reads settled threads end-to-end,
    and uses a write-scoped subset of the memory tools.
-3. **The reader** — the recall agent runs in the venice edge
+3. **The reader** - the recall agent runs in the venice edge
    function, inline in the tool dispatch when the main model
    invokes the `memory_recall` tool. Read-only.
-4. **The librarians** — rem and deep-sleep, the two tidy-up
+4. **The librarians** - rem and deep-sleep, the two tidy-up
    passes, also in the venice edge function. Hourly pg_cron
    sweeps drive per-user cadences (deep-sleep 3h, rem 12h); the
    Memories panel's manual buttons trigger the same review cores
    on demand.
-5. **The browser** — `src/screens/Memories.svelte` (panel) plus
+5. **The browser** - `src/screens/Memories.svelte` (panel) plus
    `src/components/MemoryList.svelte` (sidebar) plus
    `src/lib/memories-store.svelte.ts` (shared rune). Reached as a
    sibling drawer tab next to chats / recipes / journal; the URL
@@ -91,24 +91,24 @@ in `docs/user/memory.md`. The dev side has five moving parts:
 
 ## Files
 
-- `src/lib/memories.ts` — the shared `searchMemoriesSemantic`
+- `src/lib/memories.ts` - the shared `searchMemoriesSemantic`
   helper. Owns the embed → pad → RPC + ILIKE merge pipeline for
   the browser surfaces (the Memories panel and the opening-recall
   gather). The function-side `memory_search` tool mirrors the
   same pipeline; keep the two in step so a human and the model
   can't disagree on what "search a memory" means.
-- `src/lib/tools/memory_*.schema.ts` — the browser side of every
+- `src/lib/tools/memory_*.schema.ts` - the browser side of every
   chat-facing memory tool (search / get / create / update / delete /
   reaffirm / doubt / relate / unrelate / recall). Schema-only
   `serverSideTool` registrations: the browser ships the wire
   `tools` array and the venice function dispatches. No memory
   tool executes in the browser.
-- `supabase/functions/venice/tools/memory_get.ts` — by-id fetch of
+- `supabase/functions/venice/tools/memory_get.ts` - by-id fetch of
   one memory (`{found, memory: {id, label, data, confidence,
   created_at, updated_at}}`), the read-only drill-down behind the
   recall block's memory citations. Parallel to `conversation_get` /
   `wiki_get`; always-on, b-strict (`user_id` filter).
-- `supabase/functions/venice/tools/memory_*.ts` — the tool
+- `supabase/functions/venice/tools/memory_*.ts` - the tool
   implementations. Invalidate halves confidence; delete
   hard-removes; reaffirm +0.5 cap 10.0 and doubt ×0.7 no floor,
   matching the `reaffirm_memory_confidence` /
@@ -117,13 +117,13 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   edges collapse to a no-op on the unique constraint). b-strict
   throughout: the service-role client bypasses RLS, so every
   query stamps or filters `user_id` explicitly.
-- `supabase/functions/venice/agents/recall.ts` — the recall
+- `supabase/functions/venice/agents/recall.ts` - the recall
   agent plus the registered `memory_recall` ToolDef. Inline in
   the chat turn's tool dispatch, read-only (memory_search only),
   returns a structured JSON note. Side effect: upserts a
   `memory_conversation` row per surfaced memory - the
   co-occurrence hint queue rem drains.
-- `supabase/functions/venice/agents/reflection.ts` — the reflection
+- `supabase/functions/venice/agents/reflection.ts` - the reflection
   agent. Exports `runReflectionSweepTick(adminClient)`; runs
   write-scoped (side effects = memory tool calls) and returns a
   per-tick drain summary. Its prompt instructs TIMELESS memories - no "this session",
@@ -136,7 +136,7 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   backstop for the follow-ups feature; see
   [`followups.md`](./followups.md) for the reconcile contract and
   the single-background-writer rule.
-- `supabase/functions/venice/agents/deep_sleep.ts` — the memory
+- `supabase/functions/venice/agents/deep_sleep.ts` - the memory
   librarian's slow-wave consolidation pass. Per run it picks the
   longest-unvisited memory as the seed, embeds it, fetches the
   top-4 cosine neighbors above 0.80 via
@@ -162,7 +162,7 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   after a successful run so the next sweep moves on. Exports
   `runDeepSleepSweepTick` (cron path) and `runDeepSleepManual`
   (Memories-panel path).
-- `supabase/functions/venice/agents/rem.ts` — the memory
+- `supabase/functions/venice/agents/rem.ts` - the memory
   librarian's associative integration pass. Per run it drains up
   to 3 eligible conversations from `memory_conversation` (oldest
   first), fetches the batch of memories the recall agent surfaced
@@ -171,14 +171,12 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   `memory_relate`; rare consolidations handled via the same
   toolbox. Marks the conversation's rows processed after a
   successful run. Exports `runRemSweepTick` and `runRemManual`.
-- `supabase/functions/venice/agents/_memory_librarian_tools.ts` —
-  the toolbox shared by both librarian passes
+- `supabase/functions/venice/agents/_memory_librarian_tools.ts` - the toolbox shared by both librarian passes
   (`buildMemoryLibrarianToolbox`: consolidate, reshape, search,
-  relate/unrelate, invalidate, doubt, conversation_search -
-  deliberately no create / update / reaffirm) plus the shared
+  relate/unrelate, invalidate, doubt, conversation_search - deliberately no create / update / reaffirm) plus the shared
   in-flight guard helpers (`claimMemoryLibrarianInflight` /
   `releaseMemoryLibrarianInflight`).
-- `supabase/functions/venice/tools/memory_reshape.ts` — the
+- `supabase/functions/venice/tools/memory_reshape.ts` - the
   librarian's framing-only content rewrite: change a row's label/data
   to strip encoding-time poison ("this conversation", write-date
   narration, first-person AI self-logging) WITHOUT changing facts or
@@ -190,7 +188,7 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   so memories heal over time rather than relying on read-time laundering
   forever (see [`context-recall.md`](./context-recall.md) -> "Keeping
   the store clean").
-- `supabase/functions/venice/tools/memory_consolidate.ts` — the
+- `supabase/functions/venice/tools/memory_consolidate.ts` - the
   librarian's content-write primitive (wire schema lives with the
   toolbox above; not reachable from reflection or the main chat).
   Wraps the `consolidate_memories` RPC which atomically
@@ -199,20 +197,20 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   `memory_conversation` rows from loser to survivor, and
   redirects `memory_relations` edges (dropping self-loops and
   duplicates).
-- `src/lib/agents/memory-librarian-run.svelte.ts` — the
+- `src/lib/agents/memory-librarian-run.svelte.ts` - the
   navigation-stable singleton holding the manual-run UI state
   (pass / steps / result / error). Subscribes to the per-user
   `agent-runs:<userId>` Broadcast channel BEFORE POSTing
   `/rem-run` or `/deep-sleep-run`, filters events on the runId it
   minted, and survives the Memories panel unmounting on a drawer
   tab switch.
-- `src/lib/memory-events.ts` — window-level event bus the
+- `src/lib/memory-events.ts` - window-level event bus the
   browser's memory surfaces use to notify each other of writes.
   Fired by the panel's direct edits, by the manual librarian
   strip on a finished run, and by the realtime subscription
   relaying server-side writes (see the Chat entry under
   "Interactions with other features").
-- `src/components/MemoryChangelogPanel.svelte` — the Memories
+- `src/components/MemoryChangelogPanel.svelte` - the Memories
   tab's default surface when no memory is selected (suppressed
   while a librarian confirm/progress strip is up, gated by
   `librarianStripVisible`, so the button-triggered form isn't
@@ -221,21 +219,20 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   labels (fetch + upsert the row into the store, then
   `navigate({ memory })`), and a live refresh on `onMemoryChange`.
   Parallel to `WikiChangelogPanel.svelte`.
-- `src/lib/ui/memory-changelog-panel.ts` — pure UI-behavior
+- `src/lib/ui/memory-changelog-panel.ts` - pure UI-behavior
   primitives for the panel (`PAGE_SIZE`, `kindLabel`,
   `formatChangelogStamp`, `canOpenMemory`, `isExhausted`).
   Parallel to `src/lib/ui/wiki-changelog-panel.ts`.
-- `src/lib/ui/memory-librarian.ts` — step-list bookkeeping
+- `src/lib/ui/memory-librarian.ts` - step-list bookkeeping
   primitives the Memories panel uses to render the manual-run
   progress strip, plus the strip's display copy (pass info
   including the confirm strip's Run submit label, the progress
   heading, its aria-label, and the step-status glyphs).
   Unit-tested at `tests/memory-librarian-ui.test.ts`.
-- `src/screens/Memories.svelte` — human-facing browser, panel
+- `src/screens/Memories.svelte` - human-facing browser, panel
   side. Mounted in the chat shell's main column when the
   `memories` drawer tab is active; sibling of `Cookbook.svelte`
-  / `Journal.svelte`. Renders exactly one memory at a time -
-  the row whose id is in `route.memory`. With no selection
+  / `Journal.svelte`. Renders exactly one memory at a time - the row whose id is in `route.memory`. With no selection
   shows the `MemoryChangelogPanel` (the tab's default surface,
   hidden while a librarian strip is up); the leftmost top-bar
   button (a `triggerChangelog` $bindable, ahead of the two
@@ -256,7 +253,7 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   on a row that no longer exists. Composition-only: every
   display decision delegates to `src/lib/ui/memories.ts` (see
   that entry).
-- `src/lib/ui/memories.ts` — pure UI-behavior primitives for the
+- `src/lib/ui/memories.ts` - pure UI-behavior primitives for the
   panel side of the browser: body-surface selection
   (`memoriesBodySurface` - the precedence cascade including the
   librarian-strip suppression rule and its selected-card
@@ -271,7 +268,7 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   `MAX_RELATION_NOTE_CHARS`, `RELATION_KINDS`,
   `SIMILAR_MEMORIES_LIMIT`, `ACTION_DONE_LINGER_MS`).
   Unit-tested at `tests/memories.test.ts`.
-- `src/components/MemoryList.svelte` — human-facing browser,
+- `src/components/MemoryList.svelte` - human-facing browser,
   sidebar side. Search input bound to `memoriesStore.query`
   with a 200ms debounce around `runMemoriesSearch`. Each row
   shows `label + classifyMemoryConfidence` chip and an
@@ -283,7 +280,7 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   Composition-only: the `SEARCH_DEBOUNCE_MS` tunable and the
   empty-state message decision live in the primitives module
   next door.
-- `src/lib/ui/memories-list.ts` — pure UI-behavior primitives
+- `src/lib/ui/memories-list.ts` - pure UI-behavior primitives
   for the sidebar listing. `SEARCH_DEBOUNCE_MS` (shared with
   the recipe / wiki drawer tabs) and `emptyMessage(query)`
   (picks between the "No matches." search-empty reading and
@@ -292,7 +289,7 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   `topicsFilterClause`, so this module deliberately carries
   no client-side topic predicate. Unit-tested at
   `tests/memories-list.test.ts`.
-- `src/lib/memories-store.svelte.ts` — shared reactive state
+- `src/lib/memories-store.svelte.ts` - shared reactive state
   (`results`, `relations`, `loading`, `loaded`, `error`,
   `query`, `offset`, `hasMore`, `loadingMore`) plus
   `runMemoriesSearch`, `loadMemoriesFirstPage`,
@@ -308,33 +305,32 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   one embedding request per character.
 - `supabase/schema.sql` (memory section + reflection section +
   the "Cadence gates + run coordination for the two librarian
-  agents" block) — table shape, triggers, RLS policies,
+  agents" block) - table shape, triggers, RLS policies,
   reflection claim columns on `threads`, the librarian cadence
   columns + global claim RPCs + shared in-flight guard, and the
   `nak-rem-sweep` / `nak-deep-sleep-sweep` pg_cron dispatches.
 - `supabase/functions/tests/memory_librarian.test.ts`,
   `memory_librarian_behavior.test.ts`,
-  `memory_consolidate.test.ts` — Deno suites: toolbox-composition
+  `memory_consolidate.test.ts` - Deno suites: toolbox-composition
   and prompt invariants for both passes, behavioral coverage
   (cadence, guard, retry stamping) driven through the runner's
   completion seam, and the consolidate tool's RPC contract.
 
 ## Entry points
 
-- **`memory_recall` tool call** — main model invokes it mid-turn;
+- **`memory_recall` tool call** - main model invokes it mid-turn;
   the venice function's tool dispatcher (`performToolCall`) runs
   the registered ToolDef in `agents/recall.ts`, which spawns a
   headless read-only tool loop on the fast tier. Returns a
   structured JSON output the tool encodes as the `role='tool'`
   message payload for the next round.
-- **Reflection sweep (the only driver)** — pg_cron job
+- **Reflection sweep (the only driver)** - pg_cron job
   `nak-reflection-sweep` (hourly, minute 27) pg_net-POSTs
   `/reflection-sweep` -> `runReflectionSweepTick`, which drains the
   day-gated queue one thread at a time: claim the most-overdue
   eligible thread across ALL users
   (`claim_next_thread_for_reflection_sweep`, SECURITY DEFINER,
-  per-owner timezone off the profile), reflect it, claim the next -
-  until the queue is empty, the per-tick cap (5 threads) is hit, or
+  per-owner timezone off the profile), reflect it, claim the next - until the queue is empty, the per-tick cap (5 threads) is hit, or
   the tick's time budget (180s of new claims) is spent; the next
   hourly tick resumes. Reflection deliberately does NOT ride the
   chat turn's waitUntil tail (unlike curation and samskara): the
@@ -345,7 +341,7 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   per-thread claim RPC (each cycle uses a fresh random holder id);
   no `worker_leases` row is involved, and overlapping ticks simply
   claim different threads. The dev shim ticks this route too.
-- **Reflection attempt cap** — the sweep claim counts
+- **Reflection attempt cap** - the sweep claim counts
   ATTEMPTS at claim time (`threads.reflection_attempt_msg_id` +
   `reflection_attempt_count`): three claims against the same
   terminal message and the thread stops being offered, until a new
@@ -357,7 +353,7 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   hosted ~400s window; without the cap the hourly sweep would
   re-claim such a thread forever). A successful mark resets the
   count.
-- **Librarian cron sweeps** — pg_cron jobs `nak-rem-sweep`
+- **Librarian cron sweeps** - pg_cron jobs `nak-rem-sweep`
   (hourly, minute 17) and `nak-deep-sleep-sweep` (hourly, minute
   47) read vault secrets and pg_net-POST `/rem-sweep` /
   `/deep-sleep-sweep` with the service-role bearer ->
@@ -367,7 +363,7 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   which stamps the per-user cadence column BEFORE the run and
   gates on the `memoryLibrarianEnabled` Settings toggle. In local
   dev, `scripts/dev-backfill-cron.mjs` ticks both routes.
-- **Librarian manual runs** — the Memories panel's moon
+- **Librarian manual runs** - the Memories panel's moon
   (deep-sleep) and shuffle (rem) buttons ->
   `librarianRun.start()` in `memory-librarian-run.svelte.ts` ->
   `SupabaseService.runDeepSleep` / `runRem` -> `POST
@@ -381,8 +377,7 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   event; the channel is refcounted per user inside
   `subscribeToAgentRunProgress`, so a rem run overlapping a wiki
   librarian run in the same tab keeps receiving events after the
-  other run's teardown). `start`'s `finally` TERMINAL-FINALIZES the step list -
-  `settleTrailingPending(steps, error ? 'error' : 'ok')` - which is
+  other run's teardown). `start`'s `finally` TERMINAL-FINALIZES the step list - `settleTrailingPending(steps, error ? 'error' : 'ok')` - which is
   load-bearing whenever the `result` event never arrives (the
   inactivity backstop firing, a dropped channel, the edge function
   killed mid-flight). A pending row renders a spinner, so without it
@@ -407,8 +402,7 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   statuses only. A third spinner sits at the BOTTOM of the step list
   whenever the run is live and the last row is already settled
   (`showsRunTail`, `src/lib/ui/librarian-run-tail.ts`, shared with the
-  wiki strip). Without it the strip freezes visibly between a tool row -
-  pushed already-settled, since the event carries its outcome - and
+  wiki strip). Without it the strip freezes visibly between a tool row - pushed already-settled, since the event carries its outcome - and
   the next `thinking` event, which users read as a dead run,
   especially when the last row is a failed call and the agent is
   actually mid-retry. A collision still folds into a `busy`
@@ -432,11 +426,11 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   behind a stale "Rem finished" card. A fresh realtime outcome (a run
   finishing while the tab is open) has `finishedAt ~= now`, so it always
   passes.
-- **User memory CRUD through the assistant** — user asks "what
+- **User memory CRUD through the assistant** - user asks "what
   do you remember about me?" or "forget that I liked X"; the
   main model calls `memory_search` / `memory_save` /
   `memory_delete` through the normal tool flow.
-- **Memories browser** — the **Memories** drawer tab next to
+- **Memories browser** - the **Memories** drawer tab next to
   chats / recipes / journal. Tab pick navigates to
   `?drawer=memories` and lazy-loads via `runMemoriesSearch` if
   the store hasn't fetched yet. Sidebar (`MemoryList.svelte`)
@@ -453,15 +447,15 @@ in `docs/user/memory.md`. The dev side has five moving parts:
 - **`memories` table** (full definition in schema.sql).
   Key columns:
   - `id`, `user_id`, `label`, `data`, `created_at`, `updated_at`
-  - `embedding vector(2048)` — padded from the 384-dim native
+  - `embedding vector(2048)` - padded from the 384-dim native
     gte-small embedding (see `padEmbeddingForStorage` in
     `models.ts` for why)
-  - `embedding_model text` — records which model produced
+  - `embedding_model text` - records which model produced
     the vector; a future rotation reselects stale rows by
     `where embedding_model <> $current`
-  - `embedding_claim_holder`, `embedding_claim_expires` — per-row
+  - `embedding_claim_holder`, `embedding_claim_expires` - per-row
     claim for the embeddings backfill
-  - `confidence real default 1.0` — starts at 1.0 on create
+  - `confidence real default 1.0` - starts at 1.0 on create
     (a fresh save accepts an optional initial value in [1.0, 10.0]);
     `memory_invalidate` halves it (reflection-only, ×0.5);
     `memory_reshape` rewrites content only and does NOT change
@@ -479,7 +473,7 @@ in `docs/user/memory.md`. The dev side has five moving parts:
     in `src/lib/memories.ts` is the single source of truth for
     the qualitative-tag thresholds (>=5.0 corroborated, >=1.5
     neutral/no-tag, >=0.5 hedged, <0.5 shaky).
-- **`memory_relations` table** — directed edges on the graph.
+- **`memory_relations` table** - directed edges on the graph.
   Columns: `id`, `user_id`, `from_memory_id`, `to_memory_id`,
   `kind`, `note`, `created_at`. `kind in
   ('supports','contradicts','generalises','specialises')` as a
@@ -489,36 +483,36 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   memory cleans up all its edges (in and out) automatically.
   Indexed on `(user_id, from_memory_id)` and `(user_id,
   to_memory_id)` for forward and reverse traversal.
-- **`get_memory_relations(p_ids uuid[])` RPC** — the retrieval
+- **`get_memory_relations(p_ids uuid[])` RPC** - the retrieval
   primitive the opening-recall, `memory_search`, and
   `Memories.svelte` paths all share. Returns outbound edges for
   the supplied ids, joined to the target memory's label / data /
   confidence fields, RLS-scoped by `auth.uid()` through the
   underlying tables.
-- **Trigger `clear_memory_embedding_on_change`** — nulls
+- **Trigger `clear_memory_embedding_on_change`** - nulls
   `embedding`, `embedding_model`, and both claim columns when
   `label` or `data` changes. Ensures an in-flight backfill save
   can't land a now-stale embedding.
-- **RLS policies** — all four (select / insert / update / delete)
+- **RLS policies** - all four (select / insert / update / delete)
   are `auth.uid() = user_id`. No cross-user read is possible
   via the publishable key.
-- **`threads.last_reflected_msg_id`** — progress pointer for
+- **`threads.last_reflected_msg_id`** - progress pointer for
   the reflection queue. A message id (not a timestamp) is the
   pointer because ids are stable across clock skew and
   terminal-assistant-detection is a straightforward query.
-- **Reflection claim columns** — `threads.reflection_holder_id`
+- **Reflection claim columns** - `threads.reflection_holder_id`
   and `threads.reflection_claim_expires_at` are the mutual-
   exclusion primitive for the server-side reflection path.
   The claim-RPC pair (`claim_next_thread_for_reflection_sweep` /
   `mark_thread_reflected_if_claimed`) uses a fresh random holder
   id per call; there is no `worker_leases` row for reflection.
-- **`memories.last_librarian_visit_at timestamptz`** — per-row
+- **`memories.last_librarian_visit_at timestamptz`** - per-row
   "when did deep-sleep last visit this neighborhood." Picked
   oldest-first (nulls first) as the seed for the next cycle.
   Trigger `clear_memory_librarian_visit_on_change` resets it on
   label/data change (so a memory whose text moved re-enters the
   pool); confidence-only nudges leave it alone.
-- **`memory_conversation` table** — `(memory_id, conversation_id,
+- **`memory_conversation` table** - `(memory_id, conversation_id,
   user_id, last_seen_at, last_processed_at)` with unique on
   `(memory_id, conversation_id)`. The recall path upserts on
   every recall (memories the recall agent surfaced during a
@@ -528,7 +522,7 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   Cascade on delete from both `memories` and `threads`; merge-on-
   consolidation handled in the `consolidate_memories` RPC.
 - **`profiles.deep_sleep_last_run_at`,
-  `profiles.rem_last_run_at`** — per-user cadence gates,
+  `profiles.rem_last_run_at`** - per-user cadence gates,
   mirroring `wiki_librarian_last_run_at`. Stamped by the global
   SECURITY DEFINER claims `claim_next_user_for_deep_sleep` /
   `claim_next_user_for_rem` (EXECUTE locked to `service_role`),
@@ -540,15 +534,14 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   boolean cast could wedge the all-users sweep on one malformed
   value).
 - **`consolidate_memories(survivor_id, loser_id, label, data)`
-  RPC** — the librarian's atomic content-write. Sets survivor
+  RPC** - the librarian's atomic content-write. Sets survivor
   confidence to `greatest(survivor, loser)` (preserves stronger
   evidence; does NOT bump), halves loser, redirects
   `memory_conversation` rows and `memory_relations` edges, drops
   self-loops and unique-constraint duplicates from the
   redirected edges. Single transaction; no client-side
   coordination needed.
-- **Shared in-flight guard** —
-  `profiles.memory_librarian_inflight_holder` /
+- **Shared in-flight guard** - `profiles.memory_librarian_inflight_holder` /
   `memory_librarian_inflight_expires_at`, taken via
   `claim_memory_librarian_inflight` and released via
   `release_memory_librarian_inflight` (atomic holder + 600s TTL,
@@ -557,13 +550,13 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   routes), so a rem run never overlaps a deep-sleep run for the
   same user regardless of how either started. The TTL unwedges a
   guard a crashed run left behind; release is holder-checked.
-- **Realtime publication membership** — `memories` is a member of
+- **Realtime publication membership** - `memories` is a member of
   the `supabase_realtime` publication. Every agent that writes
   memory rows (reflection, the librarians, the chat tools) runs
   server-side, so an open Memories panel learns about writes
   through the browser's `postgres_changes` subscription rather
   than an in-page event.
-- **`memory_changelog` table** — append-only audit trail of
+- **`memory_changelog` table** - append-only audit trail of
   content-affecting mutations, parallel in shape and intent to
   `wiki_changelog`. Columns: `id`, `user_id`, `memory_id`
   (`on delete set null` so a hard delete doesn't take its history
@@ -597,52 +590,52 @@ from the same ports); the browser carries only the wire schemas.
   The trigger nulls the embedding; the backfill embeds it on its
   next pass. `message` is required (commit-style) and appends a
   `create` changelog row.
-- `memory_save.execute({ id, label?, data?, message?, confidence? })` - edit form: patches by id.
-  — writes the changed fields and relies on the trigger to null the
+- `memory_save.execute({ id, label?, data?, message?, confidence? })`
+  - edit form: patches by id. Writes the changed fields and
+  relies on the trigger to null the
   embedding if either text changed. Optional `confidence` sets the
   stored value directly ([1.0, 10.0]; exposed in the chat schema only,
   not reflection's mirror - see the column note above). `message` is
   optional (defaults to `Updated: <label>`) and appends an `update`
   changelog row. Subject to the body-length budget below.
-- `memory_invalidate.execute({ id })` — halves confidence via
+- `memory_invalidate.execute({ id })` - halves confidence via
   `decay_memory_confidence` RPC. Not destructive. No changelog
   entry (confidence-only).
-- `memory_delete.execute({ id, message })` — hard delete.
+- `memory_delete.execute({ id, message })` - hard delete.
   User-directed only; the reflection agent's toolbox excludes
   this tool. `message` is required; snapshots the label before
   deleting and appends a `delete` changelog row (with
   `memory_id` null).
 - `memory_consolidate.execute({ survivor_id, loser_id, label,
-  data })` — librarian-only merge. Appends an `update` changelog
+  data })` - librarian-only merge. Appends an `update` changelog
   row on the survivor with an auto-generated "Merged X into this"
   message (no `message` param on this tool - the label snapshot
   of the merged-away memory supplies the text). Subject to the
   body-length budget below, keyed off BOTH merge inputs.
-- `memory_reaffirm.execute({ id })` — +0.5 cap 10.0 via
+- `memory_reaffirm.execute({ id })` - +0.5 cap 10.0 via
   `reaffirm_memory_confidence`. Gentler than the reflection
   agent's bump (+1.0). Returns `{id, confidence}` post-bump.
-- `memory_doubt.execute({ id })` — ×0.7 no floor via
+- `memory_doubt.execute({ id })` - ×0.7 no floor via
   `doubt_memory_confidence`. Gentler than invalidate's halving.
   Returns `{id, confidence}` post-decay.
-- `memory_relate.execute({ from_id, to_id, kind, note? })` —
-  inserts an edge. Rejects self-loops at the wire boundary.
+- `memory_relate.execute({ from_id, to_id, kind, note? })` - inserts an edge. Rejects self-loops at the wire boundary.
   Duplicate edges (unique-constraint violation) are mapped to
   `{ok:true, already_exists:true, kind}` rather than an error.
-- `memory_unrelate.execute({ id })` — deletes an edge row.
+- `memory_unrelate.execute({ id })` - deletes an edge row.
   Hard-delete; no soft variant. The `id` is the relation row's
   id, not a memory id.
-- `memory_search.execute({ query, limit })` — vector search
+- `memory_search.execute({ query, limit })` - vector search
   merged with ILIKE. Result shape now includes `confidence`,
   `confidence_tag` (nullable), and a `relations` array per row
   hydrated from `get_memory_relations`. Up to 5 edges per
   source (`SEARCH_RELATION_FANOUT`).
 - `memory_recall` (the registered ToolDef in `agents/recall.ts`)
-  — settles on a discriminated union:
+  - settles on a discriminated union:
   `{kind:'none'} | {kind:'note', note:string}`. The tool parses
   the model's JSON and hands it back to the main chat loop as the
   tool result.
 - `runRemSweepTick(adminClient)` /
-  `runDeepSleepSweepTick(adminClient)` — non-throwing by
+  `runDeepSleepSweepTick(adminClient)` - non-throwing by
   contract; return per-tick outcome summaries (`no-user` /
   `inflight-blocked` / `empty-queue` or `no-eligible` /
   `too-small` / `reviewed` / `error`) that pg_net ignores and the
@@ -650,8 +643,7 @@ from the same ports); the browser carries only the wire schemas.
   tick that ends empty or blocked still consumes that user's
   cadence slot.
 - `runRemManual(adminClient, userId, onProgress?)` /
-  `runDeepSleepManual(adminClient, userId, onProgress?)` —
-  non-throwing; return result unions the routes relay
+  `runDeepSleepManual(adminClient, userId, onProgress?)` - non-throwing; return result unions the routes relay
   (`ok` / `empty-queue` or `no-eligible` / `too-small` / `busy` /
   `error`). `busy` is the shared in-flight guard's collision
   surface. The `onProgress` hook feeds the panel's live step
@@ -659,7 +651,7 @@ from the same ports); the browser carries only the wire schemas.
   `done`); attaching it also injects the `activity` narration
   parameter into the tools' wire schemas, so the sweep paths
   (no listener) stay narration-free.
-- `runReflectionSweepTick(adminClient)` — the edge function
+- `runReflectionSweepTick(adminClient)` - the edge function
   entry point. Drains day-gate-eligible threads (newest message
   on a prior calendar day in the owner's timezone, with >= 2 user
   messages) one at a time up to the per-tick cap/budget. Each
@@ -794,7 +786,7 @@ renders the delta as a chip (`memorySizeDelta` in
 
 ## Interactions with other features
 
-- **Chat** — the main model invokes `memory_recall` as a tool
+- **Chat** - the main model invokes `memory_recall` as a tool
   mid-turn. The venice function's tool dispatcher runs it, the
   recall agent runs inline on the fast tier, the structured
   output becomes a `role='tool'` message, and the main model
@@ -807,12 +799,12 @@ renders the delta as a chip (`memorySizeDelta` in
   event bus every memory surface already listens on (coarse
   "something changed", no row deltas - the wiki twin's
   rationale). See `./chat.md`.
-- **Settings** — the Memory group's single toggle
+- **Settings** - the Memory group's single toggle
   (`memoryLibrarianEnabled`) gates the scheduled librarian
   sweeps. Consumed server-side by both claim predicates, so
   flipping it is just a settings write with no worker to start
   or stop. Manual runs ignore it - the user explicitly asked.
-- **Tools** — the chat-facing memory tools ride the browser
+- **Tools** - the chat-facing memory tools ride the browser
   registry (`tools/index.ts`) as schema-only `serverSideTool`
   defs; the implementations live in
   `supabase/functions/venice/tools/`. Reflection uses a
@@ -820,7 +812,7 @@ renders the delta as a chip (`memorySizeDelta` in
   NOT delete, NOT any recall) defined in its agent module; the
   librarians share `_memory_librarian_tools.ts` (consolidate
   instead of create/update). See `./tools.md`.
-- **Embeddings** — the server-side backfill populates
+- **Embeddings** - the server-side backfill populates
   `memories.embedding` on a poll of `embedding is null`. Memory
   search's vector path reads that column; the ILIKE fallback
   covers the "just written, not yet embedded" window. Deep-sleep
@@ -835,7 +827,7 @@ renders the delta as a chip (`memorySizeDelta` in
   `memory_search` tool doesn't pass (no UI on the LLM side). See
   `./topics.md` under "Memory topics" for the unit shape, the
   schema deltas, and the trigger / claim discipline.
-- **Summaries / conversation recall** — separate store (thread
+- **Summaries / conversation recall** - separate store (thread
   rows), separate agents. Both run in the venice edge function:
   summary from the completed-chat-turn tail with an hourly sweep
   as catch-up, reflection from its hourly sweep only. Both use
@@ -879,8 +871,7 @@ renders the delta as a chip (`memorySizeDelta` in
   genuinely has no tags yet.
 - **DELETE events need the (id, user_id) replica identity.** The
   `subscribeToMemoryChanges` relay filters on `user_id`, but a
-  DELETE's WAL record carries only the table's replica identity -
-  with the default primary-key identity, realtime can't match the
+  DELETE's WAL record carries only the table's replica identity - with the default primary-key identity, realtime can't match the
   filter and silently drops the event, so a chat-driven
   `memory_delete` never refreshes an open Memories panel.
   `memories_replident_idx` in `schema.sql` exists solely to put
@@ -897,7 +888,7 @@ renders the delta as a chip (`memorySizeDelta` in
   the main chat's full tool set.
 - **Main chat's `memory_recall` is excluded from every agent
   toolbox.** A reflection agent running `memory_recall` would
-  spawn another recall agent — recursion with no purpose,
+  spawn another recall agent - recursion with no purpose,
   because the reflection already has the whole transcript in
   context. Recall excluding recall is the same: no nested
   recall on the recall agent's own loop.
@@ -919,9 +910,7 @@ renders the delta as a chip (`memorySizeDelta` in
 - **Memory search vector path ignores invalidated rows by
   threshold, not predicate.** The RPC floors confidence at
   0.05 and applies a log boost; a very-invalidated memory is
-  effectively hidden but still on disk. This is intentional —
-  the row is recoverable if the agent re-learns the fact —
-  but it means "why is this memory not showing up in search"
+  effectively hidden but still on disk. This is intentional   the row is recoverable if the agent re-learns the fact - but it means "why is this memory not showing up in search"
   can have two answers (unembedded, or invalidated-below-
   threshold).
 - **A memory rewrite does not bump confidence.** Content
@@ -952,12 +941,10 @@ renders the delta as a chip (`memorySizeDelta` in
   fan-out) is what prevents a cyclic graph from blowing the
   priming budget; callers adding deeper traversal must add
   their own cycle-bound.
-- **Error-path stamping differs between sweep and manual runs -
-  deliberately.** It reads like an inconsistency; it isn't. A
+- **Error-path stamping differs between sweep and manual runs - deliberately.** It reads like an inconsistency; it isn't. A
   SWEEP agent error leaves the work unit unstamped (rem's
   `memory_conversation` rows stay unprocessed; deep-sleep's batch
-  stays unvisited) so the next scheduled cycle retries it -
-  nobody is watching, so silent retry is the right failure mode.
+  stays unvisited) so the next scheduled cycle retries it - nobody is watching, so silent retry is the right failure mode.
   A MANUAL deep-sleep run stamps the batch visited even when the
   agent errors: the seed picker is deterministic
   (oldest-unvisited first), so without the stamp a poison
@@ -998,11 +985,11 @@ renders the delta as a chip (`memorySizeDelta` in
 
 ## Where to go next
 
-- `docs/user/memory.md` — user-facing version of the same
+- `docs/user/memory.md` - user-facing version of the same
   story. Useful for framing.
-- `./embeddings.md` — the backfill that makes semantic search
+- `./embeddings.md` - the backfill that makes semantic search
   work.
-- `./conversation-recall.md` — the sibling recall surface that
+- `./conversation-recall.md` - the sibling recall surface that
   targets thread summaries, not memory rows.
-- `./tools.md` — the registry + executor pattern the memory
+- `./tools.md` - the registry + executor pattern the memory
   tools plug into.

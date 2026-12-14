@@ -45,8 +45,7 @@ covers the attachment-specific pieces.
   deadline).
 - `src/lib/attachments.ts` - pure helpers: size validation,
   `isConsumableBy` predicate, base64 helpers (composer-side, in-memory),
-  canvas-based `compressImage` (the shared upload/generate compressor -
-  caps the long edge AND walks a quality/dimension search toward
+  canvas-based `compressImage` (the shared upload/generate compressor - caps the long edge AND walks a quality/dimension search toward
   `IMAGE_COMPRESSION_TARGET_BYTES`, returning before/after sizes),
   `maybeDownscaleImage` (the recipe-photo resizer - long-edge cap only, no
   byte target), and the `buildUserVeniceContent` transformer that builds
@@ -149,8 +148,7 @@ covers the attachment-specific pieces.
   `storage_path` matching), every failure degrades to the signed URL,
   and the walk is bounded: newest-first under a hard-stop 8 MB byte
   cap (eviction takes the oldest history images), 10 s per download,
-  15 s whole-phase deadline. Generated images inline the same way -
-  they are `message_attachments` rows too.
+  15 s whole-phase deadline. Generated images inline the same way - they are `message_attachments` rows too.
 - **Message replayed on reload** - `listMessages` co-fetches attachment
   metadata (storage_path, no bytes); `MessageAttachments` resolves signed
   URLs for rendering.
@@ -398,8 +396,8 @@ parent - `messages.thread_id -> threads.user_id = auth.uid()`.
 - **Two tables park bytes in the `attachments` bucket now.**
   `list_orphan_attachment_objects` anti-joins BOTH `message_attachments`
   and `message_attachment_pages`. Checking only the first would make the
-  daily `attachment-gc` sweep reclaim every rendered page on its next tick
-  - the pages would vanish a day after upload and `analyze_pdf_page` would
+  daily `attachment-gc` sweep reclaim every rendered page on its next
+  tick; the pages would vanish a day after upload and `analyze_pdf_page` would
   start failing on documents that worked yesterday. Any future table that
   stores objects in this bucket has to be added to that anti-join too.
 

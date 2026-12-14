@@ -92,23 +92,20 @@ metadata-message details.
 
 ## Contracts
 
-- `titleOneThread(admin, userId, log): Promise<AutoTitleOutcome>` -
-  one per-user cycle: claim, generate, save-or-clear. Non-throwing;
+- `titleOneThread(admin, userId, log): Promise<AutoTitleOutcome>` - one per-user cycle: claim, generate, save-or-clear. Non-throwing;
   every failure path folds into an outcome the drain loop can act on.
 - `sweepClaimAndTitle(admin): Promise<AutoTitleOutcome>` - one
   cross-user sweep step. Creates its own edge logger per claim (the
   claim is what tells it whose drawer the lines belong in) and
   flushes before returning.
-- `claim_next_thread_for_auto_title(holder, ttl, p_user_id)` RPC -
-  returns `{thread_id, user_text}` for the oldest eligible thread,
+- `claim_next_thread_for_auto_title(holder, ttl, p_user_id)` RPC - returns `{thread_id, user_text}` for the oldest eligible thread,
   or no rows when the queue is empty. Stamps the claim atomically.
   Eligible = title is the placeholder, `title_manually_set` is
   false, at least one user message exists, no live claim.
   `p_user_id` is the b-strict escape hatch: the service-role admin
   client has no `auth.uid()`, so the tail passes the thread owner's
   id explicitly.
-- `claim_next_thread_for_auto_title_sweep(holder, ttl)` RPC -
-  SECURITY DEFINER cross-user variant; same predicate without the
+- `claim_next_thread_for_auto_title_sweep(holder, ttl)` RPC - SECURITY DEFINER cross-user variant; same predicate without the
   user filter, returns `user_id` so the agent can attribute drawer
   logs and scope its save.
 - `save_thread_title_if_claimed(thread_id, holder, title, p_user_id)`
@@ -116,8 +113,7 @@ metadata-message details.
   eligible (title still default, `title_manually_set` still false).
   Clears the claim atomically on a winning write. False return means
   a race; the agent drops the work as `claim-lost`.
-- `clear_auto_title_claim(thread_id, holder, p_user_id)` RPC -
-  releases the claim early when title generation returned null so
+- `clear_auto_title_claim(thread_id, holder, p_user_id)` RPC - releases the claim early when title generation returned null so
   the row re-enters the queue immediately rather than waiting for
   the TTL. Best-effort; the TTL is the authority on stuck claims.
 
@@ -180,8 +176,7 @@ metadata-message details.
   import `src/lib`), so this is a bare string, not a mirror of a
   browser constant. Auto-title only ever sees the first user message,
   and its siblings already run the full thread through the same id, so
-  there is no privacy reason to isolate it on a separate (e2ee) model -
-  one shared, better-provisioned id also avoids the small-model 429
+  there is no privacy reason to isolate it on a separate (e2ee) model - one shared, better-provisioned id also avoids the small-model 429
   overload that the earlier `e2ee-gpt-oss-20b-p` was prone to. The
   sub-call opts into `retryRateLimit` (see `_shared/venice/complete.ts`), so a
   transient 429 is ridden out rather than failing the cycle.

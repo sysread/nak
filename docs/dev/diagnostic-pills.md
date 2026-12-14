@@ -7,9 +7,9 @@ user open each subconscious-layer diagnostics modal: **recall**,
 **intuition**, **bias**, **samskara mood**, and **intents**.
 They appear in a fixed top-to-bottom order on two surfaces:
 
-- **Desktop** — a vertical column floating at the bottom-right
+- **Desktop** - a vertical column floating at the bottom-right
   of the messages pane, above the scroll-to-bottom arrow.
-- **Mobile** (`<= 720px`) — a drop-up "wharf" menu hanging off
+- **Mobile** (`<= 720px`) - a drop-up "wharf" menu hanging off
   a three-dot trigger in the composer bar, because the desktop
   column would collide with the response text on a narrow
   viewport.
@@ -25,8 +25,7 @@ Historically each pill was its own Svelte component with its
 own absolute-`bottom` CSS, the mobile wharf was a hand-
 duplicated set of buttons, and a media-query hide-list in
 `styles.css` had to name every desktop pill or it "leaked"
-onto mobile. Three coupling sites, kept in sync by hand —
-reordering or adding a pill meant editing ~6 places, and edits
+onto mobile. Three coupling sites, kept in sync by hand - reordering or adding a pill meant editing ~6 places, and edits
 to one surface silently desynced the other.
 
 Now a single ordered registry is the source of truth and a
@@ -35,7 +34,7 @@ single component renders both surfaces from it, so the two
 
 ## Files
 
-- `src/lib/ui/diagnostic-pills.ts` — the registry. The ordered
+- `src/lib/ui/diagnostic-pills.ts` - the registry. The ordered
   `DIAGNOSTIC_PILLS` descriptor array (the one place order
   lives), the `DiagnosticPillContext` shape, and
   `visibleDiagnosticPills(ctx)` which filters to the present
@@ -43,20 +42,20 @@ single component renders both surfaces from it, so the two
   rune-free (the "decision logic lives in `src/lib/ui`" rule,
   see [frontend-organization.md](./frontend-organization.md));
   unit-tested in `tests/diagnostic-pills.test.ts`.
-- `src/components/DiagnosticPills.svelte` — renders both
+- `src/components/DiagnosticPills.svelte` - renders both
   surfaces. Takes `variant: 'desktop' | 'mobile'`, loops the
   registry, and carries the scoped CSS for the column AND the
   mobile wharf (responsive show/hide included). A pure reader.
-- `src/components/SamskaraMoodSync.svelte` — headless single
+- `src/components/SamskaraMoodSync.svelte` - headless single
   owner of the samskara mood data (see Gotchas).
-- `src/lib/samskara/mood.svelte.ts` — the shared mood store.
+- `src/lib/samskara/mood.svelte.ts` - the shared mood store.
   `current` (valence/confidence/tier) feeds the diagnostics-
   modal dot; `visual` (glyph/label + transition id) feeds the
   pill.
 
 ## Entry points
 
-`Chat.svelte` mounts the component **twice** — once per surface:
+`Chat.svelte` mounts the component **twice** - once per surface:
 
 - `<DiagnosticPills variant="desktop" .../>` inside
   `.messages-wrap` (so the absolutely-positioned column anchors
@@ -67,7 +66,7 @@ single component renders both surfaces from it, so the two
   the model-picker wharf trigger).
 
 Two mounts, not one instance, because the surfaces need
-different DOM parents — a single Svelte instance renders into
+different DOM parents - a single Svelte instance renders into
 one place in the tree. Each mount carries a comment pointing at
 the other. `SamskaraMoodSync` is mounted once next to the
 desktop pills.
@@ -81,7 +80,7 @@ visible set (lowest pill at `3.6rem`, `2.1rem` pill height +
 `0.4rem` gap = `2.5rem` step). Because the offset is computed
 from the *present* pills rather than a fixed per-pill value, an
 absent pill (intents off, or samskara on the new-chat screen)
-simply collapses its slot — no gap opens, and there is no
+simply collapses its slot - no gap opens, and there is no
 `--diag-base`-style toggle to keep in sync.
 
 Mobile order is plain DOM order from the same registry loop.
@@ -92,7 +91,7 @@ Mobile order is plain DOM order from the same registry loop.
   reorders both surfaces. A test pins it.
 - **Presence**: recall / intuition / bias / intents are always
   present (recall and intuition merely render *disabled* when
-  their payload is missing — the slot is held). Samskara is
+  their payload is missing - the slot is held). Samskara is
   present only on an active thread (`moodVisual !== null`). The
   intents pill stopped being `app.intentsEnabled`-gated when its
   modal grew the follow-ups section (every account has
@@ -103,23 +102,21 @@ Mobile order is plain DOM order from the same registry loop.
 
 ## Interactions
 
-- **Recall** ([context-recall.md](./context-recall.md)) —
-  consumes the cached `context_recall_payload`; pill disabled
+- **Recall** ([context-recall.md](./context-recall.md)) - consumes the cached `context_recall_payload`; pill disabled
   until the note is non-empty.
-- **Intuition** ([intuition.md](./intuition.md)) — consumes the
+- **Intuition** ([intuition.md](./intuition.md)) - consumes the
   cached `intuition_payload`; pill disabled until present.
-- **Bias profile** ([bias-profile.md](./bias-profile.md)) —
-  always-enabled pill; the modal carries its own cold-start
+- **Bias profile** ([bias-profile.md](./bias-profile.md)) - always-enabled pill; the modal carries its own cold-start
   chrome.
-- **Samskara** ([samskara.md](./samskara.md)) — the mood pill
+- **Samskara** ([samskara.md](./samskara.md)) - the mood pill
   reads `moodState.visual`, written only by `SamskaraMoodSync`
   from the `SAMSKARA_MINT_EVENT` relay and the
   `samskaraGetLatestFireMood` thread-open seed.
 - **Intents / follow-ups** ([in-progress/intents.md](./in-progress/intents.md),
-  [followups.md](./followups.md)) — always-present seedling pill;
+  [followups.md](./followups.md)) - always-present seedling pill;
   the shared modal shows follow-ups for everyone and adds the
   working-intentions section when `app.intentsEnabled`.
-- **Chat** ([chat.md](./chat.md)) — owns the two mount sites,
+- **Chat** ([chat.md](./chat.md)) - owns the two mount sites,
   the payload `$derived`s passed in, and the mobile
   `composerDiagWharfOpen` state + `closeMenus` coordination.
 
@@ -135,7 +132,7 @@ Mobile order is plain DOM order from the same registry loop.
   logic back into `DiagnosticPills`.
 - **`SamskaraMoodSync` writes two store fields together.**
   `set` (the modal dot's triple) is unconditional per mint;
-  `setVisual` (the pill) honours the dedup in
+  `setVisual` (the pill) honors the dedup in
   `nextMoodFromMint` so a no-op mint doesn't replay the fly
   transition. `clear()` clears both on thread switch.
 - **`src/lib/ui/samskara-toasts.ts` is a misnomer.** It no

@@ -53,16 +53,14 @@ service construction. Three phases:
 
 `activate(config)` is the load-bearing transition: it stores the
 config, news up the services, seeds the settings defaults, and
-flips phase to `unlocked`. Sign-out doesn't leave `unlocked` -
-the screen renders `<Auth />` until the next sign-in - so there's
+flips phase to `unlocked`. Sign-out doesn't leave `unlocked` - the screen renders `<Auth />` until the next sign-in - so there's
 no separate "locked" phase any more. `resetForSignOut()` clears the
 in-memory profile/system-prompt state so the previous account's
 preferences don't bleed into a sign-in-as-someone-else.
 
 ## Session lifecycle
 
-`src/lib/config.ts` owns the `nak:config:v2` localStorage blob -
-plaintext JSON with the Supabase URL + publishable key. There is no
+`src/lib/config.ts` owns the `nak:config:v2` localStorage blob - plaintext JSON with the Supabase URL + publishable key. There is no
 master password and no encrypted-at-rest envelope: the publishable
 key is RLS-safe (every policy is `auth.uid() = user_id`), the
 project URL is not a secret, and the Venice API key is project-
@@ -83,7 +81,7 @@ re-uses it without going through Setup.
 
 The full writeup lives in `./auth-session.md`.
 
-## Data layer — SupabaseService
+## Data layer - SupabaseService
 
 `src/lib/supabase.ts` is the single class every UI and agent uses to
 hit the user's Supabase project - a **facade** (~1.5k lines) whose
@@ -132,7 +130,7 @@ Security posture: the browser connects with the **publishable key**. Every
 table has RLS enabled, and every policy is `auth.uid() = user_id`
 (or a join via `threads`). The publishable key is safe to ship; the
 secret key (service-role-class) never reaches the browser. The same file
-comments this at the top — the comment is load-bearing.
+comments this at the top - the comment is load-bearing.
 
 ### Conversation-recovery synthesis on read
 
@@ -172,8 +170,7 @@ False-positive posture: the walk only synthesizes when an
 `asst_with_tool_calls` has tool_call_ids missing from its
 following tool block, OR when a complete tool block runs into a
 user turn (which is itself a wire violation). Tool results
-matched by id - the walk doesn't care about positional ordering -
-so parallel tool fan-outs that complete out-of-order pass through
+matched by id - the walk doesn't care about positional ordering - so parallel tool fan-outs that complete out-of-order pass through
 untouched. The full `tests/conversation-recovery.test.ts` file
 pins the false-positive guards as load-bearing.
 
@@ -387,14 +384,14 @@ between them is **not** "which side touches the database." It's
 
 Three categories of work:
 
-1. **User-triggered single-action work — browser owns.** Composer
+1. **User-triggered single-action work - browser owns.** Composer
    send, thread rename, recipe edit, settings change, manual
    attachment upload. The production path is one click → one
    INSERT/UPDATE. A tab crash mid-click is "user retypes"; there
    is no state machine to recover, so the work doesn't need a
    runtime that outlives the trigger.
 
-2. **Work that must survive the tab closing — function owns.** A
+2. **Work that must survive the tab closing - function owns.** A
    streamed turn that may take 30+ seconds while the user closes
    the tab or background-suspends the PWA. The embedding
    backfill chewing through thousands of rows. Image generation.
@@ -402,7 +399,7 @@ Three categories of work:
    on - work registered with it survives the request that
    triggered it.
 
-3. **Per-turn priming scoped to the live conversation — function
+3. **Per-turn priming scoped to the live conversation - function
    owns.** Intuition, context recall, the samskara cosine fire +
    compound read, and the bias appendix all run as the opening stage of
    `getStreamingResponse` (`supabase/functions/venice/priming.ts`
@@ -517,14 +514,14 @@ each one changed how we judge a refactor.
 
 ## Where to go next
 
-- `./frontend-organization.md` — the UI-primitives /
+- `./frontend-organization.md` - the UI-primitives /
   Svelte-composition split. How to decide which layer a
   change belongs in.
-- `./components.md` — the Svelte components `Chat.svelte` and
+- `./components.md` - the Svelte components `Chat.svelte` and
   friends compose.
-- `./chat.md` — the chat loop and the UI that drives it.
-- `./auth-session.md` — the full session lifecycle picture.
-- `./embeddings.md` — the server-side embed backfill and the
+- `./chat.md` - the chat loop and the UI that drives it.
+- `./auth-session.md` - the full session lifecycle picture.
+- `./embeddings.md` - the server-side embed backfill and the
   claim-RPC pattern in its canonical form.
-- `./memory.md` — reflection, a server-side counterpart that
+- `./memory.md` - reflection, a server-side counterpart that
   fires from the edge function's chat-turn tail.

@@ -6,8 +6,7 @@ next session can pick it up cleanly without redoing the dead-end
 investigation that got it here.
 
 The bar for an entry: the work must have actual context worth
-preserving. A trivial idea ("add a button") doesn't belong here -
-just file an issue. This doc is for the cases where we burned real
+preserving. A trivial idea ("add a button") doesn't belong here - just file an issue. This doc is for the cases where we burned real
 investigation cycles and the lessons learned are worth saving.
 
 When an item finishes, it moves to the ledger at the bottom as one
@@ -78,10 +77,9 @@ see `docs/dev/samskara.md` "Similarity calibration"). Still open:
 the score-outcome correlation metric (measured once by hand on
 2026-10-01, below - not yet a standing metric), firing-concentration
 metric, storing the bars keyed by model id (currently in code review
-comments + the Deno pins), and the rerank option (deprioritized -
-the probe set shows AUC 0.92+ for every boundary EXCEPT
+comments + the Deno pins), and the rerank option (deprioritized - the probe set shows AUC 0.92+ for every boundary EXCEPT
 duplicate-vs-same-topic (0.53), which is the one the dedup bar
-needs; that boundary is delegated to the behavioural layer (co-fire
+needs; that boundary is delegated to the behavioral layer (co-fire
 collapse) instead, so a rerank would only pay off if rewording-vs-
 sibling confusion measurably hurts the corpus - re-evaluate on
 rotation).
@@ -171,8 +169,7 @@ testable against the probe set above before touching production.
 
 ### Samskara tier-2 confirm bar (observation)
 
-**Status:** retired 2026-10-25 with the tier-2 (compound) layer -
-the confirm bar, decline ledger, and held-rate metrics it watched
+**Status:** retired 2026-10-25 with the tier-2 (compound) layer - the confirm bar, decline ledger, and held-rate metrics it watched
 no longer exist. (Historical record of the observation that
 downgraded this from planned change: 2026-08-10 audit.)
 
@@ -189,7 +186,7 @@ failed on outcome data:
   0.897 vs 0.869.
 - Child semantic coherence is low (26 of 45 multi-child compounds
   below the 0.60 topical floor, median 0.588), but that is
-  consistent with behavioural (co-fire) grouping plus the minter's
+  consistent with behavioral (co-fire) grouping plus the minter's
   GENERALIZE mandate, and the outcomes say it works.
 
 No prompt change warranted on current evidence. Re-open the
@@ -267,8 +264,7 @@ the evidence their children used to split, and the graduation tier
 **Oct 2 - graduation tier.** Suppressed children kept their tier-1
 slots with frozen posteriors and no way out through the health
 tier. Rather than redefine what counts toward the cap (three places
-count it - the mint gate, the overflow collapse, the health panel -
-and they would all have to agree), cap-pressure eviction gained a
+count it - the mint gate, the overflow collapse, the health panel - and they would all have to agree), cap-pressure eviction gained a
 fourth, last-resort tier: a part of an ESTABLISHED compound
 (compound health >= p0, >= 3.0 evidence, >= 14 days) retires,
 least-evidenced part first. The compound keeps standing on its own

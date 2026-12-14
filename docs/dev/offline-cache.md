@@ -41,8 +41,7 @@ favorite / upcoming flags (see [`./cookbook.md`](./cookbook.md)).
 - `src/lib/ui/offline-status.ts` - pure copy/label primitives
   (`missingRecordMessage`, `offlineBannerText`, `countNoun`).
   Unit-tested.
-- `src/lib/wiki-store.svelte.ts` / `src/lib/cookbook-store.svelte.ts` -
-  the sidebar list stores. Their `loadWikiFirstPage` / `loadRecipes`
+- `src/lib/wiki-store.svelte.ts` / `src/lib/cookbook-store.svelte.ts` - the sidebar list stores. Their `loadWikiFirstPage` / `loadRecipes`
   fall back to the cached set (`getCachedArticles` / `getCachedRecipes`)
   when offline so the Favorites / Upcoming buckets stay browsable, and
   carry a `fromCache` flag the sidebars read to drop into a
@@ -59,8 +58,7 @@ breadcrumbs under the `offline` source (see
 [`./logging.md`](./logging.md)): connectivity transitions and the
 per-sync headline at `info`, a skipped sync at `warn`, and per-record
 read-through outcomes at `debug`. On a real device, filtering the drawer
-to `offline` is how you confirm a favorited record actually downloaded -
-the `info` sync line's `wrote` count is the proof.
+to `offline` is how you confirm a favorited record actually downloaded - the `info` sync line's `wrote` count is the proof.
 
 ## Entry points
 
@@ -132,8 +130,7 @@ server at any time.
   IndexedDB mirror (articles title ASC; recipes the favorited-or-
   upcoming union re-bucketed by flag), the paginated browse list is
   emptied (it needs the server), and `fromCache` is set true; online,
-  the failure is surfaced as an error and `fromCache` is cleared -
-  hiding the full list + search over a transient blip is the worse
+  the failure is surfaced as an error and `fromCache` is cleared - hiding the full list + search over a transient blip is the worse
   trade. The sidebars read `fromCache` to hide the search / sort /
   topic controls and show only the saved buckets. A successful load
   (or a successful search) clears `fromCache`. Pinned by
@@ -166,8 +163,7 @@ server at any time.
   offline cache is the data layer the shell reads when the network is
   gone. The **Cookbook and Wiki panel chunks are precached
   specifically** (routed out of the runtime-cached `assets/screens/`
-  bucket by `chunkFileNames`) because they render the cached records -
-  otherwise an offline open right after a deploy fails to fetch the new
+  bucket by `chunkFileNames`) because they render the cached records - otherwise an offline open right after a deploy fails to fetch the new
   screen chunk. The data being cached is useless if the code that
   displays it can't load offline.
 - **Auth & session** ([`./auth-session.md`](./auth-session.md)) - the
@@ -214,6 +210,5 @@ cached-list readers against `fake-indexeddb`.
 offline path repopulates the buckets and sets `fromCache`, while an
 online fetch failure stays an error. The end-to-end PWA flow (install,
 favorite, go offline, reload, browse, open) is the
-[offline-cache](../qa/use-cases/offline-cache.md) QA walkthrough -
-it needs a real browser + service worker, which the cloud agent
+[offline-cache](../qa/use-cases/offline-cache.md) QA walkthrough - it needs a real browser + service worker, which the cloud agent
 cannot drive.

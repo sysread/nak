@@ -1,21 +1,57 @@
 # Cookbook
 
 Nak's Cookbook is a personal store for recipes you want to keep on
-hand. Recipes live in your Supabase project alongside your threads and
-memories, so they follow you across browsers the same way the rest of
-your data does.
+hand. Recipes live in your Supabase project alongside your
+conversations and memories, so they follow you across browsers the
+same way the rest of your data does.
 
-The cookbook is a staging area — ideal for collecting recipes you
+The cookbook is a staging area - ideal for collecting recipes you
 find on the web and cleaning them up before you move them into
 whichever app actually runs your kitchen (AnyList, Paprika, a
 pinned browser tab). Nak isn't a shopping-list app; it's the place
-where you ask the model to fetch a recipe, edit out the prose, and
+where you ask Nak to fetch a recipe, edit out the prose, and
 hand you a clean version to copy elsewhere.
+
+## Opening the Cookbook
+
+Two entry points:
+
+- **The book icon in the sidebar footer.** Opens the full Cookbook
+  panel: list of every recipe you've saved, with detail and edit
+  panes.
+- **The Recipes tab in the conversation drawer.** Shows the same
+  list next to your conversations. Clicking a recipe in that list
+  opens it in the Cookbook panel's detail view.
+
+## Adding a recipe
+
+**By hand**: click **+ New recipe**. Fill in a title, optionally a
+source (a URL or a note about where the recipe came from), and the
+recipe text in Cooklang (the plain-text recipe format, described
+below). A live
+preview renders as you type so you can check the structure. On a
+wide screen the text and the preview sit side by side, each taking
+half the panel. On a phone they share the space through **Edit** and
+**Preview** tabs above the editor. Once saved, the
+detail pane shows the source as a short labeled link - the source
+name if you gave one, otherwise just "Source" - so a long URL never
+stretches the line across the whole width.
+
+**By chat**: ask Nak in chat. Say "Save this chicken piccata
+recipe
+to my cookbook" followed by the URL, or just paste the recipe text.
+Nak saves it in Cooklang form.
+
+If Nak tells you it can't save a recipe, check that the recipe text
+actually made it into the chat - Nak needs the ingredients and
+steps to come from somewhere. Recipe titles are unique - asking Nak
+to save "the same recipe" twice updates the existing recipe rather
+than creating a second one.
 
 ## Format
 
 Recipes are stored in [Cooklang](https://cooklang.org/docs/spec/), a
-plain-text DSL for recipes. The shape is readable at a glance:
+plain-text recipe format. The shape is readable at a glance:
 
 ```cooklang
 >> servings: 4
@@ -23,7 +59,7 @@ plain-text DSL for recipes. The shape is readable at a glance:
 
 Bring a large pot of @water{} to a boil. Season generously with @salt{}.
 
-Add the @spaghetti{400%g} and cook until al dente — check the box,
+Add the @spaghetti{400%g} and cook until al dente - check the box,
 but usually ~{8%minutes}.
 
 Whisk @eggs{3} with grated @pecorino{60%g} in a #bowl{}. Crack plenty
@@ -32,10 +68,14 @@ of @black pepper{} in.
 
 Three kinds of reference:
 
-- `@ingredient{qty%unit}` — a named ingredient, optionally with a
-  quantity and unit.
-- `#cookware{}` — a piece of cookware (pot, bowl, pan).
-- `~timer{30%minutes}` — a timer step.
+- `@ingredient{qty%unit}` - a named ingredient, optionally with a
+  quantity and unit. Inside the braces, the `%` separates the
+  quantity from the unit: `400%g` means 400 grams.
+- `#cookware{}` - a piece of cookware (pot, bowl, pan).
+- `~timer{30%minutes}` - a timer step.
+
+Plus `>> key: value` metadata lines for things like servings, source,
+and prep time.
 
 Every timer also shows up in the recipe's **Timers** list. The list
 opens with a **Total** that adds up all the timers, with each timer
@@ -47,10 +87,7 @@ timers show as a plain list. Each timer is a link: tap it to jump to
 the step it belongs to, which gets highlighted. Unnamed timers also
 show the first couple of lines of that step beneath them.
 
-Plus `>> key: value` metadata lines for things like servings, source,
-and prep time.
-
-Single-word references can omit the braces — `@salt` is the same as
+Single-word references can omit the braces - `@salt` is the same as
 `@salt{}`.
 
 ### Optional ingredients
@@ -63,13 +100,15 @@ Top with @?feta{50%g} and a little @?fresh dill{} before serving.
 
 Optional ingredients show up in the ingredient list with an
 *(optional)* tag, and the tag carries into the plain-text and
-Markdown copies. In the instruction text the ingredient reads
-plainly - the sentence around it is where you say "if using."
+Markdown copies (see
+[Copying for another app](#copying-for-another-app) below). In the
+instruction text the ingredient keeps
+your original wording - the sentence around it is where you say
+"if using."
 
-The `@?` form isn't in the core Cooklang spec (which has no notion
-of optionality), but it's the optional-ingredient modifier used by
-the official Cooklang parser's extensions, so recipes you copy out
-of nak stay readable by other Cooklang tools.
+The `@?` marker is a Cooklang extension, not part of the core
+format: other tools that support the extension read your optional
+ingredients correctly.
 
 ### Sections and long steps
 
@@ -81,43 +120,51 @@ instructions. Two forms work, pick whichever reads better to you:
 ```cooklang
 == Soup ==
 Simmer @lentils{200%g} with @onion{1} in @water{1%L}.
-> Add a pinch of @salt partway through.
+> simmer uncovered for the last hour.
 
 # Finishing
 Stir in @butter{2%tbsp} and serve.
 ```
 
-- `== Section Name ==` is the canonical form (also accepted by other
+- `== Section Name ==` is the standard form (also accepted by other
   Cooklang tools like CookCLI).
-- `# Section Name` (with a space after `#`) is a markdown-style alias
-  — handy if you're used to writing headers that way. `#cookware` with
+- `# Section Name` (with a space after `#`) is a markdown-style
+  alias - handy if you're used to writing headers that way.
+  `#cookware` with
   no space still means cookware, so the two don't collide.
-- A heading only shows when at least one line sits under it. Don't use
+- A heading only shows when at least one line sits under it. Don't
+  use
   `#` for a note or callout: write the note as an ordinary line
-  instead (e.g. `**Note:** at altitude, add 20 minutes`). `## Name` is
-  not a heading; use `=== Name ===` for a sub-section.
-- When the assistant saves a recipe, the save is refused if part of
-  the recipe would not show up: an empty heading, a `##` heading, a
-  `--` stuck to a word (like `20--25 min`, where `--` starts a hidden
-  comment), or a recipe sent as one long line. It is also refused when
+  instead (e.g. `Note: at altitude, add 20 minutes`). `## Name` is
+  not a heading either, and saving a recipe that uses one fails
+  with an error; use `=== Name ===` for a heading inside a section.
+- When the assistant saves a recipe, the save is refused if any
+  part of the recipe would not show up. Refused cases: an empty
+  heading; a `##` heading; a `--` stuck to a word (like
+  `20--25 min` - a `--` glued to text starts a hidden comment that
+  runs to the end
+  of the line, so the text after it doesn't render; a line made of
+  only dashes is different - that's the section reset described
+  below); a recipe sent
+  as one long line. It is also refused when
   something looks like recipe syntax but isn't: braces around a plain
   value (`{325°F}`), an unclosed brace, a stray `@`, an amount with two
   `%` signs, or a timer missing its `%` (`~{12-15 min}`, which would be
   left out of the Timers list). The assistant sees what went wrong and
   resubmits a fixed version.
-- A line starting with ``> (followed by a space and the rest of the
+- A line starting with `>` (followed by a space and the rest of the
   text) is a **continuation** of the previous step. Use it to break a
   long instruction across two or three lines in the source without
-  fragmenting it in the rendered recipe. Continuation lines keep
-  their own shape: plain lines wrap back into the step's prose, and a
+  fragmenting it in the rendered recipe. When rendered, plain
+  continuation lines fold back into the step's prose, and a
   line starting with a markdown bullet (`-` or `*`) renders as a
-  sub-list inside the step — handy for conditional instructions like
+  sub-list inside the step - handy for conditional instructions like
   "- **Juicier than usual:** use less water".
 
-### Cookbook-style: declarations plus flat instructions
+### Cookbook-style: ingredients listed first
 
-Pure Cooklang references ingredients inline in the instruction prose.
-Cookbook-style recipes often do it the other way around: list the
+Pure Cooklang puts ingredients inline in the instruction prose.
+Cookbook-style recipes do it the other way around: list the
 ingredients first, then write the instructions. Nak supports that shape
 directly.
 
@@ -140,52 +187,20 @@ to the #crock pot{}.
 Ladle into bowls and top with @fresh parsley{1/4%cup} and @sumac{1%tbsp}.
 ```
 
-- Any line whose first non-whitespace character is `@` is an
+- Any line that starts with `@` (leading spaces are fine) is an
   **ingredient declaration**. The ingredient goes into the ingredients
-  list and the per-section grouping, but the line itself is not
+  list (grouped under its section heading), but the line itself is
+  not
   numbered as an instruction.
 - A line made up of only dashes (e.g. `--`, `---`) is a **section
   reset**. It ends the current `# Section` so the prose below it
   renders as a flat numbered instruction list without inheriting the
   last section heading.
-- The two styles can be mixed. When declarations exist, the ingredient
-  list is authored from them alone — references inside instruction
+- **The two styles can be mixed.** When declarations exist, the
+  ingredient list shows only the declared lines - ingredients
+  mentioned inside instruction
   prose are treated as cross-references, not as new ingredients, so
   they don't double-count.
-
-## Opening the Cookbook
-
-Two entry points:
-
-- **The book icon in the sidebar footer.** Opens the full Cookbook
-  panel: list of every recipe you've saved, with detail and edit
-  panes.
-- **The Recipes tab in the conversation drawer.** Shows the same list
-  next to your threads. Clicking a recipe opens it in the Cookbook
-  panel on the detail pane.
-
-## Adding a recipe
-
-**By hand**: click **+ New recipe**. Fill in a title, optionally a
-source (URL or provenance note), and the Cooklang source. A live
-preview renders as you type so you can check the structure. On a
-wide screen the source and the preview sit side by side, each taking
-half the panel. On a phone they share the space through **Edit** and
-**Preview** tabs above the editor. On the
-detail pane the source shows as a short labeled link - the source
-name if you gave one, otherwise just "Source" - so a long URL no
-longer stretches the line across the whole width.
-
-**Via the model**: ask Nak in chat. "Save this chicken piccata recipe
-to my cookbook" followed by the URL, or just paste the recipe text —
-the model will call the `recipes` tool (op=save) and store the result in
-Cooklang form.
-
-If Nak tells you it can't save a recipe, check that the recipe text
-actually made it into the chat - the tool needs the ingredients and
-steps to come from somewhere. Recipe titles are unique - asking Nak
-to save "the same recipe" twice updates the existing card rather
-than creating a second one.
 
 ## Jumping around a recipe
 
@@ -206,7 +221,7 @@ one, since there's nothing to navigate.
 ## Following along while you cook
 
 On the detail pane, click (or tap) any instruction step to highlight
-it with a soft wash in your theme's accent colour — a visual
+it in your accent color - a visual
 bookmark for the step you're on. Clicking another step moves the
 highlight; clicking the highlighted step again clears it. The
 highlight is local to your current view; switching to another recipe
@@ -216,9 +231,10 @@ clears it automatically, and nothing is saved to the server.
 
 When you're actually cooking, click **Make this now** above the
 rendered recipe. The ingredient checkboxes change meaning for that
-recipe: checking one marks it as **used** (the row gets a
-strikethrough) instead of adding it to your
-[grocery list](./grocery-list.md), and a small "N of M used" counter
+recipe: normally they add the ingredient to your
+[grocery list](./grocery-list.md); while cooking, checking one marks
+it as **used** (the row gets a
+strikethrough) instead, and a small "N of M used" counter
 tracks your progress. The **Add all to grocery list** button hides
 while cooking - the whole point is that checkbox taps stop touching
 the list. Click **Done cooking** (the same button) to end the
@@ -228,23 +244,27 @@ grocery-list duty.
 - **Tap fast, nothing gets lost.** Marks land the moment you tap
   and are saved in order, so checking off several ingredients in a
   row - or toggling one on and off quickly - keeps every tap you
-  made. If a save can't finish (elevator, flaky wifi), the row
-  flips back and you can tap it again.
+  made. If a save can't finish (bad signal), the mark un-checks
+  itself again and you can tap it once more - a failed save is
+  never silent.
 - **Each row is its own mark.** If the same ingredient appears in
   two sections (black pepper in a spice mix and again in the soup),
   checking one leaves the other alone. Outside cooking mode those
-  rows still act as one grocery item, since you only buy it once.
+  rows still toggle the same grocery-list entry, since you only buy
+  it once.
 - **Progress survives interruptions.** The session follows your
-  account, so a reload or your phone evicting the tab mid-cook picks
+  account, so a reload or your phone closing the app in the
+  background mid-cook picks
   back up where you left off.
 - **Several recipes can cook at once** - a main and a side each hold
   their own session, so you can work through both and each keeps its
   own progress.
 - **Sessions end themselves.** A session expires at midnight, or
-  after 6 hours - whichever comes first. An abandoned session just
-  reads as inactive the next morning; nothing needs cleaning up.
+  after 6 hours - whichever comes first. The next morning the
+  checkboxes have simply returned to grocery-list duty; nothing
+  needs cleaning up.
 
-The instruction-step highlight above works the same while cooking -
+The instruction-step highlight above works the same while cooking:
 tap a step to mark where you are.
 
 ## Rating recipes
@@ -269,7 +289,7 @@ actually cook it.
   is still fair game for it to edit.
 
 Sort the list by rating with the **Sort** selector at the top of the
-Cookbook list pane. Highest-rated recipes appear first, ties broken
+Recipes tab's list. Highest-rated recipes appear first, ties broken
 by most-recent edit; unrated recipes sink to the bottom so the
 sort is honest about which recipes you've actually tried.
 
@@ -279,8 +299,11 @@ you last opened it.
 
 The list loads in pages as you scroll - the first batch of recipes
 appears right away, and more load automatically as you reach the
-bottom, so a large cookbook never silently stops at a fixed cap.
-Switching the sort or the topic filter reloads from the top in the
+bottom, so the list keeps loading as long as you scroll - older
+recipes never stop appearing.
+Switching the sort or the topic filter (see
+[Filtering by topic](#filtering-by-topic) below) reloads from the top
+in the
 new order. Search is separate: typing in the box replaces the list
 with the closest matches (it does not page), and clearing the box
 returns to the scrollable browse list.
@@ -297,8 +320,8 @@ it, Escape or the X to cancel).
   the amounts the recipe's grocery checkboxes add to your list.
   What never scales: the cook times (doubling a recipe doesn't
   double the bake), and amounts that aren't numbers ("to taste",
-  "a pinch") or are locked in the recipe text.
-- **The highlight is the point.** While a recipe is at anything
+  "a pinch") or aren't written in Cooklang's amount syntax.
+- **The scale stays visible.** While a recipe is at anything
   other than 1x, the control is highlighted and a hint names the
   scale - so a recipe you scaled to 2x last month still tells you
   so today. Setting it back to 1x returns everything to the
@@ -311,8 +334,8 @@ it, Escape or the X to cancel).
 - **Your grocery list asks first.** If items from this recipe are
   already on your grocery list when you change the scale, a small
   dialog asks whether to update their amounts to match. Saying no
-  leaves them alone; the next time you check the ingredient, the
-  new scale applies.
+  leaves them alone; if you uncheck and re-check the ingredient
+  later, the new scale applies.
 - **Copying asks too.** Copy as text or Markdown on a scaled
   recipe asks whether you want the original or the scaled version.
 - **The assistant never sees the scale.** Nak reads and edits
@@ -320,20 +343,20 @@ it, Escape or the X to cancel).
   match the recipe as written.
 - **Only you can scale.** The scale is your cooking choice - the
   model cannot set it, and it never appears in the recipe's edit
-  history. Changing it offline is disabled, like the other
-  workflow buttons.
+  history. Changing it offline is disabled, like the other buttons
+  that change your recipes.
 
 ## Marking recipes as "upcoming"
 
-When you're planning the next grocery run, you can mark recipes as
-**upcoming** - a bookmark for the things you intend to cook during
-the current shopping cycle. Upcoming recipes appear in an **Upcoming**
+When you're planning your next grocery run, you can mark recipes as
+**upcoming** - a bookmark for the things you plan to cook soon.
+Upcoming recipes appear in an **Upcoming**
 section at the top of the Recipes listing so you can scan "what's on
 deck" without scrolling.
 
 - **To mark a recipe**: open it in the detail pane and click the cart
   icon in the action bar (left of the pencil). The icon fills in and
-  tints to your accent colour to show the recipe is now bookmarked.
+  tints to your accent color to show the recipe is now bookmarked.
 - **To unmark**: click the cart again. The recipe stays where it was
   in the list; only the bookmark goes away.
 - **Where they show up**: in the **Upcoming** section at the top of
@@ -343,8 +366,8 @@ deck" without scrolling.
   A small cart glyph appears at the right edge of upcoming recipes'
   rows in the main list too, so you can tell at a glance which of the
   regular entries are also bookmarked.
-- **Stable sort**: toggling the upcoming flag does NOT bump the
-  recipe to the top of the recency sort - the flag is a workflow
+- **Position unchanged**: toggling the upcoming flag does NOT move
+  the recipe to the top of the recency sort - the flag is a workflow
   bookmark, not an edit. The recipe stays in whatever spot the
   "Recent", "Rating", or "A-Z" sort puts it.
 - **Manual clear**: the flag stays on until you turn it off. There
@@ -357,21 +380,24 @@ history and the model does not toggle it on its own. It's a personal
 
 Every recipe's ingredient rows carry checkboxes that add items
 straight to the [grocery list](./grocery-list.md) - upcoming is
-just the "planning to cook this" marker, not a gate on that. A tap
+just the "planning to cook this" marker; you don't need to mark a
+recipe upcoming to use the checkboxes. A tap
 shows a small spinner until the item is saved, and quick double-taps
-can't create duplicates; **Add all** waits for any in-flight tap
-before it runs, so mixing the two still lands each ingredient once.
+can't create duplicates; **Add all** waits for any tap that's
+still saving to finish first. Tap items one by one, then tap
+**Add all**, and nothing gets added twice.
 
 ## Favorites
 
 A favorite is a long-lived bookmark for recipes you love and want
-one click away - independent of "upcoming," which is the
-shopping-cycle bookmark. A recipe can be a favorite, upcoming, both,
+one click away - independent of "upcoming," which is the bookmark
+for your next shopping trip. A recipe can be a favorite, upcoming,
+both,
 or neither.
 
 - **To favorite a recipe**: open it in the detail pane and click the
   thumbs-up icon in the action bar (just right of the cart). The
-  icon fills and tints to the accent colour when the recipe is
+  icon fills and tints to the accent color when the recipe is
   favorited.
 - **To unfavorite**: click the thumbs-up again.
 - **Where they show up**: in a **Favorites** section right below
@@ -379,52 +405,57 @@ or neither.
   favorited row ALSO continues to appear in its natural position in
   the main list, marked with a small thumbs-up glyph at the right
   edge of the row so you can spot favorites at a glance.
-- **Stable sort**: toggling favorite does not bump the recipe in the
-  recency sort - it's a bookmark, not an edit.
+- **Position unchanged**: toggling favorite does not move the
+  recipe in the recency sort - it's a bookmark, not an edit.
 
-Same as upcoming, the favorite flag is yours and the model does not
+As with upcoming, the favorite flag is yours and the model does not
 toggle it on its own.
 
 ## Filtering by topic
 
-Below the search box in the Recipes drawer, a **Topics ▾** dropdown
+Below the search box in the Recipes drawer, a **Topics** dropdown
 narrows the listing to recipes about a particular ingredient,
 cuisine, course, or technique - "chicken", "italian", "dessert",
-"no-cook". A background worker tags each recipe with up to six short
-topic strings spanning those four dimensions as you accumulate them;
+"no-cook". A background job tags each recipe with up to six short
+topics spanning those four dimensions as your cookbook grows;
 the dropdown shows the topics you've collected so far, plus an
-**untagged** row that filters to recipes the worker hasn't reached
+**untagged** row that filters to recipes the job hasn't reached
 yet.
 
 - **Each row shows a count.** `chicken (12)` means twelve recipes
-  carry that topic; the untagged row's count is how many recipes are
-  still waiting on the worker.
-- **Multi-select is OR semantics.** Picking "chicken" + "dessert"
+  carry that topic; the untagged row's count is how many recipes
+  are
+  still waiting on the job.
+- **Picking several topics combines them as either/or.** Picking
+  "chicken" + "dessert"
   shows recipes tagged with either - useful for "what are my
   chicken or dessert options."
 - **The filter narrows everything uniformly.** Upcoming, Favorites,
-  the main listing, and any active search all narrow to the same
-  predicate, so "filter to italian" really means "italian
+  the main listing, and any active search all narrow by the same
+  rule, so "filter to italian" really means "italian
   everywhere on this tab."
-- **The worker focuses on PRIMARY ingredients.** It deliberately
+- **The job focuses on PRIMARY ingredients.** It deliberately
   skips pantry staples (salt, oil, butter, garlic, common spices) -
   those are too ubiquitous to differentiate one recipe from
-  another. Tags are the headline protein or vegetable, plus
+  another. Each recipe's tags name its main ingredient (the
+  headline protein or
+  vegetable), plus
   cuisine, course, and technique when each applies.
 - **Cuisine is tagged generously.** Any dish with a cultural lean
   gets a cuisine tag, and a fusion dish gets one for each cuisine it
   draws on - Korean-Mexican tacos land under both "korean" and
   "mexican".
 - **Tags are managed for you.** No manual tagging UI; any edit to a
-  recipe re-queues it, and the worker re-tags it on its next pass.
-- **An edited recipe goes untagged until the worker catches up.**
+  recipe re-queues it, and the job re-tags it on its next pass.
+- **An edited recipe goes untagged until the job catches up.**
   Re-queuing clears the old tags immediately, so a recipe you just
   edited drops out of its topic filters and shows under **untagged**
-  for a while - the worker's sweep runs hourly. The tags come back
+  for a while - the job's sweep runs hourly. The tags come back
   on their own; nothing was lost.
 
-The pill row below the dropdown carries the active selection; each
-pill's × clears just that one tag, and a "clear" link appears when
+The row of selected-topic chips below the dropdown carries the
+active selection; each chip's × clears just that one tag, and a
+"clear" link appears when
 you have two or more selected.
 
 ## Photos
@@ -444,66 +475,75 @@ a caption beside the full-size image in the viewer. Captions also
 become the photo's alt text and hover title, so screen readers and
 mouse-hover tooltips pick them up. Captions are optional and don't
 have to be unique - two photos on the same recipe can share the
-same caption, or none at all.
+same caption, or have none at all.
 
 - **In the edit form**, the **Photos** field sits between the rating
   and the Cooklang source. Click **+ Add photo** to pick one or
-  more files; the per-cell controls move a photo left or right or
+  more files; each photo slot has small controls to move it left or
+  right or
   remove it, and the **Caption** input under each photo lets you
   add or change the label. Images are downscaled to 2048 pixels on
   the long edge before upload, so a 12-megapixel phone photo doesn't
-  bloat the recipe row. Caption edits stay in memory until you click
+  bloat the recipe. Caption edits stay in memory until you click
   **Save** - the entire photo set (additions, removals, reorders,
   and caption changes) lands in one save with one change message,
   not one save per keystroke. A photo that was already added (earlier
-  in this edit, or already on the recipe) is skipped with a note
-  instead of being added a second time. If an upload fails, an
+  in this edit, or already on the recipe) is skipped, with a note
+  under the photo grid saying so, instead
+  of being added a second time. If an upload fails, an
   error line shows under the photo grid. Photo edits land in the
   History panel under the same change message as everything else in
   the save.
-- **Asking the model**: tell Nak which photos to add and it will
+- **Asking Nak**: tell Nak which photos to add and it will
   attach them, optionally with a caption per photo ("attach the
   cookies photo with the caption 'finished plate'"). The photos
-  must be live in this conversation (not yet expired - see the
-  conversation drawer for the per-thread attachment list). Nak can
+  must still be visible in this conversation (not
+  yet expired - chat attachments expire after 30 days without
+  activity in their conversation; see
+  [Attachments](./attachments.md) for that conversation's
+  attachment list). Nak
+  can
   also remove photos, reorder them, or set captions on photos
-  already on the recipe when you ask - all through one
-  `recipe_photos` tool with an operation (attach / remove /
-  reorder / label). Each call lands its own row in the History
+  already on the recipe when you ask. Each change lands its own row
+  in the History
   panel with the message Nak wrote.
 
-Captions and photos round-trip through the History panel like every
+Captions and photos are captured by the History panel like every
 other field: revert restores the exact photo set, order, and
 captions that were on the recipe at the moment that version was
-saved, even if you've added, removed, or relabelled photos since.
+saved, even if you've added, removed, or relabeled photos since.
 
 ## Editing and deleting
 
 - **Edit** from the detail pane. Changes save in place; the list
   reorders with the most-recently-edited recipe at the top.
 - **Delete** from the detail pane. Confirmation is required and the
-  delete is permanent — Nak doesn't keep a trash bin for recipes.
+  delete is permanent - Nak doesn't keep a trash bin for recipes.
   The confirmation names the full cost: deleting a recipe also
-  deletes its [Records](#records) cooking log ("This deletes the
+  deletes its [Records](#records) log ("This deletes the
   recipe and its N records").
 
-Every save (create or edit) prompts you for a one-line **What
+Every save you make in the app prompts you for a one-line **What
 changed?** note. It's required and lands in the recipe's history so
 you can scan past edits by intent rather than by content. Examples
 of useful messages: `Imported from NYT Cooking`, `Doubled the
 recipe`, `Fixed step 3 typo`, `Removed tahini per pantry note`.
+(Saves Nak makes from chat skip the prompt: Nak writes the note
+itself, as described under History below.)
 
 ## History
 
-Every save creates a version. Each version is an immutable snapshot
-of the title, source, source URL, Cooklang, and rating at the moment
+Every save creates a version. Each version is a frozen snapshot
+of the title, source note, source URL, Cooklang, photos, and rating
+at the
+moment
 of the save, plus the change message you wrote. Versions are kept
 indefinitely - the cookbook is small and your edit log is the point.
 
 Open the **History** panel at the bottom of any recipe's detail
 pane to see the full edit log, newest first. Each row shows when
 the version was saved and the change message. The latest row is
-labelled **current** - what you're looking at on the page.
+labeled **current** - what you're looking at on the page.
 
 Click any past row to view that snapshot read-only. The recipe
 above swaps to the version's content, and a banner at the top tells
@@ -515,7 +555,7 @@ you which version you're viewing. Two controls appear:
   as a new version (with its own change message), so a misclick is
   recoverable - just revert again to the version you came from.
 
-Nak (the model) creates versions too. When you ask the model to
+Nak creates versions on its own too. When you ask Nak to
 edit a recipe, it provides its own change message describing what
 it changed and why; that message appears in the History panel
 alongside your hand-written ones.
@@ -528,8 +568,7 @@ it?" Each record is one dated entry in the recipe's cooking log: an
 iteration ("crumb came out gummy, ferment longer next time"), an
 observation, a success or failure, or an idea for a variation
 ("brown butter variant"). Records stick around even when the recipe
-itself gets edited later - the log is the journey, the recipe is
-where the journey landed.
+itself gets edited later - old records survive edits of the recipe.
 
 Records live at the bottom of the detail pane. You can also ask Nak
 to log a record during a cooking conversation ("log that I baked
@@ -539,32 +578,34 @@ this today and the crumb was gummy") and it lands here.
   is a date, Markdown notes, optional comma-separated tags, and an
   optional outcome: **Success**, **Mixed**, or **Failure**. Leave
   the outcome **Unclassified** when a bake doesn't need a verdict.
-- **Rows**: newest cook first. Each row shows the date, the outcome
+- **Rows**: newest first. Each row shows the date, the outcome
   chip, tag chips, and a one-line preview; click a row to read the
   full entry, with Edit, Export, and Delete underneath.
 - **Filters**: date range, tag, and outcome narrow this recipe's
-  log. While a search is live, date and tag step aside (search
-  results bypass them) and the outcome dropdown narrows the search
-  instead.
+  log.
 - **Search is cookbook-wide.** The search box searches every
   recipe's cooking log by meaning, not just the open recipe's. Hits
   from other recipes carry that recipe's title, and clicking one
   opens that recipe and highlights the hit in the results - so
   "failed rye bakes" becomes a multi-stop tour through your own
   notes. The search stays live as you hop between recipes; clear it
-  to return to the log.
+  to return to the log. While a search is live, the date and tag
+  filters step aside (search
+  results bypass them) and the outcome dropdown narrows the search
+  instead.
 - **Export**: the download button on an expanded row saves that
-  record as a Markdown file; the header's download button saves the
-  whole recipe plus its complete log as a ZIP (Export all ignores
-  the filters and search on purpose - you get the full diary;
-  offline it packs whatever's already loaded, which can be a
-  subset).
+  record as a Markdown file. The header's download button saves the
+  whole recipe plus its complete log as a ZIP. Export all ignores
+  the filters and search on purpose - you always get the full log.
+  Offline it packs whatever's already loaded, which can be a
+  subset.
 - **Offline**: records need the network to load, but a log you've
-  already viewed this session stays readable offline. Writes grey
-  out, the date/tag filters and the search button grey out (the
+  already viewed this session stays readable offline. The add and
+  edit controls grey out, the date/tag filters and the search button
+  grey out (the
   search box itself stays clearable, which brings you back to the
-  loaded log), and an unfetched log says so instead of looking
-  empty.
+  loaded log), and a log that hasn't loaded yet says so instead of
+  looking empty.
 - **Records hang off the recipe.** Deleting a recipe deletes its
   log with it - the delete confirmation says how many records it
   will take.
@@ -573,17 +614,18 @@ this today and the crumb was gummy") and it lands here.
 
 Three copy buttons on every detail pane:
 
-- **Copy plain text** — a structured plain-text version (title,
+- **Copy plain text** - a structured plain-text version (title,
   ingredients list, numbered instructions). This is what you want
   to paste into AnyList's "add multiple items" text area, or into
   any app that accepts "one ingredient per line".
-- **Copy as Markdown** — the same structure rendered as Markdown,
+- **Copy as Markdown** - the same structure rendered as Markdown,
   with headings, list bullets, a clickable source link, and cookware
   included. For pasting into a notes app (Obsidian, Notion, an
   Apple Note that renders markdown) or a GitHub issue. If you (or
-  the model) left inline markdown in the recipe text — emphasis,
-  backticks, links — it round-trips verbatim; nak doesn't escape it.
-- **Copy Cooklang** — the raw source, for backup or for pasting into
+  Nak) left formatting characters in the recipe text - asterisks
+  for emphasis, links - they come through exactly as typed; Nak
+  doesn't strip or rewrite them.
+- **Copy Cooklang** - the raw source, for backup or for pasting into
   another Cooklang-aware app.
 
 Nak doesn't send your recipes anywhere; the copy happens entirely in
@@ -592,25 +634,31 @@ your browser.
 ## Copying a recipe's ID
 
 With a recipe open, a copy button (two overlapping pages) sits in
-the top-right of the top bar, next to the logs toggle. It puts the
-recipe's internal ID - a UUID - on your clipboard. Useful when you
-need to point something outside the app at this exact recipe - for
-example, an AI coding agent with database access. The same button
+the top-right of the top bar, next to the logs toggle (the button
+that opens Nak's [log drawer](./chat.md#the-log-drawer), the feed
+of Nak's internal logs). It puts the
+recipe's internal ID (a long unique code) on your clipboard.
+Useful when some other tool needs to reference this exact recipe -
+for example, an automation tool that works with your recipes
+directly. The same
+button
 exists for [conversations](./threads.md#copying-the-conversation-id)
 and [wiki articles](./wiki.md#copying-an-articles-id).
 
 ## Limits
 
-- Recipe source is capped at 20 000 characters. A typical recipe
-  runs 1-3 KiB, so this is comfortable even for long multi-stage
-  breads. If you hit the ceiling, trim the prose — Cooklang's
-  structured references already encode most of what prose adds.
+- Recipe text is capped at 20,000 characters. A typical recipe
+  runs 1-3 KB (about 1,000-3,000 characters), so the cap is
+  comfortable even for long multi-stage
+  breads. If you hit the ceiling, trim the prose - the ingredient
+  references already carry the amounts, so trimming prose rarely
+  loses information.
 - Titles are capped at 160 characters.
 
 ## Related pages
 
-- [Memory](./memory.md) — long-term notes Nak writes about you
+- [Memory](./memory.md) - long-term notes Nak writes about you
   across conversations (different scope: a memory is something
   *about you*; a recipe is a thing you own).
-- [Settings overview](./settings.md) — where the rest of your
+- [Settings overview](./settings.md) - where the rest of your
   preferences live.

@@ -94,8 +94,7 @@ table; nothing substitutes for any of the others.
 | Conversation | `threads` (titles + summaries) | What was worked through in prior threads | `title (id)` reference -> `conversation_get` |
 | Wiki | `wiki_articles` | Encyclopedic prose ABOUT topics in the user's life (projects, people, places) | `title (id)` reference -> the `wiki` get op |
 
-A fourth arm rides the same gather: **follow-ups** (`followups` -
-the assistant's own pending questions, surfaced semantically AND
+A fourth arm rides the same gather: **follow-ups** (`followups` - the assistant's own pending questions, surfaced semantically AND
 date-due, rendered uncited under an explicit outcome-unknown
 register). It is documented in [`followups.md`](./followups.md)
 rather than here - the arm reuses this pipeline's triggers, cache,
@@ -150,8 +149,7 @@ of the dead mid-turn title trigger):
   (12 user-rounds) without a refresh, OR `STALE_FUSE_MS` (1 hour)
   wall-clock since the cached payload was written. The wall-clock arm
   catches a conversation resumed after a pause, where the round
-  counter barely advanced. See intuition.md for the full rationale -
-  the evaluator is shared, so the fuse behaves identically here.
+  counter barely advanced. See intuition.md for the full rationale - the evaluator is shared, so the fuse behaves identically here.
 
 The same-round debounce primitive (`computed_at_round`) is shared:
 two triggers landing in the same round collapse to one run. The
@@ -241,8 +239,7 @@ comment before repointing it:
 - **No thinking pass on the wire.** The task is faithful integration
   of evidence already in context, so a chain-of-thought pass is pure
   latency on the live turn's critical path. The current id CAN reason,
-  so the call's `disableThinking` flag is load-bearing suppression -
-  keep it when touching the call.
+  so the call's `disableThinking` flag is load-bearing suppression - keep it when touching the call.
 - **Faithful over fluent.** This is the one that bites. The design's
   safety argument (see "Why deterministic retrieval, cited synthesis")
   holds only because every claim cites a real row, so a model that
@@ -348,8 +345,7 @@ Shape (see `ContextRecallPayload` in
 
 The `note` is the already-rendered `<think>` body, not the structured
 index - the cache stores the cheap-to-replay string. Same
-`pickFresher` discipline as intuition for the realtime echo race -
-see `pickFresherContextRecallPayload`.
+`pickFresher` discipline as intuition for the realtime echo race - see `pickFresherContextRecallPayload`.
 
 ## Contracts
 
@@ -432,8 +428,7 @@ readable content. Registered in the always-on toolbox.
   pass). The smoothing pass cites memories by id; the model drills in
   with the new `memory_get` tool. The `memory_recall` TOOL still wraps
   `RecallAgent` for the distilled read.
-- **Conversation recall ([./conversation-recall.md](./conversation-recall.md))** -
-  the pipeline reads the conversation layer via `searchThreads`
+- **Conversation recall ([./conversation-recall.md](./conversation-recall.md))** - the pipeline reads the conversation layer via `searchThreads`
   (current thread excluded) and the model drills in with
   `conversation_get`. The `conversation_recall` TOOL still wraps
   `ConversationRecallAgent`.

@@ -34,7 +34,7 @@ bothering it.
 
 The button is the assistant saying *"I might have goofed - if you
 agree, let's refine."* You decide. Click it and the assistant takes
-another pass at your question, this time chewing on its own doubt, and
+another pass at your question, this time weighing its own doubt, and
 **adds a fresh answer below the original**. Nothing is deleted - you
 keep both, so you can compare and see whether the second attempt is
 actually better.
@@ -68,7 +68,8 @@ first answer was right after all.
 
 A flagged answer is also a small lesson. When Nak later digests the
 conversation into its long-term picture of you (see
-[Samskara](./samskara.md)), a round the assistant had misgivings about
+[Samskara](./samskara.md)), a turn the assistant had misgivings
+about
 is recorded that way - so over time it can notice patterns like "quick
 confident answers on this topic tend to miss for this person." Nothing
 extra is shown for this; it just makes the background learning a
@@ -76,8 +77,9 @@ little more honest about its own stumbles.
 
 ## Where the data lives
 
-Each verdict is stored on the message it reviewed (the
-`second_thoughts` column on the `messages` row) in your own Supabase
-project, scoped to your rows by the same access rules as the rest of
-your chat. If you delete the message or the thread, the verdict goes
+Each verdict is stored with the message it reviewed, in your own
+Supabase project, private to your account under the same access
+rules as the rest of your chat (see the
+[security model](./security.md)). If you delete the message or the
+conversation, the verdict goes
 with it.

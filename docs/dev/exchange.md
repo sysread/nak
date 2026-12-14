@@ -38,7 +38,7 @@ indicator until the claim clears.
 
 ## Files
 
-- `src/lib/exchange/exchange-slot.svelte.ts` — `ExchangeSlot`:
+- `src/lib/exchange/exchange-slot.svelte.ts` - `ExchangeSlot`:
   the state container for one turn. Public `$state`-backed
   fields for everything the template binds to (`sending`,
   `streamingText`, `streamingReasoning`, `streamingError`,
@@ -49,7 +49,7 @@ indicator until the claim clears.
   (id-deduped append into the persisted buffer),
   `finalizePendingToolTimings()` (orphan-marker stamp on tool
   pills that never got an `endedAt`).
-- `src/lib/exchange/exchange-store.svelte.ts` — `ExchangeStore`:
+- `src/lib/exchange/exchange-store.svelte.ts` - `ExchangeStore`:
   the per-thread map. Internal storage is `SvelteMap`, not a
   plain `Map` under `$state` (see Gotchas). Surface:
   - `slotFor(threadId)` get-or-create.
@@ -58,19 +58,18 @@ indicator until the claim clears.
     on doesn't allocate a slot.
   - `slots()` iterator. Used by the wake-lock and orphan-cleanup
     sweeps.
-  - `dispose(threadId)` / `disposeAll()` — abort any in-flight
+  - `dispose(threadId)` / `disposeAll()` - abort any in-flight
     controller, remove the slot. `disposeAll` is called on
     sign-out.
 - `src/lib/exchange/exchange-store.svelte.ts::mergeMessagesById`
-  — pure helper used by `selectThread` and the safety-net
+  - pure helper used by `selectThread` and the safety-net
   reconcile effect. Folds a buffered-rows list into a
   listMessages snapshot for the viewed thread, de-duping by id
   and position-sorting only the thread's own segment (inherited
   fork-prefix rows keep snapshot order at the head). Handles the
   race where `onAssistantPersisted` fires during the await
   between `messages = []` and `messages = fetched`.
-- `src/lib/exchange/thread-claim-coordinator.ts` —
-  `ThreadClaimCoordinator`: wraps the three Supabase claim RPCs
+- `src/lib/exchange/thread-claim-coordinator.ts` - `ThreadClaimCoordinator`: wraps the three Supabase claim RPCs
   (`acquire_thread_response_claim`,
   `heartbeat_thread_response_claim`,
   `release_thread_response_claim`) plus the heartbeat interval.
@@ -79,17 +78,16 @@ indicator until the claim clears.
   keyed by `threadId` (not a user-level singleton - the retired
   browser worker fleet's `LeaseCoordinator` was the singleton
   variant of this pattern).
-- `supabase/schema.sql` (section "Thread response claim") —
-  the two columns on `threads`, the partial index on the
+- `supabase/schema.sql` (section "Thread response claim") - the two columns on `threads`, the partial index on the
   expiry column, and the three security-invoker RPCs.
-- `src/screens/Chat.svelte` — consumer. Allocates one
+- `src/screens/Chat.svelte` - consumer. Allocates one
   `ExchangeStore` and one per-tab `holderId` at screen mount;
   reads `activeSlot` and `respondingElsewhere`; routes the
   send / stop / claim wiring through them.
 
 ## Entry points
 
-- **`send()` in `Chat.svelte`** — synchronous guard layer:
+- **`send()` in `Chat.svelte`** - synchronous guard layer:
   - Per-thread: if the active thread already has a slot with
     `sending = true`, refuse the click.
   - Screen-level: `sendSetupInFlight` flag protects the
@@ -100,7 +98,7 @@ indicator until the claim clears.
     slot doesn't get stuck and block every future send to this
     thread.
 
-- **`runExchange(ctx)` in `Chat.svelte`** — the heavy lifecycle:
+- **`runExchange(ctx)` in `Chat.svelte`** - the heavy lifecycle:
   - Resolve the slot: `slot = exchangeStore.slotFor(ctx.threadId)`.
   - `slot.reset()` then `slot.sending = true`, `slot.abortCtl =
     new AbortController()`.
@@ -129,20 +127,20 @@ indicator until the claim clears.
     `slot.sending = false`, `slot.abortCtl = null`. Wake lock
     is released only when no other slot is still streaming.
 
-- **`selectThread(id)` in `Chat.svelte`** — does NOT touch
+- **`selectThread(id)` in `Chat.svelte`** - does NOT touch
   streaming state (per-slot now). Loads via
   `messages = mergeMessagesById(fetched, slot.persistedRows, id)`
   so rows the slot persisted during the await window fold
   back in.
 
-- **Stop button** — `activeSlot?.abortCtl?.abort()`. No
+- **Stop button** - `activeSlot?.abortCtl?.abort()`. No
   `slot.abortReason` write, so the catch sees
   `abortReason === null` and silently clears the streaming error
   (the user knows what they did). The submit-modifier Enter used
   to share this path; it now queues instead (below), so the two
   affordances diverge on purpose while a turn is in flight.
 
-- **Submit-modifier Enter while streaming** — `queueMessage()` in
+- **Submit-modifier Enter while streaming** - `queueMessage()` in
   `Chat.svelte` pushes the composer's contents onto `slot.queued`
   and clears the composer. Nothing about the in-flight turn
   changes. The batch fires from
@@ -151,7 +149,7 @@ indicator until the claim clears.
   [chat.md](./chat.md) ("The queue drains from two turn-settled
   tails") for why it is two call sites and what holds it back.
 
-- **Heartbeat-lost (cross-device preemption)** — the
+- **Heartbeat-lost (cross-device preemption)** - the
   `ThreadClaimCoordinator`'s `onLost` callback stamps
   `slot.abortReason = 'claim'` then `abort()`s. The catch
   reads the reason and renders "Another device took over this
@@ -229,7 +227,7 @@ a per-profile `localStorage` UUID identifies exactly).
 Known edges:
 
 - **Two tabs of the same browser** now share the id, so they no longer
-  recognise each other as separate holders. Two tabs streaming the same
+  recognize each other as separate holders. Two tabs streaming the same
   thread at once both pass the same-holder acquire and race to commit;
   the atomic message-commit RPC dedupes assistant rows on
   user-message-id, so the worst case is one wasted completion. Accepted:
@@ -240,7 +238,7 @@ Known edges:
   and mints a fresh id - correctly a distinct holder.
 - **Storage unavailable** (sandboxed iframe, disabled cookies,
   private-mode quirk that throws on read) falls back to a per-mount
-  random id, regressing to the refresh-loses-claim behaviour only in
+  random id, regressing to the refresh-loses-claim behavior only in
   that environment.
 
 A signed-out tab's holder identity is irrelevant - `disposeAll()`
@@ -324,8 +322,7 @@ The completion-status card is one of several "something is happening
 The design invariant: at most one "what went wrong" card renders at
 the transcript tail (the arbiter guarantees this), and a DOM census
 in the chat logs warns if more than one status-card node ever
-materializes. The other surfaces can legitimately coexist with it -
-they answer different questions - but a failure must never produce
+materializes. The other surfaces can legitimately coexist with it - they answer different questions - but a failure must never produce
 two competing explanations of the same thing. If surface stacking
 resurfaces in practice, the remaining piece is a toast treatment for
 action errors (see `docs/dev/planned-changes.md`).
@@ -384,12 +381,12 @@ order is deterministic.
 
 ## Interactions
 
-- **Chat loop (`src/lib/chat/loop.ts`)** — owns the actual
+- **Chat loop (`src/lib/chat/loop.ts`)** - owns the actual
   streaming + tool execution. The exchange module is the screen's
   state container; the chat loop is the producer. Every
   `handlers.X` callback in the `runChatLoop` call writes through
   the slot.
-- **Supabase realtime** — `subscribeToMessages(activeThreadId)`
+- **Supabase realtime** - `subscribeToMessages(activeThreadId)`
   feeds `appendMessage` for cross-device row arrivals.
   `subscribeToThreads(userId)` updates the threads row used by the
   `respondingElsewhere` derivation when another device acquires or
@@ -412,27 +409,25 @@ order is deterministic.
   response claims stay per-thread, so a parent and its fork can
   stream concurrently.
 - **User message editing**
-  ([`./user-message-editing.md`](./user-message-editing.md)) -
-  `runExchange` is called the same way for edit as for
+  ([`./user-message-editing.md`](./user-message-editing.md)) - `runExchange` is called the same way for edit as for
   regenerate; `supersededIds` carries the old range.
   `replaceUserMessageContent` rides through the exchange context
   to the `commit_assistant_message` RPC, which inserts the new
   user message + deletes the old range atomically with the
   commit.
-- **Draft store (`src/lib/draft-store.ts`)** — `runExchange`
+- **Draft store (`src/lib/draft-store.ts`)** - `runExchange`
   writes through `updateDraftText` every flush so a crash
   mid-stream leaves a recoverable IDB record. `selectThread`
   reads `loadDraft` to detect orphans, but the read is now
   gated on `!exchangeStore.peek(id)?.sending` so a thread the
   user navigated away from mid-stream isn't flagged as orphaned
   on the return trip.
-- **Notifications (`src/lib/notifications.svelte.ts`)** —
-  `notifyTurnComplete` / `notifyAskUser` receive
+- **Notifications (`src/lib/notifications.svelte.ts`)** - `notifyTurnComplete` / `notifyAskUser` receive
   `isActive: activeThreadId === ctx.threadId` so a background
   exchange completing on a non-active thread fires an OS
   notification or unread dot, while completion on the active
   thread is silent (the user is already looking at it).
-- **Wake lock** — held while any slot is sending. The
+- **Wake lock** - held while any slot is sending. The
   `anySlotSending` derivation reads
   `exchangeStore.slots().some(s => s.sending)`; the `finally`
   releases the lock only when no other slot still holds it.

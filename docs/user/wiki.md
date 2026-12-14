@@ -4,11 +4,11 @@ The Wiki is a flat encyclopedia **about you** - your projects, the
 people in your life, places you live or care about, things you're
 learning or reading, work, hobbies, experiments. Every entry is a
 titled article in encyclopedic third-person prose. There's no
-nesting; everything sits at the same level and the drawer lists
-articles alphabetically.
+nesting; everything sits at the same level and the drawer (the panel that
+lists your conversations) lists articles alphabetically.
 
-The wiki is a peer to Memory. Memories are atomic facts the
-assistant references inline. Wiki articles are the longer-form
+The wiki is a peer to Memory. Memories are short, standalone facts the assistant mentions in
+passing. Wiki articles are the longer-form
 topical pages that cover what something IS - "the recipe project",
 "Maya", "Lisbon trip planning". An article sits across many
 conversations.
@@ -44,12 +44,11 @@ conversation. So:
 
 When an external topic gets mentioned inside a user-centric article
 (say, you're building an app whose name references a 1980s
-file-transfer protocol), the agent will add a Markdown link to a
+file-transfer protocol), the agent will add a link to a
 public source like Wikipedia rather than creating a separate
 article. External topics are linked, never given their own pages.
 
-Both the per-conversation agent and the librarian enforce this
-scope. The librarian will delete out-of-scope articles it finds on
+Both of the wiki's background agents enforce this scope. The librarian will delete out-of-scope articles it finds on
 its periodic sweep, so any encyclopedic-but-not-about-you articles
 that slipped through earlier should disappear over the next 12 to
 24 hours.
@@ -60,9 +59,8 @@ Click the **Wiki** tab in the left drawer. The sidebar shows the
 alphabetical listing with a search bar at the top; the main panel
 opens whichever article you click.
 
-When the Wiki tab is open with no article selected, the panel shows
-an empty-state hint plus an "add a new one" link that opens the
-inline create form.
+A brand-new wiki (no articles yet) shows a hint and an "add a new
+one" link instead.
 
 ## What goes in an article
 
@@ -81,15 +79,15 @@ Each article has just two fields:
 ## Searching
 
 The search bar above the listing filters the drawer in place. It uses
-the same semantic-search pipeline the assistant uses for the wiki tool (op=search)
+the same semantic-search pipeline the assistant uses for its wiki search tool
 (see "How the assistant uses the wiki" below) - typing a phrase finds
 articles by meaning, not just by literal substring. Substring matches
 are merged in too, so an article you wrote ten seconds ago (before the
-scheduled embedding pass has caught up) still surfaces.
+meaning index has caught up) still surfaces.
 
 Clearing the search returns the alphabetical listing. That listing
 loads in pages as you scroll - more articles load automatically as
-you reach the bottom, so a large wiki never stops at a fixed cap.
+you reach the bottom, so the list keeps loading as long as you scroll.
 Search is separate: it shows the closest matches without paging.
 
 ## Adding an article
@@ -97,8 +95,8 @@ Search is separate: it shows the closest matches without paging.
 Open the **Wiki** tab with no article selected (the default view is
 the [changelog](#changelog)) and click **+ New article** in the
 changelog header. The inline form takes a title, content, and a
-one-line **change message** (a git-style summary of why you're
-adding the article - lands in the [changelog](#changelog)). **Save**
+one-line **change message** summarizing why you're adding the
+article (it lands in the [changelog](#changelog)). **Save**
 persists immediately and surfaces the new article in the panel.
 
 Titles are unique per user. If you try to create an article with a
@@ -109,19 +107,18 @@ the new draft or open the existing article and edit it.
 
 Open an article and click **Edit**. The view flips to a form with the
 title, content, and a **change message** field. The form shows
-"Unsaved changes" the moment you diverge from the stored row;
+"Unsaved changes" the moment you change the saved article;
 **Save** persists and flips the view back to the rendered article,
 **Cancel** drops the draft.
 
 The change message is required - it's the one-line entry the
-[changelog](#changelog) shows next to this edit. Treat it like a git
-commit summary: "Fix Maya's job title" rather than "edits". The
+[changelog](#changelog) shows next to this edit. Write it like the summary line of a report: "Fix Maya's job
+title" rather than "edits". The
 message clears back to blank after each successful save so a follow-
 up edit writes its own message rather than inheriting the prior one.
 
-Saving an article nulls its embedding - the scheduled embedding pass
-will re-compute it within a few minutes. Search falls back to
-substring matches in the meantime.
+Saving an article pauses its meaning-match for a few minutes while
+the index rebuilds; word matches work in the meantime.
 
 ## Table of contents
 
@@ -129,7 +126,7 @@ Articles with two or more Markdown headings get a **Contents** outline
 at the top of the panel, just below the title. Each entry is a link
 to its heading in the body, with nested headings indented under their
 parent. Clicking an entry smooth-scrolls the heading into view without
-disturbing the surrounding chrome.
+moving anything else on screen.
 
 The outline is built from the article's own Markdown headings (`#`,
 `##`, etc.) so it stays in sync with edits automatically - rewrite a
@@ -147,10 +144,12 @@ no Contents box at all.
 ## Copying an article's ID
 
 With an article open, a copy button (two overlapping pages) sits in
-the top-right of the top bar, next to the logs toggle. It puts the
-article's internal ID - a UUID - on your clipboard. Useful when you
-need to point something outside the app at this exact article - for
-example, an AI coding agent with database access. The same button
+the top-right of the top bar, next to the logs toggle (which opens Nak's
+[log drawer](./chat.md#the-log-drawer)). It puts the
+article's internal ID (a long unique code) on your clipboard. Useful
+when some other tool needs to reference this exact article - for
+example, an automation tool that works with your wiki. The same
+button
 exists for [conversations](./threads.md#copying-the-conversation-id)
 and [recipes](./cookbook.md#copying-a-recipes-id).
 
@@ -166,8 +165,8 @@ padlock closes and fills in. Locking does three things:
   locked articles are mirrored onto your device; after that you can
   open them with no connection - on a phone with no signal, on a plane,
   anywhere. The sidebar labels the section "Locked - saved offline"
-  to make the link explicit.
-- It **locks the article from agent edits.** The background wiki agent
+  to make the connection obvious.
+- It **locks the article from agent edits.** The wiki agent
   and the librarian cannot update or delete a locked article. This
   protects content you've locked from being silently overwritten. You
   can still edit or delete the article yourself through the UI - the
@@ -182,8 +181,7 @@ and it's there when you don't - and no background agent will touch it.
 Click the lock again to unlock the article; it drops out of the
 Locked section, is no longer kept offline, and the agent-edit lock is
 lifted. Changing locks needs a connection (the lock button is
-disabled while you're offline), and so do editing and deleting -
-offline, the article view is read-only. See [Install as a PWA -> What
+disabled while you're offline), and so do editing and deleting - offline, the article view is read-only. See [Install as a PWA -> What
 works offline](./install-pwa.md) for the full picture, including
 recipes.
 
@@ -195,7 +193,8 @@ destructive action, **Cancel** dismisses the prompt.
 
 Deletes are hard - the article doesn't move to a trash bin. If you
 delete by mistake the easy recovery is to ask the assistant to
-reconstruct it from the relevant conversations and call the wiki tool (op=save),
+reconstruct it from the relevant conversations and save it back to
+the wiki,
 or to recreate it manually. The deletion stays visible in the
 [changelog](#changelog) with the title snapshot and the reason you
 typed, so the audit trail survives even when the article doesn't.
@@ -239,7 +238,7 @@ changes you actually asked for - most body edits touch no records.
 
 If your instructions don't actually require a change ("looks fine",
 "no edits"), or are too ambiguous to act on without the agent
-inventing facts, the agent emits a "no change applied" note with its
+inventing facts, the agent shows a "no change applied" note with its
 reasoning instead of a preview. You can Try Again with sharper
 instructions or close the dialog.
 
@@ -293,13 +292,12 @@ download links. A record can carry as many files as you like. This is
 the place for the crumb photos and process shots that document an
 experiment. Each file has an **x** to remove it.
 
-Unlike chat attachments (which are reclaimed a month after a
-conversation goes quiet), record files are **permanent** - they live
+Unlike chat attachments (which are deleted a month after a conversation goes quiet), record files are **permanent** - they live
 with the record for as long as it does. The assistant can also attach a
 file you posted earlier in the chat to a record, and can read an
 attached document when it looks at the record.
 
-Attaching the **same file twice** to one record is a no-op - whether
+Attaching the **same file twice** to one record does nothing new - whether
 you do it or the assistant does, Nak compares the file's contents (not
 just its name) and keeps a single copy. So if the background agent
 revisits a conversation it already logged, it won't stack a duplicate
@@ -327,8 +325,7 @@ an article; its files and links go with it.
 
 A background agent reads conversations a day after they settle and
 either updates an existing article or creates a new one. It runs on
-your Supabase project on an hourly schedule, not in your browser -
-articles keep accruing with no tab open. The specifics:
+your Supabase project on an hourly schedule, not in your browser - articles keep accruing with no tab open. The specifics:
 
 - A conversation becomes eligible the day **after** its newest
   message lands (in your timezone). A conversation that wraps Monday
@@ -347,7 +344,8 @@ The agent treats the wiki as **ongoing documentation**, not a
 snapshot. It listens for what the latest conversation advances
 about a subject the wiki is already tracking - a new tweak to a
 recipe you're iterating on, a finished chapter of a book you're
-working through, a new PR on a hobby you practice, a milestone on
+working through, a new pull request on a hobby project, a milestone
+on
 a project, a job change, a family update - and brings the
 article's **current state** up to date. The dated trajectory
 itself lives in that article's [records](#records): the agent
@@ -355,8 +353,8 @@ updates the body to say where things stand now, while the
 individual dated events accumulate as records. If an older article
 still has a dated log written into its body, the agent (and the
 librarian) gradually **migrate** those entries into records and
-trim the body to current-state prose - checking first so nothing
-that's already a record gets duplicated, and never removing a
+trim the body to current-state prose - (checking its own records first, so nothing
+that's already recorded gets duplicated), and never removing a
 dated line until its record exists. Nothing is lost in the move;
 the history just shifts to where it belongs.
 
@@ -364,8 +362,9 @@ You can disable the autonomous agent in **Settings -> Wiki**. Manual
 edits and the per-article "Ask agent to update" flow keep working
 when it's off.
 
-Every run leaves a row in the wiki log with a one-line summary of
-what it did. When a summary claims it edited an article but the claim
+Every run leaves an entry in the [changelog](#changelog) with a
+one-line summary of what it did. When a summary claims it edited an
+article but the claim
 could not be verified against the wiki's changelog, the summary
 carries the marker `[unverified self-report]` (with the changelog row
 counts before and after the run) so a silent failure can't hide in
@@ -407,20 +406,18 @@ content), and a one-line **reasoning** summary the agent wrote
 about why. If that summary claims edits the wiki's changelog can't
 confirm, it carries the `[unverified self-report]` marker. A
 **Dismiss** button removes the row once you've read it. On failure the new error appears inline next to the button and
-you can retry again once you've made changes. The agent's writes
-(any new wiki articles, any updates) land regardless, since the
-wiki tools commit each call individually.
+you can retry again at any time. The agent's writes
+(any new wiki articles, any updates) land regardless.
 
 The retry runs on the server, so a page reload mid-retry is safe:
 the run keeps going, and the row shows **Retrying...** again when you
-come back rather than looking idle. A row already being processed -
-by your retry, or by the background sweep picking it up at the same
+come back rather than looking idle. A row already being processed - by your retry, or by the background sweep picking it up at the same
 time - shows the same in-progress state, and the result lands once
 whichever run finishes.
 
 The autonomous agent also processes skipped rows on its own
 schedule. Adding or editing turns in the conversation is not the
-trigger - skipped threads bypass the usual "wait a day after the
+trigger - skipped conversations bypass the usual "wait a day after the
 last message" cooldown so the agent can pick them up on its next
 sweep without waiting. If you want immediate feedback, use the
 Retry button; if you can wait, the sweep will get to them.
@@ -451,11 +448,11 @@ can't hide in the log.
 You can turn this off in **Settings -> Wiki -> Automatic records**
 independently of the article agent. With it off, the background agent
 stops creating records but you can still add and edit them by hand,
-and existing records are untouched. When the librarian reorganises an
-article it reads its records, promotes durable learnings into the
-article body, and tidies up duplicate or outdated records - but it
-never deletes a record just because it folded that learning into the
-body. Records stay as the historical log.
+and existing records are untouched. Separately: when the librarian reorganizes an article, it reads
+its records, promotes durable learnings into the article body, and
+tidies up duplicate or outdated records - but it never deletes a
+record just because it folded that learning into the body. Records
+stay as the historical log.
 
 ## The librarian
 
@@ -489,16 +486,15 @@ coherent. It can:
   inside each article be in?" The point is that the per-
   conversation agent picks an article's title from the first
   conversation that introduced the subject (and orders content by
-  the chronology of conversations), and both can drift over time
-  - an article titled "Jeff's first sourdough loaf" whose body has
+  the chronology of conversations), and both can drift over time:
+  an article titled "Jeff's first sourdough loaf" whose body has
   broadened into a general sourdough-project entry, or an article
   whose lead paragraph is "the latest thing the user mentioned"
   rather than the natural overview of the subject. When the gap
   between the from-scratch ideal and the current state is large
   enough to matter, the librarian renames the article, reorders
   its content, or moves sections between articles to match the
-  subject the article actually covers. Small drift is left alone -
-  the bar for a change is "the current organization is actively
+  subject the article actually covers. Small drift is left alone - the bar for a change is "the current organization is actively
   misleading or makes information hard to find". Every dated fact
   is preserved through the reorganization; the historical record
   in the article body is what gives the article its longitudinal
@@ -511,9 +507,9 @@ it's conservative - if it isn't confident two articles overlap
 enough to merge, or that a title has drifted far enough to need a
 rename, it leaves them alone.
 
-The 12-hour minimum interval is enforced server-side (via an atomic
-Postgres claim); exactly one scheduled run happens per cycle no
-matter how many devices you have the app open on - or none.
+The 12-hour minimum interval is enforced on the server: exactly
+one scheduled run happens per cycle no matter how many devices you
+have the app open on - or none.
 
 Like the other wiki agents, the librarian leaves a one-line summary
 of what it did in the wiki log (and in the result panel when you run
@@ -554,8 +550,8 @@ on.
   will NOT also perform the broader periodic sweep - it stays
   inside the scope you specified.
 
-A manual run is irreversible - the librarian's the wiki tool (op=save) and
-the wiki tool (op=delete) tools write to your wiki directly, with no preview
+A manual run is irreversible - the librarian's writes (article saves
+and deletes) land in your wiki directly, with no preview
 step. The confirmation strip surfaces this before you commit.
 
 A manual run does **not** reset the 12-hour cadence for the next
@@ -571,20 +567,19 @@ instead of racing two passes over the wiki.
 You can also ask Nak to invoke the librarian from inside a normal
 conversation - for example, "consolidate my duplicate Maya articles"
 or "delete the kettle stub and tidy any references to it." The
-assistant has read access to your wiki (the wiki tool (op=list), the wiki tool (op=get),
-the wiki tool (op=search)) for surveying the shape of what is there, and it can
-delegate maintenance tasks to the librarian through a `wiki_librarian`
+assistant has read access to your wiki (it can list, read, and
+search articles) to survey what is there, and it can
+delegate maintenance tasks to the librarian through a librarian
 tool, on the fly when the conversation makes maintenance the obvious
 next step.
 
-The chat-driven path runs the same librarian sub-agent the sparkles
-button does, with the same in-flight guard - a chat-triggered run
+The chat-driven path runs the same librarian the sparkles
+button does, with the same one-run-at-a-time rule - a chat-triggered run
 while a manual or scheduled run is happening (or vice versa) returns
 an error rather than racing two passes. Nak reports back in prose
 what the librarian merged, deleted, or left alone.
 
-The librarian is the right tool when the job spans several articles -
-merging duplicates, splitting a conflated topic, a from-scratch
+The librarian is the right tool when the job spans several articles - merging duplicates, splitting a conflated topic, a from-scratch
 reorganization. For a single targeted edit, the assistant can also
 write the article directly (see [How the assistant uses the
 wiki](#how-the-assistant-uses-the-wiki) below).
@@ -604,14 +599,14 @@ Each entry shows:
 
 - A **kind chip** (Added / Edited / Deleted for articles; **Added
   record / Edited record / Removed record** for record writes) so you
-  can scan the history at a glance. Record entries reuse this same
-  changelog, scoped to their parent article.
+  can scan the history at a glance. Record changes show up in the
+  same changelog, on the article's page.
 - The **article title** at the time of the change. For everything
   except an article deletion the title is a link - clicking it
-  switches to the Wiki tab and opens that article. (A "Removed record"
-  entry still links through: removing a record leaves the article
-  intact.) For a deleted **article** the title is plain text (the
-  article no longer exists to open).
+  switches to the Wiki tab and opens that article. A deleted
+  **article**'s title is plain text (there is no article left to
+  open); removing a record still links through, since the article
+  stays.
 - The **timestamp** the change was applied.
 - The **one-line message** explaining what changed and why - written
   by whoever made the change. The autonomous agent and the librarian
@@ -631,22 +626,22 @@ empty wiki).
 
 ## How the assistant uses the wiki
 
-Articles are **never** auto-injected into the chat. The assistant
-reaches them only through the wiki tool (op=search), an always-on tool registered
-on every conversation. When you mention something topical or factual
+Articles are never added to the chat automatically. The assistant
+reads them only when it looks them up with its wiki search tool,
+which is always available in every conversation. When you mention something topical or factual
 about yourself - a project, a person, a place, a habit - the
-assistant will call the wiki tool (op=search) to pull the relevant article so its
-reply is grounded rather than guessing.
+assistant will call its wiki search tool to pull the relevant article so its
+reply uses the real facts instead of guessing.
 
-This is the deliberate split between the two knowledge surfaces:
+This is the deliberate split between the two knowledge stores:
 
-- **Memory** - atomic facts, may be primed inline at the start of a
-  conversation.
+- **Memory** - short, standalone facts, sometimes included at the
+  start of a conversation.
 - **Wiki** - encyclopedic articles, never auto-included. Always
   retrieved on demand.
 
 If you want the assistant to use a particular article, mention the
-topic (or the title) directly - that's the cue for the wiki tool (op=search).
+topic (or the title) directly - that's the cue for its wiki search tool.
 
 ### Letting the assistant edit the wiki
 
@@ -672,7 +667,7 @@ The **Settings -> Wiki** pane has three independent toggles plus a
 reset button:
 
 - **Automatic articles** - whether the per-conversation wiki agent
-  runs in the background after threads settle.
+  runs in the background after conversations go quiet.
 - **Automatic records** - whether the background extraction agent
   scans conversations and logs dated [records](#records) on your
   existing articles. Independent of the article toggle; manually-
@@ -681,7 +676,8 @@ reset button:
   background to consolidate and fact-check.
 - **Reset wiki data** - lives at the bottom of the pane. Permanently
   deletes every wiki article (and its records) and clears the per-
-  conversation wiki state so the agent re-evaluates your threads from
+  conversation wiki state so the agent evaluates your conversations
+from
   scratch. Irreversible. There's a confirmation prompt. If the
   automatic toggle is still on, the wiki agent will begin rewriting
   articles on its next sweep - flip it off first if you want a

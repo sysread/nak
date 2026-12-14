@@ -141,8 +141,7 @@ transcript, which is accepted.
 ## Gotchas
 
 - `digest_date` is a plain date in the user's timezone.
-  `formatDigestDate` parses it field-by-field into a LOCAL `Date` -
-  `new Date('YYYY-MM-DD')` parses as UTC midnight and renders the
+  `formatDigestDate` parses it field-by-field into a LOCAL `Date` - `new Date('YYYY-MM-DD')` parses as UTC midnight and renders the
   previous day for hosts west of Greenwich.
 - The claim RPC returns `day_start` / `day_end` as UTC instants
   computed in SQL (`date::timestamp at time zone tz`). The edge
@@ -155,8 +154,7 @@ transcript, which is accepted.
   (the local stack ships neither pg_cron nor pg_net). If a new day
   never digests in dev, the shim isn't running.
 - The hourly cadence plus `DEFAULT_SWEEP_MAX_USERS = 3` means a
-  backlog larger than 3 user-days drains across ticks, not in one -
-  a deep history backfills at ~72 days/day.
+  backlog larger than 3 user-days drains across ticks, not in one - a deep history backfills at ~72 days/day.
 - The day-picking lateral scans every message the user owns on each
   claim call (min over the whole history with a per-day not-exists).
   Fine at single-user scale; if it ever shows up in pg load, the fix

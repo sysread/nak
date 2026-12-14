@@ -19,8 +19,7 @@ read this end to end before writing the first query.
 
 ## Where the model applies
 
-- **`supabase/functions/venice/getStreamingResponse.ts`** -
-  the streaming-root orchestrator. Service-role for every DB write
+- **`supabase/functions/venice/getStreamingResponse.ts`** - the streaming-root orchestrator. Service-role for every DB write
   (assistant row create/update/commit, tool-result inserts) and every
   Realtime publish + subscribe.
 - **`supabase/functions/venice/performToolCall.ts`** - the

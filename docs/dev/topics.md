@@ -137,16 +137,13 @@ threads tagged with either.
 
 ## Contracts
 
-- `tagOneThread(admin, userId, log): Promise<ThreadTopicsOutcome>` -
-  one per-user cycle: claim, tag, save. Non-throwing. Empty or
+- `tagOneThread(admin, userId, log): Promise<ThreadTopicsOutcome>` - one per-user cycle: claim, tag, save. Non-throwing. Empty or
   unparseable model output calls `clear_topics_claim` so the row
   re-enters the queue immediately rather than waiting for the TTL,
   and returns `empty-topics`.
-- `sweepClaimAndTagThread(admin): Promise<ThreadTopicsOutcome>` -
-  one cross-user sweep step; creates its own edge logger per claim
+- `sweepClaimAndTagThread(admin): Promise<ThreadTopicsOutcome>` - one cross-user sweep step; creates its own edge logger per claim
   and flushes before returning.
-- `claim_next_thread_for_topics(holder, ttl, p_user_id)` RPC -
-  returns `(thread_id, terminal_msg_id, existing_topics)`. The
+- `claim_next_thread_for_topics(holder, ttl, p_user_id)` RPC - returns `(thread_id, terminal_msg_id, existing_topics)`. The
   third column is the user's per-account vocabulary at claim time,
   fetched in the same round trip so the agent can normalise without
   a second SELECT. Eligibility excludes threads still on the
@@ -314,7 +311,7 @@ needed. Vector hits are filtered client-side because
 (adding a topic-filter argument to the RPC would have distorted
 the rank-then-limit pipeline; client-side post-filtering keeps
 the contract simple). The assistant-facing `memory_search` tool
-passes nothing for `selectedTopics`, so its behaviour is
+passes nothing for `selectedTopics`, so its behavior is
 unchanged.
 
 Vocabulary refresh: `runMemoriesSearch` chains a
@@ -348,8 +345,7 @@ pieces differ vs the other two surfaces:
   blob is built from just those three.
 
 - **Cap is 1-6 instead of 1-4.** Recipes legitimately span four
-  dimensions - primary ingredients, cuisine, course, technique -
-  and the thread cap was forcing the model to drop cuisine or
+  dimensions - primary ingredients, cuisine, course, technique - and the thread cap was forcing the model to drop cuisine or
   course on multi-dimensional dishes ("chicken tikka masala" wants
   chicken + indian + curry + dinner). Six lets all four dimensions
   land plus a second headline ingredient on dual-protein dishes.

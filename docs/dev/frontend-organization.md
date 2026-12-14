@@ -30,7 +30,7 @@ what label a value gets in the UI, whether two values are
 considered equivalent, what the next state is after some
 user action.
 
-Concrete shape — the topic-filter primitives at
+Concrete shape - the topic-filter primitives at
 `src/lib/ui/topics-filter.ts`:
 
 ```ts
@@ -67,7 +67,7 @@ event delegation, focus management, ARIA attributes that
 mirror reactive state. Those would all be rewritten in a
 framework swap; the primitives wouldn't.
 
-Concrete shape — the topic-filter component at
+Concrete shape - the topic-filter component at
 `src/components/TopicsFilter.svelte`:
 
 ```svelte
@@ -188,8 +188,7 @@ Component-level tests live in `tests/<name>.test.ts` too
 but use `@testing-library/svelte`'s `render()`. Existing
 examples: `tests/reasoning-picker.test.ts`,
 `tests/verbosity-picker.test.ts`. These cover the view
-surface (rendered markup, ARIA, focus, event emission) -
-not the decisions the primitives already prove.
+surface (rendered markup, ARIA, focus, event emission) - not the decisions the primitives already prove.
 
 ## Discovery
 

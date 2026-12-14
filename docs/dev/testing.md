@@ -117,8 +117,7 @@ job used to be compatible with a broken deploy.
 - **`tests/styles.test.ts`** runs postcss over every stylesheet
   under `src/`. A stray `}` in `src/styles.css` once got through:
   Vite's dev server kept rendering, `pnpm check` and `pnpm test`
-  do not parse CSS, and the error surfaced only at `pnpm build` -
-  in the deploy workflow, after Tests had gone green.
+  do not parse CSS, and the error surfaced only at `pnpm build` - in the deploy workflow, after Tests had gone green.
 - **`tests/markdownlint.test.ts`** runs markdownlint-cli2's
   programmatic `main()` (not a child process) over the tracked
   markdown. Docs render in three places - GitHub, the in-app Help
@@ -229,8 +228,7 @@ the empty-completion reroll ladder, and the round-limit runaway.
 
 Two harness conventions matter when extending it: the response
 queue **repeats its last entry when exhausted** (script an explicit
-`undefined` slot when a later chain must get the default response -
-the catch-guard test needs this for the `finally`'s marker-row
+`undefined` slot when a later chain must get the default response - the catch-guard test needs this for the `finally`'s marker-row
 insert), and the turn calls RPCs beyond the commit
 (`bias_clear_thread` at turn start, `move_message_to_tail` at tool
 rounds) - script RPC responses **by name** or the commit's script

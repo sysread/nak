@@ -16,12 +16,12 @@ account/infrastructure tail furthest from day-to-day use. The modal
 opens on the first tab in `GROUPS`, so the nav order and the default
 landing tab move together.
 
-- **About** — build fingerprint (commit SHA + build time) and the
+- **About** - build fingerprint (commit SHA + build time) and the
   "Check for updates" / "Reload to update" action. Read-only; the
   values come from `$lib/update.svelte` which Vite populates at
   build time via `define`. See `./build-deploy.md` for the
   version-detection pipeline.
-- **Appearance** — color mode + accent + UI style (soft vs.
+- **Appearance** - color mode + accent + UI style (soft vs.
   terminal), plus the default log
   level for the Logs drawer. Theme controls live-apply on click
   (no Save button); they mirror to `profiles.settings` (and
@@ -41,7 +41,7 @@ landing tab move together.
   `wikiLibrarianEnabled`). **Reset** is a confirmed-irreversible
   wipe of every wiki article plus the per-thread wiki pipeline
   state.
-- **AI** — the assistant's behavior preferences: the "Emphasis
+- **AI** - the assistant's behavior preferences: the "Emphasis
   markdown" opt-in (a bionic-style scan
   aid - when on, chat-loop folds a short formatting blurb into
   the per-turn system-prompt appendix so the model bolds terms
@@ -149,7 +149,7 @@ landing tab move together.
   The **verbosity dropdown never disables**. Strict backends that
   reject the knob are recovered server-side per request rather than
   recorded; see [Chat](./chat.md) (Verbosity) for why.
-- **Custom prompts** — the named system-prompt library
+- **Custom prompts** - the named system-prompt library
   (`profiles.settings.systemPrompts`, a `SystemPrompt[]`). Each card is a
   name + "Default" checkbox + delete + body textarea; the list autosaves
   (debounced 500ms) on add / edit / delete / reorder, pushing the whole
@@ -172,7 +172,7 @@ landing tab move together.
   chat composer's prompt toggles AND the order the enabled prompts are
   injected as system messages on each turn (see `chat.md`), so a reorder
   is a deliberate behavioral change, not just cosmetic.
-- **Usage** — two figures over two different scopes, which is the
+- **Usage** - two figures over two different scopes, which is the
   whole design of this pane. The headline is trailing-seven-day
   spend for the ONE key nak calls with; the chart below it is a
   date-ranged per-model breakdown of the WHOLE Venice account.
@@ -223,7 +223,7 @@ landing tab move together.
   user lands on this pane in the session; opens within
   `USAGE_STALE_MS` reuse the cache, opens after it re-fetch.
   Custom date ranges bypass the cache and fetch on-demand. Nothing
-  persists to disk — the cache is in-memory only and gets wiped on
+  persists to disk - the cache is in-memory only and gets wiped on
   sign-out (`resetForSignOut`). The analytics endpoint reports
   spend in USD and DIEM only (the per-request ledger's legacy `VCU`
   and `BUNDLED_CREDITS` denominations have no field in the analytics
@@ -239,7 +239,7 @@ landing tab move together.
   Supabase `updateUser` to set the new one. There is no master
   password any more - the local config is plaintext - so this is
   the only password the pane touches.
-- **API keys** — the Supabase URL + publishable key the browser
+- **API keys** - the Supabase URL + publishable key the browser
   uses to reach the project. Saving rewrites the plaintext
   `nak:config:v2` localStorage entry and re-activates the in-memory
   services with the new values. The Venice key is not here - it
@@ -253,63 +253,63 @@ every update) so it's covered here rather than in its own file.
 
 ## Files
 
-- `src/screens/Settings.svelte` — the modal; the pane nav +
+- `src/screens/Settings.svelte` - the modal; the pane nav +
   backdrop dismiss + Escape handling. `GROUPS` defines the tab
   order; the leading comment documents the ordering principle.
-- `src/lib/update.svelte.ts` — reactive build fingerprint +
+- `src/lib/update.svelte.ts` - reactive build fingerprint +
   service-worker update registration. Backs the About pane and the
   top-right `UpdateBanner`. Reads the Vite-`define`'d globals
   `__APP_COMMIT__` / `__APP_BUILD_TIME__` (see `./build-deploy.md`).
-- `src/components/UpdateBanner.svelte` — fixed top-right "new
+- `src/components/UpdateBanner.svelte` - fixed top-right "new
   version available" pill, driven by `updateState.available`.
   Mounted once in `App.svelte` so it appears across every phase.
-- `src/lib/state.svelte.ts` — setters that Settings calls
+- `src/lib/state.svelte.ts` - setters that Settings calls
   (`persistModelProfiles`, `setEmphasisMarkdown`,
   `setSystemPrompts`, `setTheme`).
-- `src/lib/models/catalog.ts` — `CatalogModel` type + `coerceCatalog`,
+- `src/lib/models/catalog.ts` - `CatalogModel` type + `coerceCatalog`,
   the defensive flatten of Venice's `GET /models` response. Pure,
   unit-tested offline.
-- `src/lib/models-catalog.svelte.ts` — reactive cache for the live
+- `src/lib/models-catalog.svelte.ts` - reactive cache for the live
   model catalog backing the Model-profiles pane's comboboxes. Same shape as
   `usage-store.svelte.ts` (lazy-on-open, 15-min staleness, lock-reset);
   exposes `catalog`, `refreshCatalog`, `resetCatalog`,
   `shouldAutoRefreshCatalog`, `isCatalogStale`, `CATALOG_STALE_MS`.
-- `src/lib/models/image-catalog.ts` — `ImageCatalogModel` type +
+- `src/lib/models/image-catalog.ts` - `ImageCatalogModel` type +
   `coerceImageCatalog`, the defensive flatten of Venice's
   `GET /models?type=image` response (per-image pricing + beta/deprecation,
   no context/reasoning). Pure, unit-tested offline.
-- `src/lib/models/edit-image-catalog.ts` — `EditCatalogModel` type +
+- `src/lib/models/edit-image-catalog.ts` - `EditCatalogModel` type +
   `coerceEditCatalog`, the defensive flatten of the `?type=inpaint`
   slice (per-edit pricing + the privacy tier). Pure, unit-tested
   offline.
-- `src/lib/edit-image-models-catalog.svelte.ts` — reactive cache for the
+- `src/lib/edit-image-models-catalog.svelte.ts` - reactive cache for the
   live edit-model catalog backing the AI pane's Image editing dropdown.
   Mirror of `image-models-catalog.svelte.ts`; exposes
   `editImageCatalog`, `refreshEditImageCatalog`, `resetEditImageCatalog`,
   `shouldAutoRefreshEditImageCatalog`, `isEditImageCatalogStale`, and
   `EDIT_IMAGE_CATALOG_STALE_MS`.
-- `src/lib/ui/image-model-picker.ts` — pure UI primitives for the Image
+- `src/lib/ui/image-model-picker.ts` - pure UI primitives for the Image
   generation picker: `buildImageModelOptions` (structured
   `ImageModelOption` rows - name, price-pill label, badges),
   `imageModelOption`, `formatImagePrice`, `imageModelLabel` (display
   name w/ bare-id fallback), and `imageModelOverrideFor` (the
   default-id-to-absence persistence rule). Unit-tested in
   `tests/image-model-picker.test.ts`.
-- `src/lib/ui/edit-image-picker.ts` — the edit-picker twin:
+- `src/lib/ui/edit-image-picker.ts` - the edit-picker twin:
   `buildEditModelOptions`, `editModelOption` (privacy badge glyphs from
   the text pickers' `privacyChip`: lock = private, mask = anonymized),
   `formatEditPrice`, `editImageModelLabel`, and
   `editImageModelOverrideFor`. Unit-tested in
   `tests/edit-image-picker.test.ts`.
-- `src/components/ImageModelSelect.svelte` — the custom button + popover
+- `src/components/ImageModelSelect.svelte` - the custom button + popover
   listbox the Image generation subsection renders (name-left / price-pill-
   right rows). See `./components.md`.
-- `src/lib/ui/prompts.ts` — pure list transforms for the Custom prompts
+- `src/lib/ui/prompts.ts` - pure list transforms for the Custom prompts
   pane: `createPrompt`, `addPrompt`, `updatePrompt`, `deletePrompt`,
   `reorderPrompts` (the drag-reorder array move), and `promptsMatch` (the
   by-value equality that backs the resync-from-Supabase guard). Unit-tested
   in `tests/prompts.test.ts`.
-- `src/lib/ui/usage.ts` — pure display primitives for the Usage pane:
+- `src/lib/ui/usage.ts` - pure display primitives for the Usage pane:
   `aggregateUsage` (the per-(model, currency) bucket fan-out) and
   `aggregateTotalsByCurrency`, the token/spend formatters
   (`formatTokens`, `formatAmount`, `formatAmountPerDay`), the pill
@@ -323,7 +323,7 @@ every update) so it's covered here rather than in its own file.
   falling back to a single zero-USD row so a quiet key renders `$0.00`
   rather than blank) and `keyUsageTitle`. Unit-tested in
   `tests/usage-hue.test.ts` and `tests/key-usage.test.ts`.
-- `src/lib/ui/settings.ts` — screen-scoped primitives for the modal
+- `src/lib/ui/settings.ts` - screen-scoped primitives for the modal
   itself: the Security pane's `authPasswordError` validation + copy,
   the auto-apply toggles' confirmation copy (`toggleNotice`,
   `notifyOnCompleteNotice`), the notification-permission
@@ -332,11 +332,11 @@ every update) so it's covered here rather than in its own file.
   (`userFieldNotice`), the config-export filename
   (`exportConfigFilename`), and the About pane's `formatBuildTime` +
   `aboutActionLabel`. Unit-tested in `tests/settings.test.ts`.
-- `src/lib/ui/model-picker.ts` — catalog-generic picker primitives:
+- `src/lib/ui/model-picker.ts` - catalog-generic picker primitives:
   `buildModelOptions`, `capabilityChips`, `formatContextWindow`,
   `formatPricing`, plus the combobox's `fuzzyMatch` /
   `filterModelOptions`.
-- `src/lib/ui/model-profiles.ts` — pure list transforms + view-model
+- `src/lib/ui/model-profiles.ts` - pure list transforms + view-model
   for the Model-profiles pane: `createProfile` / `addProfile` /
   `updateProfile` / `deleteProfile` (last-profile guard + default
   promotion) / `setDefaultProfile` / `reorderProfiles`,
@@ -344,26 +344,26 @@ every update) so it's covered here rather than in its own file.
   pick), `profileNamesError` (the non-empty + unique validation the
   autosave gates on), `profilesMatch` (the resync equality guard), and
   `profileRowView`. Unit-tested in `tests/model-profiles.test.ts`.
-- `src/components/ModelCombobox.svelte` — the fuzzy-search model picker
+- `src/components/ModelCombobox.svelte` - the fuzzy-search model picker
   (subgrid-aligned rows; combobox/listbox a11y). See `./components.md`.
-- `src/lib/models/index.ts` — `ModelProfile`, `coerceModelProfiles`
+- `src/lib/models/index.ts` - `ModelProfile`, `coerceModelProfiles`
   (drops malformed entries, dedupes ids, normalizes the exactly-one-
   default invariant), `seedModelProfiles` (the starter "Default"
   profile), and the send-path resolution helpers
   (`resolveModelProfile`, `defaultModelProfile`,
   `thinkingWireForProfile`, `profileModelSpec`).
-- `src/lib/models/price-caps.ts` — the browser half of the project-global
+- `src/lib/models/price-caps.ts` - the browser half of the project-global
   model price caps: `coercePriceCaps` (reads the `app_config` cap columns,
   `0`/null/negative -> no cap), `isModelOverCap`, and `filterCatalogByCaps`
   (drops over-cap models from the picker). Mirrors the edge enforcement in
   `supabase/functions/_shared/price-cap.ts` across the Deno-island boundary;
   unit-tested in `tests/price-caps.test.ts`.
-- `src/lib/supabase.ts` — `getSettings`, `updateSettings`,
+- `src/lib/supabase.ts` - `getSettings`, `updateSettings`,
   `updateSystemPrompts`. `updateSettings` validates the patch
   then writes atomically via the `merge_profile_settings` RPC
   (`supabase/schema.sql`); `getSettings` reads the
   `profiles.settings` JSONB column.
-- `src/lib/usage.ts` — `coerceUsageAnalytics` + the
+- `src/lib/usage.ts` - `coerceUsageAnalytics` + the
   `UsageModelBucket` / `UsageCurrency` types. Backs the Usage pane:
   defensively reads the `byModel` slice of the
   `/billing/usage-analytics` response into per-model buckets (scaling
@@ -377,7 +377,7 @@ every update) so it's covered here rather than in its own file.
   assertion rather than a fan-out (the edge function has already
   selected and narrowed the row), and **null is a routine answer**,
   meaning "could not identify which key is ours" - not a failure.
-- `src/lib/usage-store.svelte.ts` — two reactive caches, deliberately
+- `src/lib/usage-store.svelte.ts` - two reactive caches, deliberately
   separate. `usage` holds the chart's default rolling-7-day window;
   `keyUsage` holds the per-key headline. They are split because they
   answer to different inputs: the chart is date-ranged and refetches
@@ -393,32 +393,32 @@ every update) so it's covered here rather than in its own file.
   `refreshKeyUsage`, `resetUsage`, `isUsageStale`,
   `shouldAutoRefreshUsage`, `shouldAutoRefreshKeyUsage`, plus the
   `USAGE_STALE_MS` constant.
-- `src/lib/config.ts` — `saveConfig` (keys pane). The Security
+- `src/lib/config.ts` - `saveConfig` (keys pane). The Security
   pane's password rotation lives in `supabase.ts`
   (`changeAuthPassword`), not here.
-- `src/lib/theme.ts` — `ColorMode`, `Accent`, `UiStyle`,
+- `src/lib/theme.ts` - `ColorMode`, `Accent`, `UiStyle`,
   `applyTheme`, `cacheTheme`, `readCachedTheme`, `effectiveMode`.
-- `index.html` — the inline boot script that applies cached
+- `index.html` - the inline boot script that applies cached
   theme attributes before first paint.
 
 ## Entry points
 
-- **Gear button in `Chat.svelte`** — flips `showSettings` to
+- **Gear button in `Chat.svelte`** - flips `showSettings` to
   true. `Chat.svelte` renders `<Settings onClose={() =>
   navigate({ modal: null })} />` as a mutually-exclusive phase
   branch.
-- **Backdrop click / Escape** — both dismiss. Backdrop
+- **Backdrop click / Escape** - both dismiss. Backdrop
   discriminates by `e.target === e.currentTarget` so clicks
   inside the shell don't trigger close.
-- **AI pane save** — per-pane form submission. Each pane
+- **AI pane save** - per-pane form submission. Each pane
   calls its own Supabase writer via `app.supabase.updateSettings`.
-- **Appearance live-apply** — `onPickMode` / `onPickAccent` /
+- **Appearance live-apply** - `onPickMode` / `onPickAccent` /
   `onPickStyle` call `setTheme(mode, accent, style)` from the state
   store, which updates DOM attributes + cache + reactive
   state synchronously, then fires
   `app.supabase.updateSettings` fire-and-forget for server
   persistence.
-- **Usage pane on-open fetch** — nothing runs at boot. An
+- **Usage pane on-open fetch** - nothing runs at boot. An
   `$effect` in `Settings.svelte` watches `group`: when the user
   lands on the Usage tab AND the cached data is null OR older
   than `USAGE_STALE_MS` (15 minutes), it calls `refreshUsage`
@@ -426,7 +426,7 @@ every update) so it's covered here rather than in its own file.
   reactive `usage` store, so a re-open within the staleness
   window shows the cached numbers without a loading flash; an
   open after the window re-fetches automatically. User-picked
-  custom date ranges bypass the store entirely — a second
+  custom date ranges bypass the store entirely - a second
   `usageSource = 'custom'` branch fetches into component-local
   state so a non-default fetch doesn't evict the cached default
   view. The Refresh button routes through whichever source
@@ -444,15 +444,15 @@ every update) so it's covered here rather than in its own file.
   state, and it must not hold up the chart); that is also the retry
   path after a failed auto-load, since `refreshKeyUsage` clears the
   error that `shouldAutoRefreshKeyUsage`'s guard trips on.
-- **Security pane submit** — `changeAuthPassword(current, new)` in
+- **Security pane submit** - `changeAuthPassword(current, new)` in
   supabase.ts (rotates the Supabase login). Settings catches errors
   and displays them inline.
 
 ## Data model
 
-- **`profiles.settings`** — JSONB column. No per-field schema.
+- **`profiles.settings`** - JSONB column. No per-field schema.
   Known keys today:
-  - `modelProfiles`: `ModelProfile[]` — the user's named model
+  - `modelProfiles`: `ModelProfile[]` - the user's named model
     configurations, in display order. Each profile is `{id, name,
     modelId, thinking, verbosity, isDefault}` plus a capability
     snapshot (`contextWindow`, `supportsReasoning`, `supportsVision`,
@@ -465,7 +465,7 @@ every update) so it's covered here rather than in its own file.
     this key also clears the legacy pre-profile keys (`defaultModel`,
     `tierModels`, `defaultReasoningEffort`, `defaultVerbosity`) from
     the blob.
-  - `imageModel`: `string` — Venice text-to-image model id for the
+  - `imageModel`: `string` - Venice text-to-image model id for the
     `image` tool. A bare id, not a snapshot: the only consumer is
     the server-side tool, which reads it at generation time. Absent means
     fall back to `VENICE_DEFAULT_IMAGE_MODEL`. A non-empty string survives
@@ -494,14 +494,14 @@ every update) so it's covered here rather than in its own file.
 
   `coerceSettings` in `supabase.ts` validates on read, dropping
   unknown / mistyped fields.
-- **`localStorage['nak:theme:v1']`** — `<mode>|<accent>|<style>`
+- **`localStorage['nak:theme:v1']`** - `<mode>|<accent>|<style>`
   (pre-style caches carry two fields; the reader defaults the third).
   Non-secret cache used by the inline boot script in
   `index.html` to avoid flash-of-wrong-theme on first paint.
-- **`localStorage['nak:config:v2']`** — plaintext JSON holding the
+- **`localStorage['nak:config:v2']`** - plaintext JSON holding the
   Supabase URL + publishable key (neither is a secret). The Keys
   pane overwrites it on save. See `./auth-session.md`.
-- **Reactive state** — `app.modelProfiles`,
+- **Reactive state** - `app.modelProfiles`,
   `app.colorMode`, `app.accent`, `app.systemPrompts`. Seeded
   to defaults on `activate()` (`modelProfiles` to
   `seedModelProfiles()`); overwritten from
@@ -510,78 +510,77 @@ every update) so it's covered here rather than in its own file.
 
 ## Contracts
 
-- `getSettings(): Promise<UserSettings>` — reads the JSONB blob
+- `getSettings(): Promise<UserSettings>` - reads the JSONB blob
   and coerces. Missing row returns an empty object; unknown
   keys are dropped.
 - `updateSettings(patch: Partial<UserSettings>):
-  Promise<UserSettings>` — scrubs unknown keys and validates each
+  Promise<UserSettings>` - scrubs unknown keys and validates each
   known field, then applies the patch atomically via the
   `merge_profile_settings` RPC (one server-side UPDATE, no
   read-then-write). A `patch[field] === undefined` (or an empty
   profile string) deletes that field; a present-but-invalid value
   is ignored so it neither writes garbage nor clears the existing
   value. Returns the coerced post-merge blob.
-- `updateActiveSessions(mutate): Promise<UserSettings>` — the ONLY
+- `updateActiveSessions(mutate): Promise<UserSettings>` - the ONLY
   way to write the `activeSessions` map (shopping trip, cooking
   sessions): fresh `getSettings` read, caller's mutator folds in its
-  change, `updateSettings` write. The fresh read is load-bearing -
-  the whole map is one settings key and the merge RPC is shallow
+  change, `updateSettings` write. The fresh read is load-bearing - the whole map is one settings key and the merge RPC is shallow
   (top-level keys only), so writing a map read earlier would clobber
   a session another surface wrote in between.
 - `updateSystemPrompts(prompts: SystemPrompt[]): Promise<void>`
-  — replaces the `systemPrompts` array wholesale (system-prompt
+  - replaces the `systemPrompts` array wholesale (system-prompt
   editing is a full-form save, not per-prompt). Array order is
   significant - it is the order the Custom prompts pane and the chat
   composer's prompt toggles render in, so a drag-reorder is just another
   wholesale write of the reordered array.
-- `setTheme(mode, accent)` — applies to DOM, caches locally,
+- `setTheme(mode, accent)` - applies to DOM, caches locally,
   writes reactive state. Does NOT persist to Supabase; callers
   that want server persistence must also call
   `updateSettings`.
-- `changeAuthPassword(current, new)` (supabase.ts) — re-verifies
+- `changeAuthPassword(current, new)` (supabase.ts) - re-verifies
   the current password by re-signing in, then rotates the Supabase
   login via `updateUser`. This is the only password rotation left;
   the local config has none.
-- `applyTheme(mode, accent, style)` — writes three data attributes
+- `applyTheme(mode, accent, style)` - writes three data attributes
   (`data-theme`, `data-accent`, `data-style`) to `<html>`. CSS
   reacts via attribute selectors. The terminal style's CSS lives in
   two `styles.css` sections: token overrides ("Terminal style") and
   a small set of scoped rules ("Terminal style: component deltas").
-- `effectiveMode(mode)` — collapses `'system'` to `'light'` or
+- `effectiveMode(mode)` - collapses `'system'` to `'light'` or
   `'dark'` via `matchMedia('(prefers-color-scheme: dark)')`.
 
 ## Theme lifecycle
 
-1. **Pre-paint boot** — the inline script in `index.html` reads
+1. **Pre-paint boot** - the inline script in `index.html` reads
    `nak:theme:v1`, parses it, and writes `data-theme` +
    `data-accent` + `data-style` to `<html>` before any CSS loads. This
    prevents flash-of-wrong-theme on refresh.
-2. **Reactive seed** — `state.svelte.ts` reads the same cache
+2. **Reactive seed** - `state.svelte.ts` reads the same cache
    via `readCachedTheme()` into `app.colorMode` / `app.accent`.
-3. **Supabase override** — `Chat.svelte`'s `refreshSettings`
+3. **Supabase override** - `Chat.svelte`'s `refreshSettings`
    pulls the server version after session lands and calls
    `setTheme(settings.colorMode, settings.accent)` if
    different. If the user changed theme on another device,
    this is where the update propagates in.
-4. **User picks a new mode/accent** — `setTheme` updates DOM +
+4. **User picks a new mode/accent** - `setTheme` updates DOM +
    cache + reactive state synchronously; Settings also fires
    `updateSettings` for server persistence.
-5. **System-mode listener** — if `colorMode === 'system'`, an
+5. **System-mode listener** - if `colorMode === 'system'`, an
    `App.svelte` `matchMedia` listener re-applies the theme
    when the OS preference flips (without changing the stored
    `colorMode` value, which stays `'system'`).
 
 ## Interactions with other features
 
-- **Auth-session** — the Keys pane overwrites the plaintext
+- **Auth-session** - the Keys pane overwrites the plaintext
   config via `saveConfig` (local only); the Security pane rotates
   the Supabase login via `changeAuthPassword` (Supabase only). See
   `./auth-session.md`.
-- **Chat** — chat reads the model profiles and every AI-pane
+- **Chat** - chat reads the model profiles and every AI-pane
   setting (`modelProfiles`, `systemPrompts`, the About-you fields)
   from the state store. Settings writes those values. See
   `./chat.md`.
-- **Architecture** — the reactive state store
+- **Architecture** - the reactive state store
   (`state.svelte.ts`) is the bridge: Settings writes setters,
   other features read the corresponding `app.*` field. See
   `./architecture.md`.
@@ -594,7 +593,7 @@ every update) so it's covered here rather than in its own file.
   `updateActiveSessions` in `supabase/settings.ts` for the
   read-modify-write every session-map writer must use. Rides the
   same coercer + merge-RPC contract as every other field.
-- **Build & deploy** — the About pane surfaces the commit SHA +
+- **Build & deploy** - the About pane surfaces the commit SHA +
   build time that `vite.config.ts` inlines via `define`, and
   drives the same `applyUpdate()` that UpdateBanner calls. See
   `./build-deploy.md` for how the SW update-prompt pipeline is
@@ -624,8 +623,7 @@ every update) so it's covered here rather than in its own file.
     the only two Save buttons in the modal.
   - **AI -> About you -> Timezone** autosaves on `change` like the
     other free-form text inputs, but validates the IANA zone in
-    `normalizeTimezone()` on commit (blur/Enter), not on `input` -
-    so a partially-formed zone like `America/` surfaces one error
+    `normalizeTimezone()` on commit (blur/Enter), not on `input` - so a partially-formed zone like `America/` surfaces one error
     when committed rather than mid-typing. It is also the one text
     field seeded with a value it has not persisted (the
     browser-detected zone), so it renders an amber "no timezone set
@@ -651,7 +649,7 @@ every update) so it's covered here rather than in its own file.
   client-side blob read before the write.
 - **`setTheme` does not persist.** It writes local state +
   DOM + cache; server persistence is the caller's job. This
-  is on purpose — the Appearance pane calls both; any
+  is on purpose - the Appearance pane calls both; any
   future consumer that wants only the live-apply part (e.g.
   a theme preview that reverts on cancel) can use `setTheme`
   without dragging in a server round-trip.
@@ -676,8 +674,8 @@ every update) so it's covered here rather than in its own file.
 
 ## Where to go next
 
-- `./auth-session.md` — the local-config and session side of
+- `./auth-session.md` - the local-config and session side of
   the Keys and Security panes.
-- `./chat.md` — the consumer of every AI-pane setting.
-- `./architecture.md` — where the reactive state store sits
+- `./chat.md` - the consumer of every AI-pane setting.
+- `./architecture.md` - where the reactive state store sits
   in the boot flow.

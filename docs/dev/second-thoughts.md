@@ -46,8 +46,7 @@ Worked example (the case this feature must not regress). User has
 asthma; days later, in a THREAD THAT NEVER MENTIONS IT, asks "do any
 Colorado fires threaten Colorado Springs?" The model correctly weaves
 in an N95 precaution keyed to the asthma history. The reviewer sees no
-asthma anywhere - not in the exchange, not in the background window -
-so it may twinge: "the user didn't mention asthma - projection?" That
+asthma anywhere - not in the exchange, not in the background window - so it may twinge: "the user didn't mention asthma - projection?" That
 is the reflex working, and the deliberation, with the full history,
 answers "warranted - stand by it." Suppressing the twinge entirely
 would blind the reflex to real projection; letting the reflex *rewrite*
@@ -114,8 +113,7 @@ from topic A to topic B, the answer legitimately carries an A detail
 forward, and a reviewer who can only see the B exchange reports "I
 referred to A but there is no evidence of A." Every such doubt is
 noise, and noise is what makes the panel worth ignoring. The background
-block turns those into `conviction` while leaving genuine projection -
-a reference to something in NEITHER block - still flaggable, though the
+block turns those into `conviction` while leaving genuine projection - a reference to something in NEITHER block - still flaggable, though the
 prompt tells the reviewer to assume unshown-but-uncontradicted material
 came from context it cannot see (cross-thread memory, samskara, stored
 notes) and to doubt only an outright CONTRADICTION of what the user
@@ -158,8 +156,7 @@ decision-model conversion (2026-11-19): an earlier chat pick
 produced usable verdicts on ~40% of turns; the decision model
 emits no chain to leak, and the verdict lands in ~360ms instead of
 the ~5-12s the chat call took. The doubt NOTE (the one part a
-decision model cannot produce) is still a chat completion -
-`z-ai-glm-5-3-flash` (`NOTE_MODEL`) with the thinking pass
+decision model cannot produce) is still a chat completion - `z-ai-glm-5-3-flash` (`NOTE_MODEL`) with the thinking pass
 disabled (the pin is load-bearing: the model can reason) - and
 runs ONLY on doubt verdicts; conviction writes an empty note and
 skips the call. Persisted notes pass a shape check before the
@@ -218,8 +215,7 @@ cohort and bury the refinement's own `<think>` doubt.
 `streamCtx.priming.skipPriming` (`venice.ts`) -> the `/stream` body
 (`index.ts`) -> `PrimingInputs.skipPriming` -> `runServerPriming`,
 which routes the turn to `runRefinementPriming` instead of the
-standard stage. The refinement is no longer the flag's only caller -
-the quick-send button shares it, without a doubt note, so its turn
+standard stage. The refinement is no longer the flag's only caller - the quick-send button shares it, without a doubt note, so its turn
 runs nothing at all (see [`prompt-augmentation.md`](./prompt-augmentation.md),
 "Deliberate full skips").
 
@@ -281,8 +277,7 @@ and fires the RPC best-effort for persistence across reload / device.
 
 ## Files
 
-- `supabase/functions/venice/agents/second_thoughts.ts` -
-  `secondThoughtsOnTurnTail`, the reviewer: the turn-slice +
+- `supabase/functions/venice/agents/second_thoughts.ts` - `secondThoughtsOnTurnTail`, the reviewer: the turn-slice +
   background loader (`loadTurnContext`), the two fenced serializers
   (`serializeExchange`, `serializeBackground`), the provenance
   preservers (`extractUrls`, `verifiedQuotes`), the system prompt, the
@@ -439,8 +434,7 @@ composition + wiring.
   nothing. The assistant may be quoting the user, or a paraphrase may
   have defeated the substring match, and a "these quotes were NOT
   found" line would manufacture exactly the doubt this feature is
-  trying to stop. Only whitespace is normalized before matching -
-  anything looser starts confirming quotes no tool returned, which is
+  trying to stop. Only whitespace is normalized before matching - anything looser starts confirming quotes no tool returned, which is
   worse than confirming none.
 - **Prior turns' tool results are gone, but their URLs are not.** A
   turn that cites a page found two turns ago has no tool row in the
@@ -474,8 +468,7 @@ composition + wiring.
   the payload if the echo missed it; no-op otherwise. The DB row is
   always correct, so a still-slower reviewer just needs a manual
   refresh. The apply gate is SHARED with the B8/B9 clarity chip (the
-  `rowCarriesDecisionPayload` predicate): either payload re-enters -
-  on a rewrite turn the chip rides the ORIGINAL row while the verdict
+  `rowCarriesDecisionPayload` predicate): either payload re-enters - on a rewrite turn the chip rides the ORIGINAL row while the verdict
   rides the rewrite row, so a verdict-only apply gate would silently
   drop the chip. See `./clarity.md`.
 - **A doubt on an OLD assistant row has no button** - the refinement
@@ -508,7 +501,7 @@ from.
   original, the human-gated button is the right permanent home and this
   is never built.
 - **The bias-profile half of the emergent loop.** The samskara half is
-  BUILT: doubt verdicts ride the assimilator payload and colour
+  BUILT: doubt verdicts ride the assimilator payload and color
   substrate (see Interactions), so learned doubt patterns can reach the
   compound summary and future mints on their own. Still deferred:
   feeding embarrassment events into the bias profile so the model's

@@ -1,33 +1,40 @@
 # Settings overview
 
 Everything configurable lives behind the gear icon in the drawer
-footer. The panes are ordered by how close their subject is to you:
+footer (the drawer is the panel that lists your conversations). The
+panes are ordered by how close their subject is to you:
 the app itself first, then how Nak looks and what it remembers, then
 the assistant, then your account and credentials at the end. Each
-pane saves on its own.
+pane saves on its own: change a setting and it's saved - there is
+no Save button to hunt for.
 
 ## Opening settings
+
+Click the **gear icon** at the bottom of the drawer (the panel that
+lists your conversations). The Settings window opens over the app;
+click outside it or press `Escape` to close.
 
 ## The panes
 
 ### About
 
-Shows which build of Nak your browser is running — a short commit
-fingerprint plus the date and time the build was produced — and
-whether a newer deploy is available.
+Shows which build of Nak your browser is running - a short version
+code plus the date and time the build was produced - and
+whether a newer version is available.
 
-- **Version** is the seven-character commit hash of the build you're
-  running. The same string that identifies the commit on GitHub.
+- **Version** is the seven-character code identifying the exact
+  build you're
+  running. The same string identifies it on GitHub.
 - **Built** is the timestamp the build step ran (not when you
   installed it). Useful for answering "is this build from today?".
 - **Status** shows "Up to date" most of the time and flips to
-  "Update available" when a new deploy has landed.
-- **Check for updates** asks the service worker to look for a fresh
-  deploy without reloading. If one's found, the button flips to
+  "Update available" when a new version has been published.
+- **Check for updates** looks for a new version without reloading.
+  If one's found, the button flips to
   **Reload to update** and a matching banner appears in the
   top-right of the window.
 
-You don't usually need to open this pane to get the prompt — the
+You don't usually need to open this pane to get the prompt - the
 top-right banner appears on its own when a new version is ready.
 This pane is just the way to check on demand, or to confirm which
 build you're actually running if a feature seems missing.
@@ -158,34 +165,34 @@ label (e.g. `72k`, `1.2M`), and a pill with the billed amount.
   blue-green-red scale, but by **dollars spent** rather than
   tokens. This is a second, independent read: a cheap-but-chatty
   model (long green bar) can carry a blue-bordered pill, while an
-  expensive-but-terse one (short bar) shows a red-bordered pill -
-  so the row that *cost* the most pops even when it isn't the row
+  expensive-but-terse one (short bar) shows a red-bordered pill - so the row that *cost* the most pops even when it isn't the row
   that produced the most tokens.
 - The last 7 days are fetched the first time you open this pane
   in a session and cached for 15 minutes; opening it again after
   that triggers a fresh fetch automatically. Change the dates and
   click **Refresh** to re-fetch a custom range. The whole snapshot
   arrives in a single request, so the **Refresh** button shows a
-  brief `Loading…` and the numbers land together.
+  brief "Loading..." and the numbers land together.
 - Next to each currency's total spend pill sits a dashed-outline
   `$X/day` pill that divides the total by the inclusive day count
   of the picked range. A weeklong window's spend reads both as the
   headline figure and as the daily run rate it implies.
 - Spend is always dollar-formatted, e.g. `$0.07`. Rows billed in
   DIEM credits instead of cash render as muted/grey pills so your
-  eye skips past them to the cash charges — hover for a tooltip
+  eye skips past them to the cash charges - hover for a tooltip
   that says the credits paid for the row. If you're on a mixed
   plan, a given model can show up twice, once per currency.
-- Models that rounded to under a cent in this range are hidden —
-  the dust rows didn't add signal and produced `$0.00` cells that
-  looked like bugs.
+- Models that rounded to under a cent in this range are hidden -
+  showing rows that always say `$0.00` would look like a bug, not
+  information.
 - Numbers come from Venice's beta billing analytics, which Venice
   caches for about 10 minutes - so a just-sent message may not
   appear immediately.
 
 ### Security
 
-Rotates the password you use to sign in to your Supabase account.
+- **Change password** - the form here is where you change the
+  password you use to sign in to your Supabase account.
 Nak re-verifies your current password before updating, then calls
 Supabase to set the new one. The form requires the current
 password and enforces an 8-character minimum on the new one.

@@ -65,8 +65,7 @@ below structural rather than checked.
 forking" section) resolves a thread's full transcript: walk the
 ancestor chain, take each ancestor's segment up to the fork point
 its child recorded, then the thread's own whole segment, ordered
-(segment depth, position). It returns `setof public.messages` -
-rows verbatim, each carrying its OWNING thread_id, so callers tell
+(segment depth, position). It returns `setof public.messages` - rows verbatim, each carrying its OWNING thread_id, so callers tell
 inherited prefix from owned tail by comparing against the id they
 asked for.
 
@@ -132,8 +131,7 @@ UI, two entry points into the same primitive:
   rows, whose sentinel ids have no DB row to fork from. User rows
   get the button directly in Chat.svelte (next to delete-from-here);
   terminal assistant rows get it via an optional `onFork` prop on
-  the assistant body component, passed only when the row qualifies -
-  a tool-carrying assistant row never offers it (fork at the round's
+  the assistant body component, passed only when the row qualifies - a tool-carrying assistant row never offers it (fork at the round's
   closing assistant row instead).
 
 Hovering the card button outlines every row after the fork point
@@ -385,14 +383,12 @@ what a sweep did; run it ad hoc with
   fork indicator, the delete gesture, the realtime hidden-as-delete
   handler, message ordering.
 - **User message editing**
-  ([`./user-message-editing.md`](./user-message-editing.md)) -
-  "Fork and edit" uses `forkThread` with `markTitle: false`;
+  ([`./user-message-editing.md`](./user-message-editing.md)) - "Fork and edit" uses `forkThread` with `markTitle: false`;
   the fork point is `deleteForkAnchor` (the message before the
   user message, not at it). "Edit" (destructive) uses the
   shared-region test to gate the dropdown - shared rows offer
   only "Fork and edit."
-- **Exchange** ([`./exchange.md`](./exchange.md)) -
-  `mergeMessagesById` is segment-aware: inherited prefix rows keep
+- **Exchange** ([`./exchange.md`](./exchange.md)) - `mergeMessagesById` is segment-aware: inherited prefix rows keep
   resolver order; only own-segment rows position-sort.
 - **Attachments / file storage**
   ([`./attachments.md`](./attachments.md),

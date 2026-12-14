@@ -1,35 +1,63 @@
 # Threads
 
-Every conversation is a thread. The left-hand drawer lists them —
-pinned at the top, recent below, archived underneath. This page covers
-how to organize, rename, and clean up threads.
+Every conversation is a thread. The left-hand drawer lists them -
+recent conversations first, older ones below, archived at the
+bottom. This page
+covers how to organize, rename, and clean up threads.
 
 ## Creating a new thread
 
+Click **New conversation** at the top of the drawer, type a message,
+and send it. A conversation also starts implicitly the first time
+you send a message from the brand-new-chat screen.
+
 ## The drawer layout
 
-## Pinning a thread
+The drawer is a panel listing your conversations. From top to
+bottom:
+
+- a search box and a **Topics** filter (see
+  [Filtering by topic](#filtering-by-topic) below);
+- the **Recent** section - conversations with activity in the last
+  while;
+- the **Older** section - everything else still active;
+- the **Archive** section at the bottom - conversations you've
+  archived, collapsed until you open it.
 
 ## Renaming a thread
 
-New threads start with a placeholder title ("New conversation"). The
+New conversations start with a placeholder title ("New
+conversation"). The
 assistant names them for you as part of its first reply - it picks a
-short topical title from whatever you actually asked about, looking
-past any opening pleasantry. If the topic of an ongoing thread shifts
+short topical title from whatever you actually asked about, skipping
+greetings and warm-ups. If the topic of an ongoing conversation
+shifts
 significantly later on, the assistant may rename it again to match
 what the conversation has become. You'll see a faded *Renamed to X*
 line in the transcript at the point where a rename happened.
 
-To rename a thread yourself, click its title in the top bar, type the
+To rename a conversation yourself, click its title in the top bar,
+type the
 new name, and press Enter (or click outside the input). A manual
-rename pins the title - once you've set it, the assistant won't
-overwrite your choice, even if the topic later changes. To go back to
-automatic titles on a thread you've renamed, there's currently no
-one-click option; you can rename it to a new title manually, but the
-assistant will still consider it pinned. File a request if this
-matters to you.
+rename locks the title - once you've set it, the assistant won't
+overwrite your choice, even if the topic later changes. To go back
+to
+automatic titles on a conversation you've renamed, there's currently
+no
+one-click option; you can rename it to a new title manually, but
+the
+assistant will still treat it as locked. If that matters to you,
+it's worth requesting as a feature - see the project README for
+where.
 
 ## Archiving and unarchiving
+
+Archiving tidies a conversation away without deleting it. Open the
+three-dot menu on its row and choose **Archive**: it disappears from
+the Recent and Older sections and lives in the drawer's **Archive**
+section at the bottom. You can still open it there, download it, or
+search for it. To bring it back, open its three-dot menu and choose
+**Restore** - it rejoins the normal list.
 
 ## Forking a thread
 
@@ -45,8 +73,7 @@ every list and from search, on all your devices.
 
 Under the hood the actual cleanup is deferred: a background sweep
 destroys the conversation's data within the hour, and a daily sweep
-reclaims any attached files' storage. You will not see any of this -
-a deleted conversation is gone from the moment you delete it. The
+reclaims any attached files' storage. You will not see any of this - a deleted conversation is gone from the moment you delete it. The
 deferral exists for conversation forking: when a conversation's
 early history is shared with another conversation, the shared part
 survives for as long as anything still builds on it.
@@ -81,8 +108,7 @@ draft, or while the Daily digest panel is open.
 ## Copying the conversation ID
 
 Next to the download button sits a copy button (two overlapping
-pages). Clicking it puts the conversation's internal ID - a UUID -
-on your clipboard. On a phone, the same action lives in the
+pages). Clicking it puts the conversation's internal ID - a UUID - on your clipboard. On a phone, the same action lives in the
 three-dot overflow menu as **Copy conversation ID**.
 
 This is handy when you need to point something outside the app at
@@ -114,8 +140,7 @@ drops off the list.
 Each active filter shows up as a pill below the dropdown. Click the
 **×** on a pill to remove that one topic from the filter without
 reopening the dropdown; **clear** removes all of them at once. The
-filter applies to the date-sorted list AND to search results -
-typing in the search box while a filter is active gives you "search
+filter applies to the date-sorted list AND to search results - typing in the search box while a filter is active gives you "search
 within these topics".
 
 A special `untagged` row at the top of the dropdown filters to
@@ -154,8 +179,8 @@ over from where things were left.
 
 ## Where to go next
 
-- [Search](./search.md) — find a specific thread.
-- [The chat interface](./chat.md) — what happens inside a thread.
+- [Search](./search.md) - find a specific thread.
+- [The chat interface](./chat.md) - what happens inside a thread.
 
 ---
 Back to the [index](./README.md).

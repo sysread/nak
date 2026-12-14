@@ -38,8 +38,7 @@ refinement record (kept for rationale) is
   `src/lib/edit-image-models-catalog.svelte.ts` - the `?type=inpaint`
   catalog coercion and its reactive store (twins of the generation
   pair).
-- `src/lib/ui/edit-image-picker.ts` + `src/screens/Settings.svelte` -
-  the picker primitives and the Settings -> AI pane section.
+- `src/lib/ui/edit-image-picker.ts` + `src/screens/Settings.svelte` - the picker primitives and the Settings -> AI pane section.
 - `src/lib/ui/generated-image.ts` - the dedicated image card's
   `IMAGE_TOOL_NAMES` set covering the combination tool.
 
@@ -96,13 +95,11 @@ The edit op resolves `profiles.settings.editImageModel` service-side
 (the picker's only consumer is the id), falling back to
 `firered-image-edit`. The default is mirrored in
 `src/lib/models/index.ts` as `DEFAULT_EDIT_IMAGE_MODEL`; the two
-copies exist because the edge bundle cannot import from src/lib -
-create them atomically, the mirror pattern's one historical failure
+copies exist because the edge bundle cannot import from src/lib - create them atomically, the mirror pattern's one historical failure
 was a comment pointing at a constant that did not exist. Upscale and
 background-remove use fixed models; no settings.
 
-One flat `maxImageUsd` cap (app_config) covers all four image ops -
-"max USD per image op". The edit check prices from
+One flat `maxImageUsd` cap (app_config) covers all four image ops - "max USD per image op". The edit check prices from
 `?type=inpaint`'s `pricing.inpaint.usd`; the upscale check is
 tier-aware (scale <= 2 bills at 2x, above at 4x). `bria-bg-remover`
 is not catalog-listed, so its cap check fails open like every

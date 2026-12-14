@@ -81,8 +81,7 @@ The app already has a Setup -> Import from JSON flow
 [`src/lib/config.ts`](../../src/lib/config.ts)) that accepts
 `{kind:"nak-config", version:2, supabaseUrl,
 supabasePublishableKey}`. `dev-start` writes exactly that shape, so the
-handoff needs no app code. It is a one-time act per browser -
-the local publishable key and the config file are stable across
+handoff needs no app code. It is a one-time act per browser - the local publishable key and the config file are stable across
 sessions:
 
 1. In the app (Vite is already running): Setup -> Import from
@@ -123,8 +122,7 @@ without sync's cloud-only steps (project resolution and the
 Pages-URL auth-allowlist merge have no local meaning). The
 re-apply is additive-idempotent, so a failure is non-fatal: the
 dev session keeps running and the next save retries. The
-destructive-change caveat carries over from the cloud sync model -
-a re-apply adds new objects but does not drop a column you removed
+destructive-change caveat carries over from the cloud sync model - a re-apply adds new objects but does not drop a column you removed
 from the file; that needs a wipe (`supabase stop --no-backup`).
 Frontend code is already live via Vite HMR; this brings the schema
 layer to the same immediacy.
@@ -197,8 +195,7 @@ layer to the same immediacy.
   property of any one function; `set local role` followed by a
   plain `select 1` is fine). Do not verify EXECUTE boundaries by
   role-switching locally. Check the catalog instead:
-  `select proname, proacl from pg_proc where proname = '<fn>'` -
-  the correct shape for a cron/service function is
+  `select proname, proacl from pg_proc where proname = '<fn>'` - the correct shape for a cron/service function is
   `{postgres=X/postgres,service_role=X/postgres}`.
 - **The cloud sync path is untouched.** `scripts/sync.mjs` and
   `mise run supabase-init` still target the linked project via

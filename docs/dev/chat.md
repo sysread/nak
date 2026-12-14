@@ -112,13 +112,13 @@ A chat turn goes:
 
 ## Entry points
 
-- **Send button / Enter** — `Chat.svelte`'s `send()` builds the
+- **Send button / Enter** - `Chat.svelte`'s `send()` builds the
   history, creates an `AbortController`, and calls
   `runChatLoop(opts)`. The composer read + attachment validation
   (`readComposerPayload`) and the user-row persist
   (`persistUserTurn`) are factored out of `send()` because the
   queued-message drain below produces identical rows through them.
-- **Quick send button** — the lightning bolt to the right of the send
+- **Quick send button** - the lightning bolt to the right of the send
   button. A normal turn with `quick: true` on `ExchangeContext`: the
   chat-loop packs `skipPriming: true` and omits the intuition/recall
   inputs, so the server's priming stage runs nothing (same skip path
@@ -157,8 +157,7 @@ A chat turn goes:
   deliberate stop is ALWAYS a first-class row rather than a bare
   user-message tail another device can't tell apart from a crash.
   A mid-tool-execution stop persists the in-flight tool's row with
-  an error envelope (no marker on the assistant row in that case -
-  the tool row already records the cancellation). The function
+  an error envelope (no marker on the assistant row in that case - the tool row already records the cancellation). The function
   emits an `END` event with `terminalKind: 'aborted'` so the
   browser knows the stop landed; `ChatLoopResult.interrupted` lets
   the UI suppress the "something went wrong" banner. The
@@ -179,35 +178,34 @@ A chat turn goes:
   work: completed tool rows and the partial answer persist exactly
   as a bare stop leaves them, and the queued user rows land after
   them.
-- **Draft creation** — "New thread" button creates an in-memory-
+- **Draft creation** - "New thread" button creates an in-memory-
   only `Thread` row (`isDraft: true`). It materializes to
   Supabase on first send; never written as an empty shell. This
   prevents the drawer from accumulating empty threads when the
   user hits "new" repeatedly.
-- **Realtime INSERT / UPDATE / DELETE** —
-  `subscribeToThreads(userId, handlers)` drives sidebar
+- **Realtime INSERT / UPDATE / DELETE** - `subscribeToThreads(userId, handlers)` drives sidebar
   consistency across devices. Each handler is a closure over
   `Chat.svelte`'s thread-list state.
-- **Realtime message inserts** — `subscribeToMessages(threadId,
+- **Realtime message inserts** - `subscribeToMessages(threadId,
   onInsert)` keeps an open thread in sync when another tab
   answers on it (rare, but we handle it). Dedup is by
   `Message.id` at the append site.
 
 ## Data model
 
-- **Threads** — `threads` table; `Thread` TS interface in
+- **Threads** - `threads` table; `Thread` TS interface in
   `supabase.ts`. Fields the chat loop reads: `id`, `model`,
   `reasoning_effort`, `verbosity`, `archived`.
   `created_at`/`updated_at` drive sidebar ordering. Drafts are
   never written to Supabase; the `isDraft?: boolean` app-local
   flag keeps them in memory only.
-- **Messages** — `messages` table with OpenAI-shape tool support.
+- **Messages** - `messages` table with OpenAI-shape tool support.
   Roles: `system | user | assistant | tool`. Columns the chat
   loop writes or reads: `content`, `tool_calls` (jsonb),
   `tool_call_id`, `name`, `model` (concrete Venice id captured at
-  send-time, not the profile id), `usage` (jsonb — Venice's
+  send-time, not the profile id), `usage` (jsonb - Venice's
   trailing `usage` SSE frame).
-- **Model profiles** — the user-defined named configurations in
+- **Model profiles** - the user-defined named configurations in
   `profiles.settings.modelProfiles` (`ModelProfile[]` in
   `models/index.ts`): name + Venice model id + default thinking +
   default verbosity + a capability snapshot, exactly one flagged
@@ -223,7 +221,7 @@ A chat turn goes:
   `seedModelProfiles()` in memory (one "Default" profile on
   z-ai-glm-5-3-flash, medium thinking, low verbosity). See
   [Settings](./settings.md).
-- **Reasoning effort** — the per-thread value is a `ThinkingLevel`
+- **Reasoning effort** - the per-thread value is a `ThinkingLevel`
   (`off` | low | medium | high), not a bare `ReasoningEffort`.
   Cascade `threads.reasoning_effort` (override) -> the profile's
   `thinking` default, resolved and split into wire knobs by
@@ -244,11 +242,11 @@ A chat turn goes:
   'reasoning_effort'"); that rides the same recovery, recorded under
   `'reasoning_effort'`. No UI control greys out for that record - the
   picker stays live and the edge function just strips the knob.
-- **Verbosity** — per-thread `threads.verbosity`, falling back to
+- **Verbosity** - per-thread `threads.verbosity`, falling back to
   the profile's `verbosity` default at send-time. Forwarded
   unconditionally as `text.verbosity` (OpenAI-shape: nested under
   the top-level `text` object, not a flat field). No capability
-  gate — most providers that don't honor the knob silently ignore
+  gate - most providers that don't honor the knob silently ignore
   it, but some model backends (GLM 5.x was the first observed)
   400 the whole request with "Extra inputs are not permitted,
   field: 'text'". Venice serves one model id from several upstream
@@ -277,17 +275,16 @@ A chat turn goes:
     `veniceComplete` helper (background agents, the browser's
     non-streaming completions proxy) does the same strip-and-retry
     but records nothing, so it pays the extra round-trip per call.
-    Only advisory knobs are in the droppable set — semantic fields (`tools`, `messages`) always
+    Only advisory knobs are in the droppable set - semantic fields (`tools`, `messages`) always
     surface as errors.
   - **Persistent memory (not for verbosity):** the orchestrator
     records each discovery in the global `model_feature_rejections`
-    table (model_id + feature, where feature is a wire field PATH -
-    `'reasoning_effort'`, or the dotted
+    table (model_id + feature, where feature is a wire field PATH - `'reasoning_effort'`, or the dotted
     `'venice_parameters.disable_thinking'`) and
     strips known-rejected features from the body at turn start
     (`feature-rejections.ts`), so the failing round-trip is paid
     once ever per model+feature, not per turn. Reads/writes are
-    best-effort and fail open — the runtime fallback still
+    best-effort and fail open - the runtime fallback still
     recovers if the table is unreachable. Staleness is accepted
     like the profile capability snapshots: a backend that later
     adds support stays stripped until the row is deleted by hand.
@@ -299,7 +296,7 @@ A chat turn goes:
 
   The verbosity controls (composer picker, Settings profile card)
   never disable.
-- **Usage** — `messages.usage` stores
+- **Usage** - `messages.usage` stores
   `{ prompt_tokens, completion_tokens, total_tokens }` from
   Venice. Sourced by passing `stream_options:
   { include_usage: true }` on the request; Venice emits a final
@@ -308,20 +305,19 @@ A chat turn goes:
 
 ## Contracts
 
-- `runChatLoop(opts): Promise<ChatLoopResult>` — opts must carry
+- `runChatLoop(opts): Promise<ChatLoopResult>` - opts must carry
   `venice`, `supabase`, `thread`, `userId`, `modelId`, `history`,
   `signal`, and optional `reasoningEffort`, `verbosity`,
   `handlers`. `history` is already in `VeniceMessage` shape
   (OpenAI roles, tool_calls, tool_call_id); the loop prepends its
   own system-prompt message each round and does NOT persist that
   prepend.
-- `toVeniceMessage(m: Message): VeniceMessage` — projection
+- `toVeniceMessage(m: Message): VeniceMessage` - projection
   between the DB row and the wire format. Handles the three
   shapes: plain text, assistant-with-tool-calls, and tool-result.
   Every feature that replays history should use this rather than
   building wire messages by hand; the shape is subtle.
-- `VeniceClient.streamChat(req): AsyncGenerator<StreamEvent>` -
-  the browser-side handle. POSTs to the venice edge function's
+- `VeniceClient.streamChat(req): AsyncGenerator<StreamEvent>` - the browser-side handle. POSTs to the venice edge function's
   `/stream` route and subscribes to the per-thread Broadcast
   channel; yields the function-published event union. Event
   kinds include text/reasoning deltas, tool_call (fires once
@@ -339,8 +335,7 @@ A chat turn goes:
   the streaming path. Edge-side agents never rode this method - they
   call Venice directly through the `veniceComplete` helper
   (`_shared/venice/complete.ts`), which stays.
-- The `veniceComplete` helper retries *transient* upstream failures -
-  an upstream 5xx or a connection drop - on a fixed
+- The `veniceComplete` helper retries *transient* upstream failures - an upstream 5xx or a connection drop - on a fixed
   `[500, 1500, 4000]ms` backoff before giving up, so a brief Venice
   hiccup no longer fails the whole call (auto-title, intuition,
   context recall, web_search, and the summary/topics/bias agents all
@@ -520,7 +515,7 @@ A chat turn goes:
 
 ## Interactions with other features
 
-- **Exchange** — the in-flight chat-turn state machine
+- **Exchange** - the in-flight chat-turn state machine
   (`ExchangeSlot`, `ExchangeStore`, the cross-device claim)
   lives in `src/lib/exchange/`. `Chat.svelte` owns one
   `ExchangeStore` plus a per-tab `holderId`; every "is this
@@ -542,8 +537,7 @@ A chat turn goes:
   live in [`./forking.md`](./forking.md) - read it before changing
   any of them.
 - **User message editing**
-  ([`./user-message-editing.md`](./user-message-editing.md)) -
-  the send path branches for `pendingDraftId` (draft promotion)
+  ([`./user-message-editing.md`](./user-message-editing.md)) - the send path branches for `pendingDraftId` (draft promotion)
   and `pendingEdit` (atomic edit via `replaceUserMessageContent`
   on the commit RPC); the edit dropdown on user messages; the
   `buildHistoryOnWire` draft filter and `buildEditHistoryOnWire`
@@ -557,16 +551,16 @@ A chat turn goes:
   `performToolCall` dispatches each call against its own (ported)
   tool registry, persists results as `role='tool'` rows, and echoes
   them back into the next round's request. See `./tools.md`.
-- **Memory (recall)** — `memory_recall` is a tool; the main model
+- **Memory (recall)** - `memory_recall` is a tool; the main model
   calls it whenever it judges prior memory context would help. The
   chat loop dispatches it like any other tool. See `./memory.md`.
-- **Conversation recall** — same: `conversation_recall` is a tool
+- **Conversation recall** - same: `conversation_recall` is a tool
   that drops into the same executor path. See
   `./conversation-recall.md`.
-- **Wiki / journal recall** — `wiki_recall` and `journal_recall`
+- **Wiki / journal recall** - `wiki_recall` and `journal_recall`
   are their per-layer counterparts; same executor path, dedicated
   sub-agents. See `./context-recall.md`.
-- **Umbrella `context` tool** — runs the deterministic three-layer
+- **Umbrella `context` tool** - runs the deterministic three-layer
   gather (`gatherContextIndex`) and returns a structured index
   (memory facts verbatim; conversations + wiki by id); the system
   prompt nudges the model to consider this first when it wants broad
@@ -582,19 +576,19 @@ A chat turn goes:
   above). The model reaches the store mid-turn through the
   `skills` combination tool. See `./tools.md` and
   [`./skills.md`](./skills.md).
-- **Summaries / journal** — no direct call; their triggers
+- **Summaries / journal** - no direct call; their triggers
   watch for a terminal assistant message newer than
   `last_summarised_msg_id`. The chat loop creates that
   assistant message; the background workers pick it up on
   their next poll. See `./summaries.md`.
-- **Reflection** — no direct call. The chat loop creates the
+- **Reflection** - no direct call. The chat loop creates the
   terminal assistant message that makes a thread eligible;
   the hourly reflection sweep (reflection's only driver)
   picks the thread up once its newest message is at least a
   calendar day old. Deliberately not tail-driven, so edits
   and retries any time before that sweep are what reflection
   sees. See `./memory.md`.
-- **Topics** — `Chat.svelte` owns the `selectedTopics` /
+- **Topics** - `Chat.svelte` owns the `selectedTopics` /
   `topicsVocabulary` state for the drawer's topic-filter
   dropdown and threads `selectedTopics` through the three
   bucket fetches + search + window-fetch. The realtime
@@ -602,14 +596,14 @@ A chat turn goes:
   topics column changes. The topics background worker
   populates `threads.topics`; the chat loop has no direct
   call path to it. See `./topics.md`.
-- **Settings** — `Chat.svelte` reads `app.modelProfiles` and
+- **Settings** - `Chat.svelte` reads `app.modelProfiles` and
   `app.systemPrompts` from the state store. Settings writes
   those values; `app.modelProfiles` feeds `resolveModelProfile` at
   send-time so an edited profile immediately drives the threads on
   it. System prompts configured as `enabledByDefault`
   seed the per-thread active set; per-thread toggles aren't
   persisted. See `./settings.md`.
-- **Auth-session** — the screen renders only after `activate()`
+- **Auth-session** - the screen renders only after `activate()`
   instantiates `app.supabase` + `app.venice`. A separate
   in-screen gate (`{:else if !session} <Auth />`) handles the
   Supabase auth step. See `./auth-session.md`.
@@ -815,8 +809,7 @@ A chat turn goes:
 - **Regenerate's replaced rows are deleted by the commit RPC, not
   the browser.** Regenerate-from-here anchors the new stream on the
   turn's original user message while the replace range - the old
-  assistant turn plus every later row, later user turns included -
-  stays in the DB so a failed re-roll can un-grey it without data
+  assistant turn plus every later row, later user turns included - stays in the DB so a failed re-roll can un-grey it without data
   loss. Those ids ride the `/stream` request as `supersededIds`
   (`ExchangeContext` -> `runChatLoop` -> `streamCtx` -> the request
   body, uuid-validated in `handleStream`) into
@@ -1026,8 +1019,7 @@ A chat turn goes:
   mid-stream collapse impossible because the next delta snapped it
   back open. A header click - or a click anywhere on the open body,
   which collapses it (guarded by `clickShouldCollapse` in
-  `src/lib/ui/collapse-click.ts` so drag-selections don't count) -
-  sets `slot.reasoningUserToggled`, which latches OFF every automatic
+  `src/lib/ui/collapse-click.ts` so drag-selections don't count) - sets `slot.reasoningUserToggled`, which latches OFF every automatic
   open/close for the rest of the round (the user's choice is law); it
   resets per round in `onAssistantPersisted`. While streaming the header carries two pills
   - elapsed-ms (frozen at `reasoningEndedAt`, the first answer delta)
@@ -1080,8 +1072,7 @@ A chat turn goes:
   needs to read that banner, and a fresh turn would both bury it and
   most likely fail the same way, so the queue survives as visible cards
   and drains at the tail of whichever later turn succeeds. And it
-  anchors the new exchange on the LAST queued row, not the first -
-  every entry becomes its own `role='user'` row, so anchoring on the
+  anchors the new exchange on the LAST queued row, not the first - every entry becomes its own `role='user'` row, so anchoring on the
   first would make the batch's own siblings trip
   `commit_assistant_message`'s newer-user-message conflict check.
 - **Drafts must not enter realtime state.** The draft's in-memory
@@ -1126,8 +1117,7 @@ A chat turn goes:
   at send-time and stays static across tool rounds within the
   same turn. Four layers:
 
-  1. **Baseline system prompt** (`buildSystemPrompt`) -
-     identity, voice, the uncertainty / anti-fabrication
+  1. **Baseline system prompt** (`buildSystemPrompt`) - identity, voice, the uncertainty / anti-fabrication
      protocol (admit the gap or close it with tools before
      answering; never invent citations or specifics to sound
      authoritative), recall framing, journal/wiki framing,
@@ -1148,8 +1138,7 @@ A chat turn goes:
      the score), and intuition synthesis. Each push is
      skipped when its source has nothing to say so we never
      burn tokens on empty `<think>` blocks.
-  4. **Per-turn metadata system message** (`buildMetadataSystemMessage`) -
-     a single system row composed once per turn, pinned at the
+  4. **Per-turn metadata system message** (`buildMetadataSystemMessage`) - a single system row composed once per turn, pinned at the
      TAIL of the request (after the conversation), carrying
      identity facts (user name + location when set), a
      wall-clock prose paragraph (local ISO 8601 + IANA zone +
@@ -1177,8 +1166,7 @@ A chat turn goes:
   metadata block carries a wall-clock timestamp that changes every
   turn, so positioned ahead of the conversation it shifted the
   first-differing byte to the top of the transcript and forced the
-  entire history to be re-encoded on every turn and every tool round -
-  the conversation never cached. Pinned after the conversation, the
+  entire history to be re-encoded on every turn and every tool round - the conversation never cached. Pinned after the conversation, the
   stable baseline + user-system + growing history form a cacheable
   prefix; only this small trailing block (plus the regenerated
   `<think>` priming, volatile turn-to-turn regardless) falls outside
@@ -1209,10 +1197,10 @@ A chat turn goes:
 
 ## Where to go next
 
-- `./tools.md` — the tool registry + two executors pattern.
-- `./memory.md` — recall is a tool invocation from here; this is
+- `./tools.md` - the tool registry + two executors pattern.
+- `./memory.md` - recall is a tool invocation from here; this is
   the other end of that wire.
-- `./components.md` — `<Markdown>`, `<ToolCalls>`,
+- `./components.md` - `<Markdown>`, `<ToolCalls>`,
   `<ContextRing>`, `<ReasoningPicker>` are all mounted here.
-- `./architecture.md` — the boot flow that gets us to this
+- `./architecture.md` - the boot flow that gets us to this
   screen.

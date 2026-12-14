@@ -48,8 +48,7 @@ Three moving parts:
   cycle also runs one batched decision call (clef-api) scoring each
   OPEN follow-up against the settled transcript ("does this
   conversation contain the outcome?"), and injects the verdicts as
-  an advisory `<followup_judge>` block in the reflection prompt -
-  evidence aimed at missed closes, never authority: the agent
+  an advisory `<followup_judge>` block in the reflection prompt - evidence aimed at missed closes, never authority: the agent
   verifies against the transcript and still writes the resolution
   line itself. Fail-open: no open follow-ups, judge failure, or an
   unusable answer composes the prompt byte-identical to the static
@@ -89,19 +88,16 @@ gather (never inferred by the smoothing model):
   `tests/followups.test.ts`.
 - `supabase/functions/venice/tools/followups.ts` - the combination
   tool impl (one op-switch def over list / save / close / dismiss),
-  b-strict throughout. The list op returns `{open, recently_closed}` -
-  the closed window is the create-side dedup evidence.
+  b-strict throughout. The list op returns `{open, recently_closed}` - the closed window is the create-side dedup evidence.
 - `src/lib/tools/followups.schema.ts` - the browser wire schema;
   `followupsToolbox` in `src/lib/tools/index.ts` (the list op rides
   the combo there).
-- `supabase/functions/venice/priming/context-recall.ts` -
-  `gatherFollowups` (the fourth arm: due pull + semantic union +
+- `supabase/functions/venice/priming/context-recall.ts` - `gatherFollowups` (the fourth arm: due pull + semantic union +
   lazy expiry) and `stampFollowupLedger` (the post-smoothing ask
   stamp), plus the `ContextIndexFollowup` shape. The gather/stamp
   timing contract is Deno-pinned in
   `supabase/functions/tests/followup-gather.test.ts`.
-- `supabase/functions/venice/priming/context-recall-smoothing.ts` -
-  the follow-up rules in the smoothing system prompt and
+- `supabase/functions/venice/priming/context-recall-smoothing.ts` - the follow-up rules in the smoothing system prompt and
   `renderFollowupBlock` (uncited, state-labelled).
 - `supabase/functions/venice/agents/context.ts` - the umbrella
   `context` tool's `followups` result array (the full open set,
@@ -285,14 +281,12 @@ written BEFORE the implementation:
   so the post-feature run has its comparison point.
 - [`followup-date-due`](../qa/use-cases/followup-date-due.md) - the
   off-topic due ask, the cooldown, expiry.
-- [`followup-inspector`](../qa/use-cases/followup-inspector.md) -
-  the always-present seedling pill and the follow-ups section of
+- [`followup-inspector`](../qa/use-cases/followup-inspector.md) - the always-present seedling pill and the follow-ups section of
   the shared inspector modal.
 
 ## Interactions
 
-- **Context recall** ([`context-recall.md`](./context-recall.md)) -
-  the fourth gather arm, the smoothing rules, the umbrella tool's
+- **Context recall** ([`context-recall.md`](./context-recall.md)) - the fourth gather arm, the smoothing rules, the umbrella tool's
   fourth array. Surfacing inherits context recall's triggers, cache,
   and feature gate.
 - **Memory** ([`memory.md`](./memory.md)) - reflection is the

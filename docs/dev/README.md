@@ -1,10 +1,10 @@
-# Nak — Developer Notes
+# Nak - Developer Notes
 
 Architecture, conventions, and per-feature deep-dives for
 people working on Nak itself. End-user documentation lives
 next door in [`../user/`](../user/README.md).
 
-These docs are GitHub-rendered only — they are not bundled
+These docs are GitHub-rendered only - they are not bundled
 into the app and don't appear in the in-app Help modal.
 The in-app manual covers user-facing behavior; this tree
 covers the implementation.
@@ -15,9 +15,8 @@ packaging tweak.
 
 Two overview docs frame the codebase, followed by one doc per
 coherent feature.
-Each feature doc follows a common pattern — Role, Files,
-Entry points, Data model, Contracts, Interactions, Gotchas —
-but the exact headings may vary slightly by feature.
+Each feature doc follows a common pattern - Role, Files,
+Entry points, Data model, Contracts, Interactions, Gotchas - but the exact headings may vary slightly by feature.
 The goal is consistency, not rigidity.
 
 The "Interactions" section is meant to fight rot: when two
@@ -32,16 +31,16 @@ changing a contract that other features depend on.
 
 ### Overview
 
-- [Architecture](./architecture.md) — boot flow, phase state
+- [Architecture](./architecture.md) - boot flow, phase state
   machine, background-job model, data-layer conventions, Venice
   adapter. The one doc to read first.
-- [Frontend organization](./frontend-organization.md) — how
+- [Frontend organization](./frontend-organization.md) - how
   UI logic splits between pure primitives in `src/lib/ui/`
   and Svelte composition in `src/components/`. Read before
   adding or refactoring anything under either directory.
-- [Components](./components.md) — the reusable Svelte
+- [Components](./components.md) - the reusable Svelte
   components screens compose.
-- [File storage](./file-storage.md) — how user file bytes are
+- [File storage](./file-storage.md) - how user file bytes are
   stored: private Storage buckets, signed-URL reads,
   `storage_path` pointers, and the server-side expiry / GC
   sweeps. Read before touching attachments, the Library, or
@@ -49,82 +48,82 @@ changing a contract that other features depend on.
 
 ### Core features
 
-- [Auth & session](./auth-session.md) — Supabase auth, the
+- [Auth & session](./auth-session.md) - Supabase auth, the
   plaintext local config, and session lifecycle.
-- [Chat](./chat.md) — chat screen + chat-loop + models +
+- [Chat](./chat.md) - chat screen + chat-loop + models +
   realtime thread list.
-- [Exchange](./exchange.md) — per-thread streaming state
+- [Exchange](./exchange.md) - per-thread streaming state
   (`ExchangeSlot` / `ExchangeStore`) and the cross-device
   "this device is producing the response" claim
   (`ThreadClaimCoordinator` + the `threads.response_holder_id`
   / `response_claim_expires_at` columns).
-- [Conversation forking](./forking.md) — explicit message
+- [Conversation forking](./forking.md) - explicit message
   positions, the segment/forest data model, the
   thread_transcript resolver, hidden threads (delete = hide),
   and the fork GC.
-- [User message editing](./user-message-editing.md) — the
+- [User message editing](./user-message-editing.md) - the
   edit dropdown on user messages (destructive Edit + Fork and
   edit), the draft message lifecycle, and the atomic edit via
   `commit_assistant_message`.
-- [Attachments](./attachments.md) — per-message file
+- [Attachments](./attachments.md) - per-message file
   attachments, Venice text-parser integration, and the
   expiration worker.
-- [Tools](./tools.md) — the browser-side toolbox catalog +
+- [Tools](./tools.md) - the browser-side toolbox catalog +
   the edge-side dispatch (chat tools and agent loops).
 - [Image editing](./image-editing.md) - the image tool's edit /
   upscale / remove_bg ops: Venice image-edit wire
   helpers, the shared `_image_ops` machinery, edit-model selection +
   caps, and the attachment provenance split.
-- [MCP integrations](./mcp-integrations.md) — remote MCP
+- [MCP integrations](./mcp-integrations.md) - remote MCP
   server connections: OAuth discovery + DCR + PKCE, per-user
   token storage, dynamic toolbox popup, edge-side dispatch,
   daily catalog refresh sweep, and the Settings Integrations
   pane.
-- [Memory](./memory.md) — `memories` store + reflection
+- [Memory](./memory.md) - `memories` store + reflection
   agent + memory recall.
-- [Wiki](./wiki.md) — flat encyclopedic articles about
+- [Wiki](./wiki.md) - flat encyclopedic articles about
   the user, the autonomous wiki agent, the per-article
   manual update flow, the `wiki_*` tools, and the Wiki
   drawer tab.
-- [Skills](./skills.md) — the `skills` store + the first
+- [Skills](./skills.md) - the `skills` store + the first
   combination tool + the per-turn skills index + the Skills
   drawer tab: reusable task guidance the user and the chat
   model both maintain.
-- [Conversation digest](./conversation-digest.md) — the daily
+- [Conversation digest](./conversation-digest.md) - the daily
   per-user recap of a day's conversations: the timezone day-gated
   claim RPC, the hourly digest sweep agent, the
   `conversation_digests` table, and the Daily digest panel on the
   Chats tab.
-- [Cookbook](./cookbook.md) — `recipes` store + Cooklang
+- [Cookbook](./cookbook.md) - `recipes` store + Cooklang
   parser + the recipe_* tools + the Cookbook panel and
   drawer tab.
-- [Grocery list](./grocery-list.md) — the `grocery_products` /
+- [Grocery list](./grocery-list.md) - the `grocery_products` /
   `grocery_list_entries` / `grocery_sections` store (durable
   product catalog + list-membership events), the Groceries drawer
   tab (all-items browse sidebar + section-card shopping panel),
   the ingredient-checkbox bridge from recipes, the name-aware
   recipe-edit invalidation trigger, shopping trips with the
   In-cart section, and the item-photo bucket plus its GC sweep.
-- [Library](./library.md) — persistent uploaded documents:
+- [Library](./library.md) - persistent uploaded documents:
   the `documents` table (whole extracted text, no chunking - the
   chunked schema is retired), the Storage
   bucket for originals, browser-side extraction,
   exact regex search over the extracted text, the `docs`
   combination tool, and
   the Library drawer tab + panel.
-- [Offline cache](./offline-cache.md) — the per-device IndexedDB
+- [Offline cache](./offline-cache.md) - the per-device IndexedDB
   mirror of favorited articles and favorited/upcoming recipes, the
   reconcile + read-through that keeps it fresh without evicting on a
   network blip, and the offline indicator. Read before touching the
   wiki/recipe read paths or the connectivity UI.
-- [Conversation recall](./conversation-recall.md) — recall
+- [Conversation recall](./conversation-recall.md) - recall
   over thread summaries.
-- [Context recall](./context-recall.md) — topic-boundary
+- [Context recall](./context-recall.md) - topic-boundary
   recall pipeline. Fires on the same triggers as intuition,
   fans out to the memory-recall and conversation-recall
   agents in parallel, stitches their notes into one
   `<think>`-tagged priming block.
-- [Follow-ups](./followups.md) — pending questions the model
+- [Follow-ups](./followups.md) - pending questions the model
   saves for itself ("ask how the lasagna turned out") so later
   conversations treat unknown outcomes as unknown; surfaces
   semantically and date-due through the context-recall gather,
@@ -135,77 +134,77 @@ changing a contract that other features depend on.
   memories, recipes) plus the drawer's topic-filter dropdown.
 - [Auto-title](./auto-title.md) - server-side curation unit
   that fills in titles for threads still on the placeholder.
-- [Embeddings](./embeddings.md) — the server-side embed
+- [Embeddings](./embeddings.md) - the server-side embed
   backfill (pg_cron + the venice function) plus the canonical
   claim-RPC pattern.
-- [Samskara](./samskara.md) — the chat model's progressively-
+- [Samskara](./samskara.md) - the chat model's progressively-
   built predictive model of the user. Substrate compounds into
   samskaras, and the strongest feed a prose summary that lives
   always-on in the system prompt; mints surface as a subtle
   bottom-right mood pill.
-- [Clarity](./clarity.md) — the settings-gated quality loop behind
+- [Clarity](./clarity.md) - the settings-gated quality loop behind
   the Clear writing toggle: the positive baseline block (chat + wiki
   prompts), the composite post-message judge (clarity + smoothing
   scores, with the samskara-built per-user rubric), and the
   auto-rewrite posted as a second message below the original.
-- [Intuition](./intuition.md) — the subconscious layer. A
+- [Intuition](./intuition.md) - the subconscious layer. A
   perception agent + five drives + a synthesis agent that
   produces a `<think>`-tagged internal monologue, injected
   ahead of the next completion. Cached per-thread; refreshed
   on title changes, mood-band shifts, and a staleness fuse.
-- [Second thoughts](./second-thoughts.md) — the post-game
+- [Second thoughts](./second-thoughts.md) - the post-game
   metacognitive twin of intuition. A fast reviewer (thinking
   pass disabled)
   runs in the completed-turn tail, re-reads the answer over a
   narrow turn slice, and writes a per-message doubt verdict;
   a doubt surfaces a panel + a user-triggered refinement that
   appends a reconsidered answer. Deferred: automatic correction.
-- [Bias profile](./bias-profile.md) — silent server-side pipeline
+- [Bias profile](./bias-profile.md) - silent server-side pipeline
   (hourly cron sweep in the venice function) that analyzes past
   conversations for cognitive biases and
   System-1 heuristics, aggregates evidence via a Bayesian
   Beta-Binomial posterior with recency decay, and injects
   compensation guidance for the strongest-evidence biases into
   the main chat LLM's system prompt.
-- [Diagnostic pills](./diagnostic-pills.md) — the shared
+- [Diagnostic pills](./diagnostic-pills.md) - the shared
   bottom-right glance column (recall / intuition / bias /
   samskara mood / intents) and its mobile drop-up twin. One
   registry + one component drive both surfaces; read before
   adding a pill or touching either layout.
-- [Prompt augmentation](./prompt-augmentation.md) — the
+- [Prompt augmentation](./prompt-augmentation.md) - the
   cross-feature contract for everything that shapes one chat
   turn: the injection order of the bias appendix + the
   context-recall / samskara / intuition `<think>` chain + the
   per-turn metadata block, plus freshness, failure degradation,
   and observability rules. The spec `chat/loop.ts` implements.
-- [Settings](./settings.md) — the settings modal +
+- [Settings](./settings.md) - the settings modal +
   `profiles.settings` JSONB + theme.
-- [Help](./help.md) — in-app rendering of `docs/user/`.
-- [Logging](./logging.md) — the `createLogger` surface, the
+- [Help](./help.md) - in-app rendering of `docs/user/`.
+- [Logging](./logging.md) - the `createLogger` surface, the
   in-app log drawer, and the edge-to-main log relay.
-- [Edge function auth](./edge-function-auth.md) — the b-strict
+- [Edge function auth](./edge-function-auth.md) - the b-strict
   service-role client model for the venice edge function, and
   why streaming turns can't rely on the user's session JWT.
 
 ### Build & deploy
 
-- [Build & deploy](./build-deploy.md) — Vite, PWA,
+- [Build & deploy](./build-deploy.md) - Vite, PWA,
   GitHub Pages, the sync-on-deploy schema workflow.
-- [Local dev stack](./local-stack.md) — a throwaway local
+- [Local dev stack](./local-stack.md) - a throwaway local
   Supabase backend (`mise run dev-start`) isolated from the
   linked cloud project, for schema work without touching prod.
-- [Testing](./testing.md) — the three test islands (vitest,
+- [Testing](./testing.md) - the three test islands (vitest,
   Deno, Playwright), the vitest node/jsdom environment split
   and how to register a new DOM test, the CSS + markdown
   guardrail tests, and integration-test gating.
 
 ### Future work
 
-- [Planned changes](./planned-changes.md) — deferred features
+- [Planned changes](./planned-changes.md) - deferred features
   that we tried and reverted (or scoped out and haven't
   started). Lessons learned and the "correct way" captured so
   the next attempt doesn't redo the dead-end investigation.
-- [Plans](./plans/) — historical planning docs for shipped
+- [Plans](./plans/) - historical planning docs for shipped
   features (samskara tiering, association minting, decay,
   observability). Kept for the design rationale; the
   implementation may have diverged since.
@@ -218,14 +217,14 @@ changing a contract that other features depend on.
   Keeps diffs tight and matches the comment voice in
   `src/lib/*.ts`.
   Avoid collapsing several sentences onto a single
-  long line — the readability loss isn't worth the
+  long line - the readability loss isn't worth the
   saved bytes.
 - **Internal links prefixed with `./` or `../`.** Repo-wide
   convention enforced by `CLAUDE.md`'s "User-facing
   documentation" section. In the dev tree the enforcement
   is by eyeballs only, but keep it consistent.
 - **File paths point at real files.** Never copy code
-  bodies into a doc — the file moves, the doc rots. Name
+  bodies into a doc - the file moves, the doc rots. Name
   the path, name the function or column, trust the reader
   to open the file.
 - **"Gotchas" sections are the load-bearing part.** They

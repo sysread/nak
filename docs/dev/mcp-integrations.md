@@ -99,8 +99,7 @@ Fastmail developers" for the general JMAP/IMAP/CalDAV OAuth
 surface. That policy applies to the JMAP-API OAuth client registration; the
 MCP-scoped auth server (same endpoints, scope
 `https://www.fastmail.com/dev/mcp`) advertises DCR
-separately. Two policies at the same house, one per surface -
-the MCP one is the spec-friendly path. The manual-registration
+separately. Two policies at the same house, one per surface - the MCP one is the spec-friendly path. The manual-registration
 concern still matters for hosted nak because Fastmail's redirect
 URI policy blocks this deployment shape.
 
@@ -480,11 +479,9 @@ nak's own system prompt. Two distinct risks:
 - [`./tools.md`](./tools.md) - the existing tool-calling
   subsystem this feature threads through; the mirror warning
   is the most load-bearing precedent.
-- [`./edge-function-auth.md`](./edge-function-auth.md) -
-  the service-role client shape the MCP-tool dispatch and the
+- [`./edge-function-auth.md`](./edge-function-auth.md) - the service-role client shape the MCP-tool dispatch and the
   token-storage routes follow.
-- [`./prompt-augmentation.md`](./prompt-augmentation.md) -
-  the cross-feature priming contract; this feature adds NO
+- [`./prompt-augmentation.md`](./prompt-augmentation.md) - the cross-feature priming contract; this feature adds NO
   priming contribution, just tool catalog entries.
 - The MCP Authorization spec at
   https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization

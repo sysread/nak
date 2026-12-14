@@ -99,8 +99,7 @@ sees an empty queue. There is no worker lease for this unit.
 - `sweepClaimAndSummarise(admin): Promise<SummaryOutcome>` - one
   cross-user sweep step. Creates its own edge logger per claim and
   flushes before returning.
-- `claim_next_thread_for_summary(holder, ttl, p_user_id)` RPC -
-  returns `{thread_id, terminal_msg_id}` for the oldest eligible
+- `claim_next_thread_for_summary(holder, ttl, p_user_id)` RPC - returns `{thread_id, terminal_msg_id}` for the oldest eligible
   thread. `p_user_id` is the b-strict escape hatch for the
   service-role caller (no `auth.uid()` in scope).
 - `claim_next_thread_for_summary_sweep(holder, ttl)` RPC - SECURITY
@@ -154,8 +153,7 @@ sees an empty queue. There is no worker lease for this unit.
   stamped.** A model response that trims to nothing returns
   `empty-summary`; the unit does NOT save (an empty save would
   stamp `last_summarised_msg_id` and never retry) and does NOT
-  clear the claim. The TTL expiring is what re-queues the row -
-  this is the deliberate backoff for transient model misbehavior,
+  clear the claim. The TTL expiring is what re-queues the row - this is the deliberate backoff for transient model misbehavior,
   and why `empty-summary` stops the drain loop.
 - **An errored row must not wedge the queue.** Claims come off
   `order by t.updated_at asc`, so the oldest eligible thread is

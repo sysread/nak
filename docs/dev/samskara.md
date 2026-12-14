@@ -203,8 +203,7 @@ toast is just a glance cue that the bias model is forming.
   Mirrors the memories source entry.
 - `supabase/functions/venice/agents/samskara.ts` - the formation
   pipeline. The four agent prompts (`ASSIMILATOR_PROMPT`,
-  `RELATOR_PROMPT`, `MINTER_PROMPT`, `COMPOUND_SUMMARY_PROMPT` -
-  terse on purpose: the fast model pays tokens for inputs, not
+  `RELATOR_PROMPT`, `MINTER_PROMPT`, `COMPOUND_SUMMARY_PROMPT` - terse on purpose: the fast model pays tokens for inputs, not
   instructions), one non-streaming `toolComplete` call per
   phase, the math helpers (`cosine`, `buildTopicalCluster`,
   `parseVector`) and tuning constants, and the two exported
@@ -255,9 +254,7 @@ toast is just a glance cue that the bias model is forming.
   greedy-clusters a thread's fires by CENTERED cosine similarity on
   their samskaras' prediction embeddings (per-cohort, in score
   order; default threshold 0.3 sits at the labeled
-  related/same-topic boundary - "same idea said differently" -
-  with a slider in the modal for live tuning -
-  higher reads as "near-duplicate sentence", lower reads as
+  related/same-topic boundary - "same idea said differently" - with a slider in the modal for live tuning - higher reads as "near-duplicate sentence", lower reads as
   "loosely related"). A private
   `_samskara_merge_pair(winner, loser, user)` helper backs the
   dedup RPC; underscore-prefixed to signal internal-only. The
@@ -443,8 +440,7 @@ service-role `UPDATE ... set minted_at` from the probe.
 Permanent ledger of relator "orthogonal" verdicts, keyed
 `(user_id, a_id, b_id)` with the pair in canonical order
 (`a_id < b_id`, same convention as associations). Substrate
-rows are immutable once assimilated, so a verdict is permanent -
-no TTL, no re-asks. The pair-relate probe unions this table
+rows are immutable once assimilated, so a verdict is permanent - no TTL, no re-asks. The pair-relate probe unions this table
 with `samskara_associations` to build the adjudicated set it
 skips during candidate selection; once every pair in the window
 is adjudicated, the probe returns without a Venice call.
@@ -561,8 +557,7 @@ claims.
   `samskara_fires.verdict`, never NULL - a control is only recorded
   once judged), `judged_at`.
 - Insert-only from the evaluation sweep's service-role client;
-  self-selectable for the owner. Nothing reads it on a hot path -
-  it is an audit ledger for the fired-vs-unfired engagement
+  self-selectable for the owner. Nothing reads it on a hot path - it is an audit ledger for the fired-vs-unfired engagement
   comparison.
 
 ### `samskara_compound_summary`
@@ -582,8 +577,7 @@ at the top of every system prompt.
   composite stage's smoothing question appends at judge time (see
   `./clarity.md`). The rubric can only SPECIALIZE the fleet
   standard (the fixed anchors always ride); it never replaces it,
-  and it never rides a system prompt (the priming-hazard rule -
-  detection-side material only). Failure semantics: a failed rubric
+  and it never rides a system prompt (the priming-hazard rule - detection-side material only). Failure semantics: a failed rubric
   build coalesces at the save RPC (null keeps the stored rubric); a
   failed SUMMARY build saves nothing at all (the freshness contract
   owns `last_regen_at`), deferring the built rubric one regen pass.
@@ -598,8 +592,7 @@ The IO half (`getCompoundSummary`, `fireSamskaras`) lives in
 service-role admin client has no `auth.uid()`, so the RPCs are called
 with an explicit `p_user_id`.
 
-- `getCompoundSummary(admin, userId, log): Promise<string | null>` -
-  reads the cache row. Returns null on cold start (no row yet
+- `getCompoundSummary(admin, userId, log): Promise<string | null>` - reads the cache row. Returns null on cold start (no row yet
   or `summary` is null/empty) and when `last_regen_at` is older
   than `STALE_CEILING_HOURS` (24h). Fetch/RPC errors are
   swallowed and surface as null so a transient blip doesn't
@@ -681,8 +674,7 @@ tail nor a sweep phase - it rides its own day-gated cron
 below).
 
 There are no per-phase throttles. One trigger runs one rotation,
-so the trigger cadence (turn or tick) IS the rate limit -
-nothing rotates continuously. The one bounded exception:
+so the trigger cadence (turn or tick) IS the rate limit - nothing rotates continuously. The one bounded exception:
 the association mint probe adjudicates up to `ASSOC_HUBS_PER_TICK` (3) hubs
 per rotation - each a minter call - stopping at the first
 non-verdict or when headroom runs out; the constant is the spend
@@ -697,7 +689,7 @@ logs and yields to the next phase.
   fields. When the assistant row carries a second-thoughts DOUBT
   verdict (hedge/reframe/correct - never conviction;
   `doubtForAssimilation` is the gate), it rides the payload as
-  `assistant_second_thoughts` so the misgiving colours `outcome`
+  `assistant_second_thoughts` so the misgiving colors `outcome`
   and `valence` - the embarrassment-event feed from
   [second thoughts](./second-thoughts.md). Timing is forgiving:
   the reviewer writes seconds after the turn, assimilation runs a
@@ -768,7 +760,7 @@ logs and yields to the next phase.
   touching provenance - instead of inserting a twin. Only
   genuinely novel predictions fall through to the insert path.
   The minter prompt explicitly invites negative predictions
-  ("user tends to NOT do Y") and assistant-behaviour
+  ("user tends to NOT do Y") and assistant-behavior
   predictions ("user expects the assistant to ask before
   suggesting code") alongside the standard positive shape.
   The insert goes through the admin client with an explicit
@@ -908,8 +900,7 @@ score     = relevance
 ```
 
 The first term is the CENTERED cosine (both the message embed and
-the claim's stored vector have the user's corpus mean subtracted -
-see "Similarity calibration") ramped linearly to saturation over
+the claim's stored vector have the user's corpus mean subtracted - see "Similarity calibration") ramped linearly to saturation over
 [0, 0.30]. Under gte-small the raw cosine between any two of a
 user's texts occupies [0.67, 1.0] regardless of meaning, so the
 old raw `cos^1.3` factor carried almost no ranking signal while
@@ -993,8 +984,7 @@ vectors and must not change semantics.
 
 **Cold start: similarity work SKIPS below the floors.** Below 32
 substrate rows there is no substrate mean; below 8 claims there
-is no claim mean. Raw-cosine fallback is NOT the answer here -
-raw claim-claim similarity never drops below ~0.76, so the 0.50
+is no claim mean. Raw-cosine fallback is NOT the answer here - raw claim-claim similarity never drops below ~0.76, so the 0.50
 dedup bar would read every mint as a duplicate and stall a new
 user's corpus from its very first claims (mints start from 3
 observations). Instead: `samskara_nearest_by_prediction` returns
@@ -1026,8 +1016,7 @@ it instead of re-labeling from scratch. Measured separability
 | duplicate vs same-topic | 0.53 | NOT separable |
 
 The last row is the design driver: the embedding cannot tell a
-rewording from a closely-related sibling. It does not have to -
-duplicate-vs-sibling is the BEHAVIOURAL layer's job (co-fire
+rewording from a closely-related sibling. It does not have to duplicate-vs-sibling is the BEHAVIORAL layer's job (co-fire
 collapse catches twins; the minter's cluster gives the LLM
 context). The bars derived from the probe set (all on the scale
 their comparison runs at - claim-space bars on the claim mean,
@@ -1038,7 +1027,7 @@ substrate-space bars on the substrate mean):
 | mint dedup (`MINT_DEDUP_COSINE`) | 0.50 | claim | top of the dup/sibling overlap zone; prefers letting a twin through (collapse reaps it) over absorbing a sibling (irreversible) |
 | density admission floor (`DENSITY_FLOOR`) | 0.40 | claim | counts 71% of duplicate/same-topic pairs toward density, zero unrelated; K=3 established neighbors rejects the mint |
 | co-fire collapse floor | 0.30 | claim | below dedup on purpose; co-fire criteria are the real evidence |
-| overflow-pass cap floor | 0.40 | claim | no behavioural evidence, keeps the same-idea-family boundary |
+| overflow-pass cap floor | 0.40 | claim | no behavioral evidence, keeps the same-idea-family boundary |
 | mint cluster floor | 0.05 | substrate | no labels in this space; offset-mapped to just above the distribution median |
 | pair-relate floor | -0.20 | substrate | deliberately loose; the relator LLM judges |
 
@@ -1203,11 +1192,10 @@ past experience in light of a new pattern:
   into the SAME tallies, one discount event per batch. The per-
   verdict audit ledger is `samskara_backfill_verdicts` (unique on
   claim + exchange, cascade) - never a fire row, so fire_count stays
-  "live fires" and the co-fire graph stays behavioural.
+  "live fires" and the co-fire graph stays behavioral.
 - **Activation.** When the pool is exhausted (or 8 attempts spent)
   and >= 1 genuine verdict exists, the claim activates
-  (`activated_at` set). The gate reads the LEDGER, not tallies -
-  ledger rows are written before the fold commits, so a crash cannot
+  (`activated_at` set). The gate reads the LEDGER, not tallies - ledger rows are written before the fold commits, so a crash cannot
   strand a genuinely-engaged claim. A brand-new account with no
   eligible history activates immediately. A claim whose history
   never engaged it pins out of the queue (attempts forced to the
@@ -1336,8 +1324,7 @@ be the first genuine test, and the next-day judge hasn't ruled).
   `samskara_reap_dead`): never-tested rows older than 45 days are
   deleted. The window is grounded in live-corpus measurement (2026-07,
   daily-active user): claims that ever get genuinely tested see their
-  first test at median < 1 day, p90 ~13 days, worst observed ~65 days -
-  so 45 days of judge coverage without one genuine engagement means the
+  first test at median < 1 day, p90 ~13 days, worst observed ~65 days - so 45 days of judge coverage without one genuine engagement means the
   situation isn't part of the user's life. The window is wall-clock and
   calibrated to daily use; a long-idle account under-tests its corpus
   and would need it widened.
@@ -1348,8 +1335,7 @@ be the first genuine test, and the next-day judge hasn't ruled).
   was cap pressure (a capped mint searched for a victim before it
   could proceed); with the population cap demoted to
   POPULATION_TRIPWIRE that trigger disappeared, so the evidence
-  standards moved to the reaper cron and run on their own schedule -
-  death by evidence, not by capacity (the same principle as the
+  standards moved to the reaper cron and run on their own schedule - death by evidence, not by capacity (the same principle as the
   dormancy reaper below). The passes: **UNTESTED-JUNK** (judged >= 10
   times, zero genuine engagements, >= 14 days old; the dormancy
   reaper's residual - it needs a 15-fire all-not-engaged streak
@@ -1468,7 +1454,7 @@ worker won't deliver.
 
 Two passes per `samskara_collapse_by_cofiring()` call.
 
-**Primary pass: behavioural redundancy.** A pair (A, B)
+**Primary pass: behavioral redundancy.** A pair (A, B)
 merges when all three hold:
 
 ```text
@@ -1488,7 +1474,7 @@ mint-dedup bar (0.50): the co-fire criteria are the real
 duplicate evidence, so the floor only has to exclude pairs the
 embedding calls unrelated - a true twin the mint bar let through
 re-fires in lockstep with its original and is reaped here
-behaviourally. Pairs
+behaviorally. Pairs
 are merged in descending (ratio, cosine) order so the strongest
 redundancies consolidate first.
 
@@ -1497,7 +1483,7 @@ exceeds `p_target_count` (default 300) after the primary pass,
 fall through to pure embedding-cosine greedy merge in ascending
 cosine-distance order, refusing to merge pairs with centered
 cosine below
-`p_cap_cosine_floor` (default 0.40). This pass has NO behavioural
+`p_cap_cosine_floor` (default 0.40). This pass has NO behavioral
 evidence behind it, so its floor keeps the conservative
 same-idea-family boundary (the labeled probe set's ~0.92-AUC
 split - see "Similarity calibration"). It guards against a
@@ -1624,8 +1610,7 @@ to fold in.
   (`queryFiredSamskaras`, no cohort recorded), so the
   full-context deliberation can weigh the low-context reviewer's
   twinge against learned cross-thread patterns. The original
-  turn's fire stays the round's only samskara bookkeeping -
-  fire_count, co-fire detection, and the evaluation judge are
+  turn's fire stays the round's only samskara bookkeeping - fire_count, co-fire detection, and the evaluation judge are
   unaffected by the probe. IN: the assimilator forwards a doubt
   verdict on the assistant anchor as `assistant_second_thoughts`
   (the embarrassment-event feed; see the Assimilate contract),
@@ -1644,8 +1629,7 @@ to fold in.
 - **Auth-session** - the chat-scoped half (fire, stub,
   compound read, the diagnostics surfaces) requires a live
   session like any browser feature. The formation pipeline runs
-  under the service role and has no session dependency at all -
-  formation continues with every tab closed.
+  under the service role and has no session dependency at all - formation continues with every tab closed.
 - **Logging** - the formation drivers log through
   `createEdgeLogger(userId, 'samskara')`, which mirrors to the
   function log and broadcasts to the user's `logs:<userId>`
@@ -1668,8 +1652,7 @@ to fold in.
   a centered-cosine ramp to saturation over [0, 0.30], times
   `sqrt(health * confidence)`, times the sample-size bonus
   `(1 + 0.1 * ln(1 + N))`, so weak-but-relevant samskaras break
-  through (the ramp is a relevance nudge, not a threshold -
-  matches still rank smoothly down toward zero; see "Fire ranking
+  through (the ramp is a relevance nudge, not a threshold - matches still rank smoothly down toward zero; see "Fire ranking
   formula"). The
   token budget in `formatPriming` is what bounds the long tail,
   not a SQL filter. The one filter that DOES apply is client-side
@@ -1733,7 +1716,7 @@ to fold in.
   `samskara_record_fires` can still land - but the appendix for
   that round goes empty. A cohort logged but never primed is
   still judged next-day - the judge tests the prediction against
-  the user's behaviour in the transcript, not whether the
+  the user's behavior in the transcript, not whether the
   assistant's prompt carried the block - and those loose fires
   typically land not-engaged. Not an error; intentional.
 - **Samskara helpers never fail a chat turn.** All three
@@ -1774,9 +1757,8 @@ to fold in.
 - **The `>= 2`-user-message gate is a junk-data filter, not a leak.**
   Single-round threads are excluded from evaluation on purpose: they
   are overwhelmingly "AI as a search engine" one-shots, and judging
-  behavioural predictions against a one-question transcript produces
-  noise, not evidence. Their fires stay `verdict is null` forever -
-  a permanent, bounded pending population (~19% of threads in the
+  behavioral predictions against a one-question transcript produces
+  noise, not evidence. Their fires stay `verdict is null` forever - a permanent, bounded pending population (~19% of threads in the
   2026-07 prod audit), not a backlog to drain. Substrate stubs carry
   the same gate on the capture side: the health snapshot's
   `pending_assimilate` counts only gate-passing stubs, and the audit
@@ -1823,8 +1805,7 @@ to fold in.
   a zero not-borne-out rate over a meaningful window means one of
   these regressed.
 - **Neutral has no boolean state.** `was_confirmed` is
-  true/false/NULL, and a judged not-engaged fire stays NULL -
-  indistinguishable on that column from a fire the judge has not
+  true/false/NULL, and a judged not-engaged fire stays NULL - indistinguishable on that column from a fire the judge has not
   ruled on yet. `verdict` is the authoritative read: `verdict is
   null` means pending, `verdict = 'not-engaged'` means tested
   with no evidence either way. A query that treats
@@ -1852,8 +1833,7 @@ to fold in.
   per-phase throttles anywhere in the pipeline; one trigger
   (turn or tick) runs one rotation and stops. Adding a phase to
   the tail therefore adds its cost to EVERY completed turn, and
-  adding one to the sweep adds it per active user per hour -
-  budget accordingly. The tail/sweep phase split is the design,
+  adding one to the sweep adds it per active user per hour - budget accordingly. The tail/sweep phase split is the design,
   not an accident: the assimilate drain and exploratory probes are
   tail-driven (session-responsive), dedup / compound-regen
   are cron-only
@@ -1900,8 +1880,7 @@ to fold in.
   on the newest row and ranked partners within just the 40 newest,
   so associations among older observations went permanently
   unexplored; this fixes that coverage gap. No vector index on the
-  scan on purpose (cheap seqscan at corpus scale, hourly not hot -
-  same call as the retired memories HNSW); revisit with an ANN index
+  scan on purpose (cheap seqscan at corpus scale, hourly not hot - same call as the retired memories HNSW); revisit with an ANN index
   only if the substrate corpus makes the seqscan the bottleneck.
 - **A quiet corpus goes silent, not chatty.** Both relator
   verdicts persist (accepts in `samskara_associations`,
@@ -2090,7 +2069,7 @@ that same simplification.)
     severity-bearing (see the calibration note
     below). Backed by `samskara_health_snapshot`, `samskara_rates`, and
     the severity thresholds in `src/lib/ui/samskara-health.ts` (named
-    constants, tune against observed behaviour).
+    constants, tune against observed behavior).
 
 **Verdict legibility.** The four judge verdicts (held / contradicted /
 not-borne-out / not-engaged) surface on three reads so the soft-miss

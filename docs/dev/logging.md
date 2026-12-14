@@ -53,8 +53,7 @@ Two jobs, one module:
    filtering, source-tag filtering, substring search, and a
    clear button. The source-tag dropdown is built dynamically
    from the tags present in the buffer (sorted, deduped), so it
-   stays in sync with whatever subsystems have actually emitted -
-   no separate registration step when adding a new `createLogger`
+   stays in sync with whatever subsystems have actually emitted - no separate registration step when adding a new `createLogger`
    call site.
 
 ## Files
@@ -224,8 +223,7 @@ service_role and bypasses it.
 broadcast POST. A caller running under `EdgeRuntime.waitUntil`
 (the chat-turn curation + samskara + reflection tail) MUST
 `await log.flush()` before
-settling, or the runtime can tear down the last un-awaited send -
-typically the outcome line, the one most worth seeing. The wiki
+settling, or the runtime can tear down the last un-awaited send - typically the outcome line, the one most worth seeing. The wiki
 sweep flushes per processed thread for the same reason, even though
 its route runs synchronously. The console
 mirror means a dropped broadcast still survives in the function log,

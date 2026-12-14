@@ -45,8 +45,7 @@ hide + swap).
   `replaceUserMessageContent` onto the `/stream` POST body.
 - `src/lib/venice.ts` - `replaceUserMessageContent` in
   `streamCtx`.
-- `supabase/functions/venice/getStreamingResponse.ts` -
-  `OrchestratorOpts.replaceUserMessageContent`, passed to the
+- `supabase/functions/venice/getStreamingResponse.ts` - `OrchestratorOpts.replaceUserMessageContent`, passed to the
   `commit_assistant_message` RPC as
   `p_replace_user_message_content`.
 - `supabase/functions/venice/index.ts` - `StreamRequestBody`
@@ -266,8 +265,7 @@ Three additions to `supabase/schema.sql`:
    anchored on the new row. Delete + insert + commit in one
    transaction, so an abort/error before the RPC fires leaves
    nothing in the DB. A completion with empty content keeps the
-   old rows and skips the insert, matching the regenerate rule -
-   the reply commits against the old user message and the edited
+   old rows and skips the insert, matching the regenerate rule - the reply commits against the old user message and the edited
    text is not applied.
 
 ## Contracts
@@ -314,8 +312,7 @@ Three additions to `supabase/schema.sql`:
   (`pendingDraftId`, `pendingEdit`, fresh send), the edit
   dropdown, `buildHistoryOnWire`'s draft filter,
   `buildEditHistoryOnWire` for the atomic edit.
-- **Exchange** ([`./exchange.md`](./exchange.md)) -
-  `runExchange` is called the same way for edit as for
+- **Exchange** ([`./exchange.md`](./exchange.md)) - `runExchange` is called the same way for edit as for
   regenerate; `supersededIds` carries the old range;
   `replaceUserMessageContent` rides through the exchange context
   to the commit RPC.

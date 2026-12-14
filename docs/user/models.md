@@ -1,18 +1,23 @@
 # Models & reasoning
 
-Nak routes chat requests to Venice. The **Model profiles** pane in
+Nak routes chat requests to Venice (your AI provider). The **Model
+profiles** pane in
 Settings is where you define the named model configurations you chat
-with - each one a model plus its default reasoning effort and
-verbosity - and pick which one new conversations use. The **AI** pane
-holds the behavior preferences around them: bionic-style emphasis,
+with - each one a model plus its default reasoning effort (how much
+it thinks) and verbosity (how long replies are) - and pick which one
+new conversations use. The **AI** pane
+holds the behavior preferences around them: bold emphasis for
+scanning long replies,
 reply notifications, and the *About you* fields (name, location,
 timezone) that ride along on every reply.
 
 ## About you
 
-Optional identity fields injected into the system prompt on every
-turn, so the model can address you naturally and ground location-
-specific answers (weather, local time, regional context) without
+Optional identity fields added to the system prompt (the private
+instructions Nak gives the model every
+turn) on every turn, so the model can address you naturally and
+answer location-
+specific questions (weather, local time, regional context) without
 asking back.
 
 - Set them in Settings -> AI -> *About you*. Fill in **Name**,
@@ -74,7 +79,7 @@ profiles**:
   end-to-end encrypted). No badge means Venice didn't classify the
   model.
 - **Set the defaults.** Two dropdowns per card pick the profile's
-  default thinking level (including **Off**, for a snappy-replies
+  default reasoning effort (including **Off**, for a snappy-replies
   profile) and default verbosity. Both are defaults, not locks - any
   conversation can override them from the composer. A dropdown
   disables itself (with an explanatory tooltip) when the selected
@@ -129,7 +134,7 @@ conversation**:
 
 Notes on how it behaves:
 
-- The picker shows whenever the conversation's profile fronts a
+- The picker shows whenever the conversation's profile has a
   reasoning-capable model. Each conversation starts at its profile's
   default level (set in Settings -> *Model profiles*), and you can
   move any individual conversation up or down from there.
@@ -146,21 +151,21 @@ Notes on how it behaves:
 
 Verbosity suggests how long the model's answers should be. **Low**
 biases toward short, direct replies; **medium** (the default) is
-neutral; **high** invites expansive prose. It's orthogonal to
-reasoning effort — verbosity controls *output* length, reasoning
+neutral; **high** invites expansive prose. Verbosity is separate
+from reasoning effort: verbosity controls *output* length, reasoning
 controls how much hidden thinking happens before the reply.
 
 - Each model profile carries its own **default verbosity** (set in
   Settings -> *Model profiles*). Every thread that hasn't overridden
   it uses its profile's default.
 - Override **per thread** from the composer's speech-balloon
-  picker (next to the reasoning picker). The choice is sticky — it's
+  picker (next to the reasoning picker). The choice is sticky - it's
   saved on the thread row in Supabase, so it survives refreshes
   and carries across devices.
 - Not every model honors verbosity. Most that don't simply ignore
-  it; a few reject it outright - nak detects those automatically
+  it; a few reject it outright- Nak detects those automatically
   the first time it happens, remembers, and stops sending the
-  setting to that model. For a model nak has learned this about,
+  setting to that model. For a model Nak has learned this about,
   the verbosity controls show as disabled everywhere they appear:
   the dropdown in Settings -> *Model profiles* and the composer's
   speech-balloon picker.
@@ -232,13 +237,23 @@ you - so long prose skims more easily.
 
 See [The chat interface](./chat.md#reply-notifications). The
 toggle lives in the AI pane next to the Emphasis markdown one,
-but the behaviour (OS notification or sidebar dot when a reply
+but the behavior (OS notification or sidebar dot when a reply
 lands in a thread you're not viewing) is chat-UX, so the full
 write-up lives on the chat page.
 
 ## Per-thread overrides
 
+The composer's model picker (the button showing the current
+profile's name) switches the profile for the current conversation
+only. New conversations go back to the profile chosen in Settings.
+
 ## Web search
+
+The **web search** toggle in Settings -> AI turns Venice's
+web-search capability on or off; the composer's quote-marks button
+overrides it per conversation. What a search does to a reply - tool
+cards, sources, citations - is described in
+[The chat interface](./chat.md).
 
 ## Inline citations
 
@@ -249,16 +264,18 @@ search toggle itself - turning citations off still lets the model
 ground its answer with live results, it just strips the markers so the
 reply reads as plain prose.
 
-- Pick the **default** in Settings → AI → *Inline citations*. Every
+- Pick the **default** in Settings -> AI -> *Inline citations*.
+  Every
   new conversation starts with whatever you set here.
 - Override **per conversation** from the composer's quote-marks
   button (visible whenever global web search is on). The choice is
-  sticky - it's saved on the thread row in Supabase so it survives
+  sticky - it's saved with the conversation so it survives
   refreshes and carries across devices. Toggling back to the default
-  clears the per-thread override so a later change to the default
-  propagates automatically.
+  clears the per-conversation override so a later change to the
+  default propagates automatically.
 - The setting only does anything when web search is active for the
-  turn. Citations without a search are sourceless, so Venice ignores
+  turn. Citations without a search have nothing to point at, so
+  Venice ignores
   the flag in that case.
 
 ## System prompts
@@ -271,7 +288,8 @@ toggle them on or off per conversation.
 - Manage them in Settings -> **Custom prompts**. Each prompt is a
   card with a **Name**, a **Default** checkbox, and the prompt
   **body**.
-- The **Default** checkbox seeds the active set for *new*
+- The **Default** checkbox switches that prompt on automatically for
+  *new*
   conversations. Leave it off for prompts you only want occasionally.
 - Per-conversation toggles live in the chat composer (the same place
   you pick a model). Flipping a prompt on or off there only affects
@@ -291,10 +309,8 @@ toggle them on or off per conversation.
 ## Automatic glitch recovery
 
 Some models occasionally emit an internal control token (and a burst
-of unrelated text) at the very start of a reply instead of answering -
-a known quirk of certain model families (DeepSeek among them).
-Nak detects this, throws the bad attempt away, and regenerates -
-automatically, without you doing anything.
+of unrelated text) at the very start of a reply instead of answering - a known quirk of certain model families (DeepSeek among them).
+Nak detects this, throws the bad attempt away, and regenerates - automatically, without you doing anything.
 
 - When it happens you'll briefly see a small **"oops, all slop!"**
   notice card where the answer would be, while the real reply streams
@@ -302,15 +318,14 @@ automatically, without you doing anything.
   animation) and disappears once the good reply lands.
 - Nak re-rolls up to twice, nudging the sampling temperature each time
   so the retry doesn't reproduce the same glitch. If all attempts still
-  come back malformed, you'll get an error with a **Retry** button -
-  sending again almost always clears it, since the glitch is random.
+  come back malformed, you'll get an error with a **Retry** button - sending again almost always clears it, since the glitch is random.
 - This only kicks in for models known to have the quirk; everything
   else streams through untouched.
 
 ## Where to go next
 
-- [Settings overview](./settings.md) — the pane this lives in.
-- [The chat interface](./chat.md) — where the choices take effect.
+- [Settings overview](./settings.md) - the pane this lives in.
+- [The chat interface](./chat.md) - where the choices take effect.
 
 ---
 Back to the [index](./README.md).

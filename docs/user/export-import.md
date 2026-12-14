@@ -1,25 +1,25 @@
 # Export & import
 
 Moving your Supabase keys to another browser, another device, or
-a reinstalled browser profile. The Venice API key is held
-server-side in your Supabase project's `app_config` table and
-read by the edge function at request time, so there's nothing to
+a reinstalled browser profile. The Venice API key is stored inside
+your Supabase project on the server side, so there's nothing to
 export on that front - any browser that's signed into the same
 Supabase project reaches the same Venice key automatically.
 
 ## What the export file contains
 
-A JSON object with two fields - the **Supabase URL** and the
-**Supabase publishable key**. That's it. The publishable key is
-RLS-safe by design (every table policy is `auth.uid() = user_id`),
-so the file is roughly equivalent to a bookmark plus your project
-id. It does not contain your account password or your Supabase
-JWT, so importing the file does not sign you in - you still go
-through the regular sign-in screen after importing.
+A JSON file with two fields - the **Supabase URL** and the
+**Supabase publishable key**. That's it. The publishable key can't
+read your data by itself: every table in your project only serves
+rows to the signed-in account that owns them. The file is roughly
+equivalent to a bookmark plus your project address. It does not
+contain your account password or your sign-in session, so importing
+the file does not sign you in - you still go through the regular
+sign-in screen after importing.
 
 ## Exporting
 
-Settings &rarr; **API keys** &rarr; **Export**. The button
+Settings -> **API keys** -> **Export**. The button
 downloads a timestamped `nak-config-<timestamp>.json` file with the
 two fields above.
 
@@ -33,9 +33,9 @@ Supabase account credentials.
 
 ## Keeping the export file safe
 
-The Supabase URL and publishable key are not secrets in the
-RLS-key sense - anyone who has them still has to sign in through
-Supabase auth before they can read your data - but they identify
+The Supabase URL and publishable key don't unlock your data on
+their own - anyone who has them still has to sign in through
+Supabase auth before they can read anything - but they identify
 your project. Treat the file like a bookmark to a sensitive site:
 no need to encrypt it, but don't post it publicly.
 

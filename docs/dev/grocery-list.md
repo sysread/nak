@@ -26,8 +26,7 @@ panel" split:
   ingredients" toggle (a server-side `manualOnly` filter, so paging
   stays honest). Its one verb is the checkbox: checked = on the
   current list. Checking revives the product (opens an entry);
-  unchecking UN-PLANS (deletes the open entry, records no purchase) -
-  the planning surface must never write purchase history. An
+  unchecking UN-PLANS (deletes the open entry, records no purchase) - the planning surface must never write purchase history. An
   unmatched search offers the `(Other)` / `(Auto)` create pair
   (unfiled vs. background auto-sectioning).
 - the **main panel** (`src/screens/Groceries.svelte`) is the working
@@ -210,8 +209,7 @@ grocery_products / grocery_list_entries":
   are the section/note/photo memory: buying and un-planning never
   delete them.
 - `grocery_list_entries`: list membership as events. `product_id`
-  (FK `on delete cascade`), `count` / `unit` text (free-form -
-  cooklang quantities like "1/2" / "2-3" ride verbatim; units like
+  (FK `on delete cascade`), `count` / `unit` text (free-form - cooklang quantities like "1/2" / "2-3" ride verbatim; units like
   "package", "loaf"), `added_at`, `acquired_at` (null = on the list
   now; set = purchased then). A partial unique index allows at most
   one OPEN entry per product; the acquired entries are the purchase
@@ -328,8 +326,7 @@ to end:
   agent runs fire-and-forget and the item hops from Other into its
   section when the call returns. Latency shapes only the hop.
 - **Decision shape**: JSON state carrying the user's sections with
-  up to `SECTION_EXAMPLES_PER_SECTION` example items each -
-  standalone filed products ONLY (`listSectionExampleProducts`),
+  up to `SECTION_EXAMPLES_PER_SECTION` example items each - standalone filed products ONLY (`listSectionExampleProducts`),
   because recipe ingredients are poor evidence without their
   recipe's context - plus, for recipe-originated adds, the recipe
   title and cooklang source (only the recipe disambiguates fresh
@@ -399,8 +396,7 @@ Three contracts carry the design:
   declared in the schema - removing it would die in the central
   validator with a generic unrecognized-parameter error before the
   teaching message could reach the model; the `rejectRating`
-  pattern). The name probe is standalone-only in both directions -
-  a standalone add never revives a recipe product and vice versa
+  pattern). The name probe is standalone-only in both directions - a standalone add never revives a recipe product and vice versa
   (the 2026-11-29 baseline showed the model drifting names and
   amounts through free-text arguments, then silently retrying
   around a rejected field). The model must also add items only
@@ -428,8 +424,7 @@ postgres-change filter matches and `nak:grocery:changed` fires.
 
 The "Start shopping" / "Finish shopping" button on the panel toggles
 the `shopping` entry of `profiles.settings.activeSessions` (an ISO
-`startedAt` timestamp; see `ActiveSession` in `types/settings.ts` -
-one session map shared with the Cookbook's cooking sessions, written
+`startedAt` timestamp; see `ActiveSession` in `types/settings.ts` - one session map shared with the Cookbook's cooking sessions, written
 through the `updateActiveSessions` read-modify-write so a concurrent
 cooking session on another surface can't be clobbered). While a trip
 is active, items unchecked from the list surface in the **In cart**
@@ -559,8 +554,7 @@ Deployed via its own line in `deploy.yml`.
 ## Gotchas
 
 - **The chat tool never stamps a purchase.** `grocery op=remove`
-  deletes the open entry only, and no op writes `acquired_at` -
-  purchase history records only real buys, and stamping it is the
+  deletes the open entry only, and no op writes `acquired_at` - purchase history records only real buys, and stamping it is the
   panel row tap. The remove/update writes also carry the open-entry
   predicate (`acquired_at is null`) so a purchase racing the write
   costs the tool its row, not the history its record.

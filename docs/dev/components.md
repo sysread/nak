@@ -9,8 +9,7 @@ Components are the *composition* layer: they wire pure UI-behavior
 primitives from `src/lib/ui/` to framework-native reactivity, bind
 to DOM events, and render markup. The decision logic those
 primitives encode (option lists, selection mutators, display-label
-transforms, domain sentinels) does not live in the `.svelte` file -
-see [`./frontend-organization.md`](./frontend-organization.md) for
+transforms, domain sentinels) does not live in the `.svelte` file - see [`./frontend-organization.md`](./frontend-organization.md) for
 the criteria and a worked example.
 
 ## `<Markdown>`
@@ -56,7 +55,7 @@ schema fields on `ToolDef`).
 File: `src/components/Scanner.svelte`.
 
 K.I.T.T.-style five-dot left-to-right-and-back pulse. Used anywhere
-the app is waiting and has no meaningful progress signal yet — the
+the app is waiting and has no meaningful progress signal yet - the
 composer's pre-first-token gap, the conversation-search round-trip,
 the Help modal's inter-doc transition.
 
@@ -89,7 +88,7 @@ U+21BB glyph (`.tool-status.status-pending` in `styles.css`) because
 a rotating glyph that small reads as a shimmer - swapping the glyph
 outright changes the shape, which the eye catches at any size.
 
-Two contracts callers must honour:
+Two contracts callers must honor:
 
 - **Keep it inside an `aria-hidden` container.** Every call site is in
   an `aria-live="polite"` region; an unhidden spinner would announce its
@@ -171,9 +170,9 @@ Three things in the stylesheet that look arbitrary and are not:
   like it belongs to high. They are negative because a positive delay
   parks the element at its base opacity until it elapses, showing as a
   visible settling-in on the first cycle.
-- **Opacity against the inherited colour, never literal greys.** The
+- **Opacity against the inherited color, never literal greys.** The
   strip hands the spinner full text contrast on a pending row, and the
-  same cascade tints settled rows with the accent or danger colour.
+  same cascade tints settled rows with the accent or danger color.
   Hardcoded greys would ignore the active theme and flatten dark mode.
 
 Uniform `font-size` across the three glyphs is also deliberate: sizing
@@ -336,14 +335,13 @@ Composer-bar twin of the model-profile picker. Renders a trigger
 button + a popover menu of `THINKING_LEVELS` (off / low / medium /
 high) from `src/lib/models/index.ts`. `off` maps to
 `venice_parameters.disable_thinking` rather than a `reasoning_effort`
-value; the other three map to `reasoning_effort`. Controlled — the
+value; the other three map to `reasoning_effort`. Controlled - the
 parent owns open/closed state so it can coordinate with sibling
 popovers (model picker, prompt picker) and enforce "only one menu
 open at a time."
 
 `value` is a `ThinkingLevel` (may be `off`); `defaultLevel` is the
-active model profile's default level shown with the `default` badge -
-also a `ThinkingLevel`, so the badge can land on the Off row when the
+active model profile's default level shown with the `default` badge - also a `ThinkingLevel`, so the badge can land on the Off row when the
 profile ships with thinking disabled.
 
 ```ts
@@ -367,7 +365,7 @@ Consumers: composer row in `Chat.svelte`.
 
 File: `src/components/AssistantBody.svelte`.
 
-Assistant message body — everything inside an `.msg.assistant`
+Assistant message body - everything inside an `.msg.assistant`
 bubble EXCEPT the in-progress streaming branch (which lives in
 `Chat.svelte` because it wires live state). Renders the
 markdown content, the reasoning panel above and the citations
@@ -404,8 +402,7 @@ Collapsible tool-call log rendered inside an assistant bubble
 when that turn invoked tools. One row per call: status glyph,
 tool name, plus a duration or live-ticker pill. Clicking a row
 expands into a detail panel with the arguments and result.
-Clicking anywhere on the expanded detail collapses it again -
-guarded by `clickShouldCollapse` (`src/lib/ui/collapse-click.ts`)
+Clicking anywhere on the expanded detail collapses it again - guarded by `clickShouldCollapse` (`src/lib/ui/collapse-click.ts`)
 so links, the view-mode toggle, and text drag-selections keep
 their own behavior. The row button stays the accessible keyboard
 toggle; the body click is pointer-only convenience.
@@ -445,12 +442,12 @@ Status sources:
   error flag). That's where the live duration ticker comes from.
 - **Replayed history** (opened a prior conversation) has no timings;
   rows are read-only. Success/failure falls back to parsing the
-  result content — a JSON payload with an `error` key renders as
+  result content - a JSON payload with an `error` key renders as
   failure; invalid/non-JSON payloads are treated as success.
 
 Timings are not persisted (in-memory, owned by `Chat.svelte`).
 Reopening a conversation shows completed rows with status glyph
-only, no duration pill — historical latency wasn't worth the
+only, no duration pill - historical latency wasn't worth the
 storage cost.
 
 Decision logic (the 4-source status tree, the live-vs-final
@@ -533,7 +530,7 @@ glyph, tight padding) and reads undersized between 30px
 the box matches) and `size={16}` (so the content height matches).
 
 Clipboard failures (permission denied, insecure context) are
-swallowed silently — the absence of the "Copied!" flash is itself
+swallowed silently - the absence of the "Copied!" flash is itself
 the signal.
 
 Not used for code-fence copies inside rendered markdown: those go
@@ -581,7 +578,7 @@ Consumers: `Setup.svelte` (publishable key) and `Settings.svelte`
 
 File: `src/components/UpdateBanner.svelte`.
 
-Top-right "new version available — Reload" pill. Renders only when
+Top-right "new version available - Reload" pill. Renders only when
 `updateState.available` from `$lib/update.svelte` is true, so the
 banner has zero visual footprint until the service worker reports
 a waiting build.
@@ -627,8 +624,7 @@ assistant body. Shows elapsed-ms and char-count pills during
 streaming; freezes on hand-off to the persisted card. Auto-collapse
 logic lives in `src/lib/ui/reasoning-panel.ts`. When open, a click
 anywhere on the block-quote body collapses the panel (and fires
-`onToggle` so the streaming parent latches manual control) -
-guarded by `clickShouldCollapse` (`src/lib/ui/collapse-click.ts`)
+`onToggle` so the streaming parent latches manual control) - guarded by `clickShouldCollapse` (`src/lib/ui/collapse-click.ts`)
 so text drag-selections don't collapse it. The header button stays
 the accessible keyboard toggle.
 

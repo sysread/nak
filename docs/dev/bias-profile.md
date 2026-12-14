@@ -15,8 +15,7 @@ the bar for that bias to surface, consistent pushback raises it.
 The shift is bounded so a single bad reaction cannot knock a
 genuine pattern off the map.
 
-The user never sees raw observations in normal conversation -
-compensation is silent. A debug modal (chart-pill in the bottom-
+The user never sees raw observations in normal conversation - compensation is silent. A debug modal (chart-pill in the bottom-
 right column) shows the per-bias evidence, the per-bias feedback
 EMA, the recently processed conversations, and the per-observation
 plus per-reaction drill-downs for the curious.
@@ -138,8 +137,8 @@ interval lower bound (not the mean) as the surfacing gate.
   proving absence; fail-open end to end, every skip logged with its
   reason; the state is the observer's own payload trimmed
   keep-newest at 80k chars with per-emission fail-open outside the
-  window; the calibration pairs - observer confidence vs verifier p
-  - log at debug), the deterministic provenance check (a present
+  window; the calibration pairs (observer confidence vs verifier
+  p) log at debug), the deterministic provenance check (a present
   `evidence_message_id` must resolve to a user row at or below the
   fork boundary, else it is nulled and the observation kept - the
   schema's deleted-message semantics - closing the FK save-wedge
@@ -162,8 +161,7 @@ interval lower bound (not the mean) as the surfacing gate.
   always enabled - unlike recall/intuition there is no cold-start
   disabled state, because the modal carries useful chrome (the
   full bias catalog with priors) even before the worker has
-  observed anything. The glyph is static regardless of tier state -
-  revealing "something is shaping responses right now" via the
+  observed anything. The glyph is static regardless of tier state - revealing "something is shaping responses right now" via the
   chrome itself violates the "absorption over disclaimer" framing.
 - `src/screens/BiasProfile.svelte` - the diagnostics modal. Reads
   `bias_summary` and `biasListProcessedThreads` on mount;
@@ -233,8 +231,7 @@ header comment).
   sweep saw at analysis time. The save RPC's optimistic-
   concurrency token: if a new user message landed during the
   agent call, the save drops the work and releases the claim.
-- `bias_claim_holder text` / `bias_claim_expires timestamptz` -
-  per-thread claim columns, independent of samskara's claims on
+- `bias_claim_holder text` / `bias_claim_expires timestamptz` - per-thread claim columns, independent of samskara's claims on
   the same thread. The mutual exclusion: the atomic
   update-returning inside `bias_claim_next_thread_for_sweep`
   ensures overlapping sweep ticks never both win the same
@@ -344,8 +341,7 @@ produces zero rows.
   `threads.bias_active_at_turn` so the agent knows what
   compensation was on the wire during this conversation.
 - `bias_save_observations(p_thread_id, p_holder_id,
-  p_expected_msg_count, p_observations, p_reactions, p_user_id)` -
-  in a transaction, verify claim plus ownership plus
+  p_expected_msg_count, p_observations, p_reactions, p_user_id)` - in a transaction, verify claim plus ownership plus
   user-message-count, delete prior observations and reactions for
   the thread, insert the new ones (empty arrays are valid saves),
   set `bias_processed_at = now()` and `bias_processed_msg_count =
@@ -364,15 +360,12 @@ produces zero rows.
   (the b-strict overload pattern - the service-role client has no
   `auth.uid()`); authenticated callers omit it and get `auth.uid()`
   scoping. Idempotent and cheap.
-- `bias_processed_threads_for_bias(p_bias, p_user_id)` -
-  aggregation input. Joins every processed thread against the
+- `bias_processed_threads_for_bias(p_bias, p_user_id)` - aggregation input. Joins every processed thread against the
   per-thread noisy-OR-collapsed probability for the specified
   bias. Returns `pConv = 0` for threads with no observation of
   this bias so the denominator stays the full processed set.
-  `p_user_id` is the same b-strict overload as the save RPC -
-  the sweep's aggregate pass scopes per claimed user.
-- `bias_reactions_for_bias(p_bias, p_user_id)` (v2) -
-  aggregation input for the feedback EMA. One row per reaction
+  `p_user_id` is the same b-strict overload as the save RPC - the sweep's aggregate pass scopes per claimed user.
+- `bias_reactions_for_bias(p_bias, p_user_id)` (v2) - aggregation input for the feedback EMA. One row per reaction
   with age in days. Same b-strict `p_user_id` overload.
 
 ### Cron job
@@ -484,8 +477,7 @@ inverse regularized incomplete beta. At our typical (alpha, beta)
 ranges the normal approximation consistently overstates
 uncertainty (5-30%), which would silently suppress real signal.
 At very large samples (alpha + beta > ~200) the normal
-approximation becomes accurate enough to swap in for speed -
-not worth doing until then.
+approximation becomes accurate enough to swap in for speed - not worth doing until then.
 
 ### Feedback-aware tier (v2)
 
@@ -732,8 +724,7 @@ statistically correlated biases update each other. confirmation_
 bias and overconfidence co-occur in real users, as do anchoring
 and availability_heuristic; the current math treats every
 catalog entry as an independent fact. A 19x19 correlation matrix
-is manageable to store and update. The blocker is the prior -
-without field data to fit the off-diagonal entries against, any
+is manageable to store and update. The blocker is the prior - without field data to fit the off-diagonal entries against, any
 correlation structure we hand-code is just another opinion. Wait
 until v2 has produced enough cross-bias observations across
 enough users to estimate the entries empirically.

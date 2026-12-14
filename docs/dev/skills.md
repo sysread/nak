@@ -106,8 +106,7 @@ writer besides the user.
   empty store), maintain proactively, announce every
   create/update/delete, and the skills-vs-memories ROUTING rule:
   a user statement of how they want a task done is skill material
-  even when no similar skill exists yet (added after live QA -
-  without it the model routed casually-stated procedural
+  even when no similar skill exists yet (added after live QA - without it the model routed casually-stated procedural
   preferences to `memory_save`, so the first skill was never
   created; the index entry is what triggers skill-thinking), with
   the wiki explicitly excluded as a destination for task guidance
@@ -286,11 +285,9 @@ Caught by the model itself in live use (2026-10-30, prod thread
 24af4889): the write side originally said only "one to two
 sentences on when to use this skill," which left room for the
 model to blend a routing hint with an imperative summary of the
-skill's behavior. Both write surfaces now name the contract -
-the wire schema's `description` param tells the model the line
+skill's behavior. Both write surfaces now name the contract - the wire schema's `description` param tells the model the line
 renders as data and that what the skill does belongs in the
-body, and SKILLS_BLOCK's hygiene line carries the same rule -
-pinned by test beats on both.
+body, and SKILLS_BLOCK's hygiene line carries the same rule - pinned by test beats on both.
 
 ### Per-op semantics
 
@@ -299,8 +296,7 @@ pinned by test beats on both.
   index capped, so the drill-down reads in index order). The
   overflow drill-down for the capped index.
 - `op=get` (by `name` OR `id`; `id` wins when both arrive; name
-  compared through the escaped, case-insensitive lookup) -
-  returns the full body. This IS the invoke mechanism: the model
+  compared through the escaped, case-insensitive lookup) - returns the full body. This IS the invoke mechanism: the model
   calls it when a task matches an index entry, reads the body,
   follows it. Accepting the name matters because the index
   carries names, not ids.
@@ -446,8 +442,7 @@ DELETE vs UPDATE:
   skills index at turn start; a skill saved mid-turn (by the
   model or another device) lands in the index on the FOLLOWING
   turn - the same accepted staleness shape as the title nudge.
-- **The classification listener double-fires on panel writes -
-  benign.** A panel save emits `emitSkillChange` directly AND
+- **The classification listener double-fires on panel writes - benign.** A panel save emits `emitSkillChange` directly AND
   lands a realtime event the Chat relay forwards, so the panel's
   bus listener runs twice for one write. Both runs are
   idempotent refetches that land identical data; the emit is

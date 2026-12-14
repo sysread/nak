@@ -25,8 +25,7 @@ model that scores two things:
 Most replies pass both checks and nothing happens. When a reply
 fails, you get two things:
 
-- **A notice card** between the original reply and the new one -
-  the assistant's own voice saying what fell short ("that reply came
+- **A notice card** between the original reply and the new one - the assistant's own voice saying what fell short ("that reply came
   out muddier than it should have been" or "that reply smoothed
   things over more than it should have").
 - **A rewritten reply** right below the original, fixed for exactly

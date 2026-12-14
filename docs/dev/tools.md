@@ -2,8 +2,7 @@
 
 The tool-calling subsystem. One catalog of tool schemas organised
 into named toolboxes on the browser side, and one dispatch layer on
-the server side: the venice Supabase edge function runs every tool -
-chat-turn calls through `performToolCall`, background-agent calls
+the server side: the venice Supabase edge function runs every tool - chat-turn calls through `performToolCall`, background-agent calls
 through the headless runner in `agents/_run.ts`. Every tool the
 model can invoke in any surface is declared here.
 
@@ -206,9 +205,7 @@ surface lives in the always-on set above.
   `./library.md`.
 - **`skills`** - the single `skills` combination tool: list / get /
   search / save / delete behind one `op` enum discriminator plus
-  flat per-op params. This is the FIRST combination tool in nak -
-  every other toolbox member is a verb tool with its own schema -
-  adopted on live calibration data (no tools-array cap below 512,
+  flat per-op params. This is the FIRST combination tool in nak - every other toolbox member is a verb tool with its own schema - adopted on live calibration data (no tools-array cap below 512,
   latency flat through ~69 tools, both discriminator forms
   composing reliably under free choice). One tool cannot be split
   across always-on and a write toolbox, so the reads ride inside
@@ -276,8 +273,7 @@ surface lives in the always-on set above.
   background-remove endpoints use fixed models (`upscaler`,
   `bria-bg-remover`); no settings. All three are capped by the same
   flat `maxImageUsd` per-image-op ceiling as generation; the upscale
-  cap is tier-aware (2x vs 4x rates). The feature's dev doc -
-  [`./image-editing.md`](./image-editing.md) - carries the full
+  cap is tier-aware (2x vs 4x rates). The feature's dev doc - [`./image-editing.md`](./image-editing.md) - carries the full
   internals: wire shapes, the shared machinery, failure modes, and
   tests.
 
@@ -324,8 +320,7 @@ Edge dispatch (`supabase/functions/venice/`):
   the module-scoped registry, `registerTool` (throws on duplicate
   names at module load), `listRegisteredTools`, the function-side
   `ToolContext` (`adminClient`, `userId`, `threadId` - a string for
-  chat dispatch, null for the cross-thread librarian agents -
-  `signal`, `depth?`), `requireThreadId` (the loud guard
+  chat dispatch, null for the cross-thread librarian agents - `signal`, `depth?`), `requireThreadId` (the loud guard
   thread-requiring tools call instead of trusting the field), and
   the dispatch the streaming orchestrator calls per tool-call
   request. NOTE: supabase-js `.eq()` accepts `string | null`
@@ -500,7 +495,7 @@ Edge dispatch (`supabase/functions/venice/`):
   hosted edge runtime terminates the isolate around 400s, and
   everything after the loop dies with it - the run-outcome write,
   the in-flight lease release. The result is a pass that persisted
-  nothing and a lease every client honours until its TTL expires.
+  nothing and a lease every client honors until its TTL expires.
   With `budgetMs` set, the loop calls `roundFitsBudget(elapsed,
   budget, slowestRoundMs)` before each round after the first and
   stops early with `stoppedByLimit` instead, so the post-loop work
@@ -573,8 +568,7 @@ Edge dispatch (`supabase/functions/venice/`):
   lifecycle, RLS, and `analyze_image` reachability with user uploads.
   On the read side, `analyze_image` and `analyze_pdf_page` are the two
   tools that reach attachment bytes by filename; the `<thread_attachments>`
-  system block is what tells the model which filenames each one accepts -
-  and, split by message role, which images it can see inline (user
+  system block is what tells the model which filenames each one accepts - and, split by message role, which images it can see inline (user
   rows) versus which it must analyze first (assistant-minted rows).
   See `./attachments.md`.
 - **Memory** - the memory tools ARE the memory CRUD interface. The
@@ -697,8 +691,7 @@ Edge dispatch (`supabase/functions/venice/`):
   the message carries one clause per mapped op (`op=<name> requires:
   <f1>, <f2>`), with the op error preceding the per-op menu (an
   unknown-key clause still leads the whole message - insertion order).
-  The map may be PARTIAL -
-  ops absent from it (conditional create-or-update requireds, like
+  The map may be PARTIAL - ops absent from it (conditional create-or-update requireds, like
   followups' `save`, or nothing-required ops) keep handler-only
   validation; combos whose requireds are all conditional (wiki,
   recipes, skills, docs) are excluded until a conditional-rule shape

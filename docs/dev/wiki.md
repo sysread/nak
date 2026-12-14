@@ -39,8 +39,7 @@ Two knowledge surfaces with deliberately different shapes:
   through the always-on the wiki tool (op=search) tool.
 
 Articles are titled, single-level (no nesting), and unique per
-`(user_id, title)`. The voice is encyclopedic third-person prose -
-intentionally different from chat-style or first-person registers.
+`(user_id, title)`. The voice is encyclopedic third-person prose - intentionally different from chat-style or first-person registers.
 
 ## Files
 
@@ -147,8 +146,7 @@ Edge function (`supabase/functions/venice/`):
   `agents/_wiki_profile.ts`), the wiki
   tool wire schemas, `buildWikiToolbox`, the content-filter sentinel
   and fallback constants, and the per-run tunables: model
-  `z-ai-glm-5-3-flash` (hardcoded mirror of `agentModel('wiki')` -
-  `AGENT_MODELS` is a static role->model map, not a per-user tier),
+  `z-ai-glm-5-3-flash` (hardcoded mirror of `agentModel('wiki')` - `AGENT_MODELS` is a static role->model map, not a per-user tier),
   fallback `venice-uncensored-1-2`, `reasoningEffort:
   'medium'`, output cap 8192 tokens/round, claim TTL 600s, failure
   cap 3, sweep bound 3 threads/tick. Test-only invariants exported
@@ -220,8 +218,7 @@ Edge function (`supabase/functions/venice/`):
   `findExistingThreadIds` (validates model-supplied
   `source_thread_ids` against the user's own threads - the explicit
   `user_id` filter is what RLS would otherwise provide).
-- `tools/wiki op=search.ts`, `tools/wiki op=get.ts`, `tools/wiki op=list.ts` -
-  the chat-facing read surfaces.
+- `tools/wiki op=search.ts`, `tools/wiki op=get.ts`, `tools/wiki op=list.ts` - the chat-facing read surfaces.
 - `agents/wiki_librarian.ts` - the librarian, all three trigger
   paths: `runWikiLibrarianSweepTick` (scheduled; claims one user per
   tick via `claim_next_user_for_wiki_librarian` and skips post-claim
@@ -238,8 +235,7 @@ Edge function (`supabase/functions/venice/`):
   `z-ai-glm-5-3-flash` (mirror of `agentModel('wikiLibrarian')`),
   400-char article excerpts, 500-article fetch cap, 12h cadence,
   600s in-flight TTL. Test-only invariants exported via `__test`.
-- `supabase/functions/_shared/agent-progress.ts` -
-  `createAgentProgressPublisher`, the run-scoped publisher behind
+- `supabase/functions/_shared/agent-progress.ts` - `createAgentProgressPublisher`, the run-scoped publisher behind
   the manual route's live step events. Publishes each event to the
   private `agent-runs:<userId>` Broadcast topic with the runId folded
   into the payload; same fire-and-forget transport and
@@ -399,8 +395,7 @@ UI:
 - `src/components/WikiList.svelte` - drawer listing. Search input +
   an infinite-scroll sentinel (`use:infiniteScroll`) that pages the
   browse list, shown only when `wikiStore.hasMore` (forced false
-  during a search). Rows are rendered in server order verbatim -
-  title ASC for browse, relevance for search - with no client
+  during a search). Rows are rendered in server order verbatim - title ASC for browse, relevance for search - with no client
   re-sort, which would disagree with the server's page boundaries
   mid-scroll. Composition-only: the scanner-label and empty-message
   strings and the `SEARCH_DEBOUNCE_MS` tunable live in the
@@ -472,8 +467,7 @@ UI:
   **Run liveness = the in-flight lease, for every client.** The robust
   signal is not a broadcast event but the `profiles` in-flight lease
   (`wiki_librarian_inflight_expires_at`, held = future expiry), watched
-  via `wikiLibrarianLease` (`src/lib/agents/inflight-lease.svelte.ts`) -
-  a realtime subscription on the `profiles` row plus an initial read and
+  via `wikiLibrarianLease` (`src/lib/agents/inflight-lease.svelte.ts`) - a realtime subscription on the `profiles` row plus an initial read and
   a TTL timer. Started in `Chat.svelte` with the session; read by the
   top-bar sparkle button (disabled while held) and the panel ("a run is
   in progress" low-fidelity spinner when a run THIS strip didn't start
@@ -483,8 +477,7 @@ UI:
   the memory strip swapped to `<SleepSpinner>` because its passes are
   named after sleep stages, and wiki articles have no such conceit. The tail row shows whenever the run is
   live and the bottom row has already settled - `showsRunTail` in
-  `src/lib/ui/librarian-run-tail.ts`, shared with the memory strip -
-  so the list never goes still while more steps are coming).
+  `src/lib/ui/librarian-run-tail.ts`, shared with the memory strip - so the list never goes still while more steps are coming).
   Because manual AND scheduled runs claim the same lease,
   the UI lights up for background sweeps too, and the lease clearing is
   the backstop that settles every client even if the `result` broadcast
@@ -795,21 +788,18 @@ conversation.
 - `last_wiki_processed_msg_id uuid references messages(id) on
   delete set null` - pointer the autonomous agent advances after
   each cycle.
-- `wiki_claim_holder text`, `wiki_claim_expires_at timestamptz` -
-  per-thread claim columns (note: `_at` suffix here, matching
+- `wiki_claim_holder text`, `wiki_claim_expires_at timestamptz` - per-thread claim columns (note: `_at` suffix here, matching
   `journal_claim_expires_at`).
 - `wiki_failure_count int not null default 0` - consecutive agent
   errors against the current terminal message. Incremented by
   `record_wiki_failure_or_skip`, reset by a successful
   `mark_thread_wiki_processed_if_claimed`.
-- `wiki_last_skip_at timestamptz`, `wiki_last_skip_reason text` -
-  skip marker set when the failure counter reaches the cap.
+- `wiki_last_skip_at timestamptz`, `wiki_last_skip_reason text` - skip marker set when the failure counter reaches the cap.
   Surfaced in the Wiki tab's Skipped panel
   (`WikiSkippedPanel.svelte`) so the user can see which
   conversations the agent gave up on. Cleared on the next
   successful run; the panel naturally drains.
-- `wiki_skip_fallback_attempted boolean not null default false` -
-  true when the per-thread skip was stamped after the agent already
+- `wiki_skip_fallback_attempted boolean not null default false` - true when the per-thread skip was stamped after the agent already
   retried with the uncensored fallback model
   (`venice-uncensored-1-2` per
   `CONTENT_FILTER_FALLBACK_MODEL` in the edge agent). The
@@ -995,8 +985,7 @@ joined profile rather than parameters:
   through `nak_safe_timezone` (UTC fallback) so one malformed value
   cannot wedge the all-users sweep;
 - the Settings "automatic wiki updates" toggle gates eligibility via
-  `(p.settings->>'wikiAutomaticEnabled') is distinct from 'false'` -
-  only the literal string `'false'` disables; anything else,
+  `(p.settings->>'wikiAutomaticEnabled') is distinct from 'false'` - only the literal string `'false'` disables; anything else,
   including a missing key, means enabled, matching the client's
   `?? true` default. A boolean cast would let one malformed value
   raise and wedge the sweep, so the comparison stays a string
@@ -1060,7 +1049,7 @@ The sweep's per-thread cycle (`runWikiSweepTick`) is:
 1. `claim_next_thread_for_wiki(holderId, ttl)` - returns
    `{ thread_id, user_id, terminal_msg_id, title, newest_msg_at }`
    or nothing (queue empty). A fresh `crypto.randomUUID()` holder is
-   minted per claim; nothing else needs to recognise it. There is no
+   minted per claim; nothing else needs to recognize it. There is no
    lease coordinator - the claim RPC's atomic per-thread claim + TTL
    IS the mutual exclusion, same rationale as reflection.
 2. `runWikiAgentOnThread(...)` - tool calls are the side effects.
@@ -1086,8 +1075,7 @@ The **error branch** does not call mark. Instead it routes through
   chars), and stamps `wiki_skip_fallback_attempted` when the reason
   matches the content-filter sentinel.
 
-This is the give-up path for conversations the agent can't process -
-dominantly Venice's content classifier rejecting the body with HTTP
+This is the give-up path for conversations the agent can't process - dominantly Venice's content classifier rejecting the body with HTTP
 400, but also any other persistent agent error. Without the cap, a
 permanently-filtered conversation would pin the queue at one failed
 call per claim-TTL window (10 min) forever. With the cap, the agent
@@ -1114,8 +1102,7 @@ content"`, matched as a substring of the error message) triggers the
 retry; any other error (network blip, 500, parse failure) returns
 as-is so the failure counter handles it. On a successful fallback
 run the cycle marks normally and the mark path clears any prior skip
-marker. If the fallback also fails, the failure counter takes over -
-and when the counter eventually advances the pointer,
+marker. If the fallback also fails, the failure counter takes over - and when the counter eventually advances the pointer,
 `record_wiki_failure_or_skip` stamps
 `wiki_skip_fallback_attempted=true` for a classifier-shaped reason
 so the eligibility predicate's OR clause can't loop the same thread
@@ -1125,8 +1112,7 @@ back into the queue.
 Both per-thread agents (article + record extraction) bound what they
 send to Venice. Every tool-loop round carries an explicit
 `max_completion_tokens` (8192); without it, the serving backend
-reserves its own default output budget - observed at 65536 tokens -
-out of the context window, which on 2026-07-23 starved two long
+reserves its own default output budget - observed at 65536 tokens - out of the context window, which on 2026-07-23 starved two long
 threads of input room and skipped them ("maximum context length is
 163840 tokens"). The registry's `contextWindow` for the wiki models
 says 1M, but the enforced ceiling demonstrably moves between
@@ -1166,8 +1152,7 @@ cycle runs server-side in `retryWikiThread`:
 
 1. `claim_wiki_thread_for_retry(threadId, holder, ttl, userId)` claims
    the named thread via the per-thread `wiki_claim_*` columns. A held
-   claim (the sweep, or a concurrent retry) returns `kind: 'busy'` -
-   the run does not start. This is the change from the original
+   claim (the sweep, or a concurrent retry) returns `kind: 'busy'` - the run does not start. This is the change from the original
    claim-free retry: claiming makes the run a durable, reload-
    recoverable fact (see "Reload recovery" below) and gives real mutual
    exclusion against a concurrent sweep claim.
@@ -1183,19 +1168,17 @@ cycle runs server-side in `retryWikiThread`:
    to the owning user (`auth.uid()` or the gateway-validated id the
    service-role caller passes).
 5. On any exit, the `finally` calls
-   `release_wiki_thread_retry_claim(threadId, holder, userId)` -
-   holder-checked, so it is a no-op when step 4 already cleared the
+   `release_wiki_thread_retry_claim(threadId, holder, userId)` - holder-checked, so it is a no-op when step 4 already cleared the
    claim or when a sweep stole a lapsed one. On error the skip marker
    is left in place so the user sees the thread is still problematic.
 
-The route responds with the `WikiRetryResult` union -
-`{ kind: 'ok', terminalMsgId, toolCalls, reasoning }` /
+The route responds with the `WikiRetryResult` union - `{ kind: 'ok', terminalMsgId, toolCalls, reasoning }` /
 `{ kind: 'no-op', reason }` / `{ kind: 'busy' }` / `{ kind: 'error', error }`.
 Agent-level failures are an application outcome (`kind: 'error'`),
 not a transport error, so the panel renders them without sniffing
 status codes; only transport/auth failures throw on the browser
 side. `SupabaseService.retryWikiThread` boundary-validates the shape
-and collapses anything unrecognised to an error result.
+and collapses anything unrecognized to an error result.
 
 **Reload recovery.** `handleWikiRetry` runs the retry under
 `edgeWaitUntil`, so a reload mid-retry doesn't kill the run - it
@@ -1218,8 +1201,7 @@ because the cadence stamp cannot express "running right now":
 
 - **Cadence** (scheduled path only).
   `claim_next_user_for_wiki_librarian` stamps
-  `profiles.wiki_librarian_last_run_at` inside the claiming UPDATE -
-  BEFORE the run - so a run that dies mid-flight waits out the 12h
+  `profiles.wiki_librarian_last_run_at` inside the claiming UPDATE - BEFORE the run - so a run that dies mid-flight waits out the 12h
   interval instead of retrying hot against whatever killed it. The
   same stamp-before-run shape means a tick that ends in `too-small`
   (the post-claim `LIBRARIAN_MIN_ARTICLES` check) or
@@ -1383,8 +1365,7 @@ browser persists, the autonomous flow's tool calls ARE the writes).
   consolidates what exists, it never invents) and no memory writes.
   `conversation_search` returns only title + topic summary, so the
   attribution pass (workflow step 3c) and the stale-fact pass (step
-  4) use `conversation_get` to read the actual role-tagged turns -
-  the summary cannot tell the librarian whether a claim came from the
+  4) use `conversation_get` to read the actual role-tagged turns - the summary cannot tell the librarian whether a claim came from the
   user or was merely explained by the assistant. The write tools
   are the registered ports wrapped via `asAgentToolNoThread`, which
   blanks the context's threadId before the registered execute()
@@ -1399,8 +1380,7 @@ browser persists, the autonomous flow's tool calls ARE the writes).
 
 ### Record toolbox split
 
-Record writes live in the SAME `wiki` toolbox as the article writes -
-one grouping covers the whole chat-driven wiki write surface. They were
+Record writes live in the SAME `wiki` toolbox as the article writes - one grouping covers the whole chat-driven wiki write surface. They were
 once their own `wiki_records` box; folding them in matches the user's
 mental model (wiki editing covers articles and records alike).
 
@@ -1408,8 +1388,7 @@ mental model (wiki editing covers articles and records alike).
   article's timeline), `record_get` (by id), `record_search`
   (semantic across every article's records). They ride every request
   like the wiki reads.
-- `wikiToolbox` (`name: 'wiki'`) carries the record WRITES -
-  `record_create` / `record_update` / `record_delete` plus the
+- `wikiToolbox` (`name: 'wiki'`) carries the record WRITES - `record_create` / `record_update` / `record_delete` plus the
   file + link writes `record_file_attach` / `record_file_remove` /
   `record_link_create` / `record_link_delete` - alongside the article
   writes. The membership tripwire lives in
@@ -1434,7 +1413,7 @@ mental model (wiki editing covers articles and records alike).
   management set: `record_list` + `record_create` + `record_update` +
   `record_delete` + `record_link_create`. Both prompts encode the
   body/records separation: the article BODY is the current state,
-  records are the journey. Behaviours that follow:
+  records are the journey. Behaviors that follow:
   - **Promote - without duplicating**: fold durable learnings from
     records INTO the body, but never delete a record because its
     learning was promoted (records are historical documentation), and
@@ -1455,8 +1434,7 @@ mental model (wiki editing covers articles and records alike).
     drop a dated line before its record exists. The worker also stops
     appending NEW dated entries to bodies; the journey goes to records.
   - **Clean up**: `record_update` to correct or merge a record,
-    `record_delete` for a true duplicate or clearly-irrelevant entry -
-    opportunistic on the records of articles the agent is already
+    `record_delete` for a true duplicate or clearly-irrelevant entry - opportunistic on the records of articles the agent is already
     touching. The librarian's pass is wider: its workflow step 7
     explicitly targets the articles with the most recent record
     activity (the article-list projection annotates per-article
@@ -1556,8 +1534,7 @@ mental model (wiki editing covers articles and records alike).
   publishes live step events over the sibling `agent-runs:<userId>`
   Broadcast topic (`_shared/agent-progress.ts`), which follows the
   same transport + flush-before-respond contract as the log relay.
-- **Chat / tools** (`docs/dev/chat.md`, `docs/dev/tools.md`) -
-  the wiki tool (op=search) and the other read tools (plus the record reads
+- **Chat / tools** (`docs/dev/chat.md`, `docs/dev/tools.md`) - the wiki tool (op=search) and the other read tools (plus the record reads
   `record_list` / `record_get` / `record_search`) are always-on in
   every chat request. The gated `wikiToolbox` is the single toggle for
   every chat-driven write: article save + delete (the wiki tool (op=save) /
@@ -1592,8 +1569,7 @@ mental model (wiki editing covers articles and records alike).
 
 - **DELETE events need the (id, user_id) replica identity.** The
   `subscribeToWikiArticleChanges` relay filters on `user_id`, but a
-  DELETE's WAL record carries only the table's replica identity -
-  with the default primary-key identity, realtime can't match the
+  DELETE's WAL record carries only the table's replica identity - with the default primary-key identity, realtime can't match the
   filter and silently drops the event, so a librarian delete never
   refreshes an open Wiki panel. `wiki_articles_replident_idx` in
   `schema.sql` exists solely to put `user_id` into the old tuple;
@@ -1827,8 +1803,7 @@ mental model (wiki editing covers articles and records alike).
   edge logs. The audit log rows (one per completed cycle, reasoning
   included) are what a "is the feature healthy / why didn't it
   write about X" analysis queries. Best-effort writes: a lost row
-  is acceptable, so don't build anything on its completeness -
-  pointer state on `threads` remains the source of truth for
+  is acceptable, so don't build anything on its completeness - pointer state on `threads` remains the source of truth for
   what was processed.
 - **Favorited articles are locked from agent edits.** The
   `wiki_articles.favorite` flag (which also drives offline caching)
@@ -1893,8 +1868,7 @@ End-to-end manual smoke test:
     thread today -> the sweep skips it again until tomorrow.
 11. **Realtime refresh.** With the Wiki tab open, let the sweep (or
     a manual `curl` to `/wiki-sweep` with the service-role key)
-    write an article. The open panel refreshes without a reload -
-    the `wiki_articles` subscription fired `emitWikiChange`.
+    write an article. The open panel refreshes without a reload - the `wiki_articles` subscription fired `emitWikiChange`.
 12. **Skipped-panel retry.** On a thread carrying a skip marker,
     click Retry. The row shows the tool-call count + reasoning, and
     the marker clears (row drains) on success; on failure the error
