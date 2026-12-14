@@ -28,8 +28,8 @@ notifications; a browser tab does not.
 
 Open Nak in Chrome. Tap **Add to Home screen** / **Install app**
 when the banner appears, or choose it from the browser menu
-(the three dots). The installed app supports sharing into Nak and
-system notifications.
+(the three dots). The installed app can also receive shares from other apps and
+show system notifications (both described below).
 
 ## What works offline
 
@@ -37,18 +37,18 @@ Once Nak is installed, the app itself opens with no connection - the
 interface is cached on your device. What it can *show* you offline
 depends on what you saved ahead of time.
 
-**Saving things for offline.** Mark a wiki article or a recipe as a
-**favorite** (and, for recipes, marking one **upcoming** also saves
-it offline -
-see the [Cookbook](./cookbook.md)). Anything in those two groups is
-mirrored onto your device the next time you're online,
+**Saving things for offline.** Mark a wiki article or a recipe as
+a **favorite**. Recipes can also be marked **upcoming** (see the
+[Cookbook](./cookbook.md)). Both marks save for offline: anything
+in those groups is mirrored onto your device the next time you're
+online,
 so you can open it later with no signal. Favoriting is what saves
 it:
 the article you favorite today is readable from the trailhead
 tomorrow.
 
-- The sidebar's **Favorites** section (and the recipe **Upcoming**
-  section) is the group saved for offline use.
+- The sidebar's **Favorites** section and the recipes' **Upcoming**
+  section are the groups saved for offline use.
 - Saving syncs in the background while you're connected. Favorite
   something, stay online a moment, and it's stored.
 - When you're offline, a small banner appears at the bottom of the
@@ -62,7 +62,7 @@ tomorrow.
   Recipes tab offline and the sidebar lists your saved items - the
   **Favorites** section (and the recipe **Upcoming** section) - so you
   can pick one to read without typing a web address. The sidebar
-  shows only those saved sections offline; the full A-Z list and search
+  shows only those saved sections offline; the complete alphabetical list and search
   need a connection and are hidden until you reconnect.
 - Reading any favorited article and any favorited or upcoming recipe,
   including its text, ingredients, and steps.
@@ -92,11 +92,9 @@ effect when the device is back online.
 
 ## Sharing into Nak from other apps
 
-Once Nak is installed on your home screen (or desktop), it registers
-itself with the operating system as a share destination. That means
-when you tap the share button in another app - a browser, a reader,
-a notes app - Nak appears in the share sheet next to the usual
-suspects. Picking it opens Nak with the shared content prefilled in
+Once Nak is installed on your home screen (or desktop), it appears
+in the share sheet when you tap the share button in another app -
+a browser, a reader, a notes app - alongside the usual suspects. Picking it opens Nak with the shared content prefilled in
 the composer (the message box), ready for you to edit and send.
 
 ### What comes through
@@ -107,22 +105,21 @@ the composer (the message box), ready for you to edit and send.
   composer too.
 - **Plain text.** Any selection you share as plain text becomes the
   text of your message.
-- **Text-like files.** Source code, markdown, JSON, CSV, and other
-  text files (up to 256 KB) are pasted into the prompt as a code
+- **Text files.** Source code, markdown, JSON, CSV - anything
+  text-based (up to 256 KB) - is pasted into your message as a code
   block
-  so the model can read them directly. Larger text
+  so the assistant can read it directly. Larger text
   files become attachments instead, so a
   single share can't blow past what the model can read in one
   message (its context window).
-- **Other files.** Images, audio, PDFs, and other binary files -
+- **Other files.** Images, audio, PDFs, and other non-text files -
   plus any text file too big to paste in - land as attachments:
   the
   same chips you'd see if you'd picked the files from the composer's
   paperclip button or dragged them into the message box. Images are
   downscaled so the assistant can see them clearly; PDFs and other
   documents
-  are run through text extraction so the assistant can read their
-  contents.
+  are converted to text so the assistant can read their contents.
   Remove a chip from the composer if you didn't mean to share it.
 
 ### Where the content lands
@@ -132,21 +129,21 @@ the composer (the message box), ready for you to edit and send.
 - If Nak wasn't running, it launches straight into the chat screen
   with the shared content waiting in the composer.
 - If you're signed out when the share arrives, the content is held
-  until you sign in - nothing is sent anywhere or written to
-  Supabase until you press send.
+  until you sign in - nothing is sent anywhere or saved to
+  your Supabase project (where your data lives) until you press
+  send.
 
 ### Platform notes
 
-- **Android (Chromium-based browsers).** Full support for text,
+- **Android (Chrome, Edge, and other Chrome-family browsers).** Full support for text,
   links, and files. Works reliably once the PWA is installed.
 - **iOS (Safari 16.4+).** Links and text work. File sharing is
   limited and inconsistent across iOS versions; a shared image may
   come through as a link to the file, or not at all, depending on
   the source app. If nothing appears in the composer after sharing,
   try sharing the same item as a link or as copied text.
-- **Desktop browsers.** The share sheet is mobile-first; on desktop
-  most operating systems don't offer installed apps there. Use
-  copy-paste
+- **Desktop browsers.** Desktop systems generally have no share sheet
+  for installed apps: copy the content, then paste it into Nak
   instead.
 
 Sharing only works while the app is installed. A plain browser tab
@@ -170,8 +167,8 @@ Remove it like any installed app:
 
 Uninstalling removes the app from the device but not your data:
 conversations and files stay in your Supabase project, and the
-sign-in config stays in the browser's local storage (see
-[Export & import](./export-import.md) to move or clear it).
+sign-in details (URL and key) stay saved in this browser (see
+[Export & import](./export-import.md) to move or clear them).
 
 ## Where to go next
 

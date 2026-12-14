@@ -5,12 +5,13 @@ shared, preferences you've expressed, decisions you've landed on,
 observations about how you prefer to work - all of it gets distilled
 into short notes the assistant can pull back in on future
 conversations. You don't manage memory directly; you shape it by
-talking to the model, and the model tends it on your behalf.
+talking, and Nak tends it on your behalf.
 
 ## What Nak remembers
 
 Memories fall into a few loose categories. A background job
-(reflection, described below) watches for each:
+(reflection, described below) watches your
+conversations for each kind:
 
 - **Facts about you** - name, role, current projects, tools you use,
   constraints you work under. The concrete, reusable stuff.
@@ -19,7 +20,8 @@ Memories fall into a few loose categories. A background job
   blunt or hedged), the tone you use and the tone you want back,
   your sense of humor, what you value, and what frustrates or
   delights you.
-- **Reactions to the assistant** - also weighted heavily: when you
+- **Reactions to the assistant** - the job pays special attention
+  here too: when you
   pushed back, agreed, redirected, went quiet, warmed up, or got
   short - and whether a particular phrasing or tone landed well or
   badly. Data about what works and doesn't with you specifically.
@@ -63,15 +65,12 @@ reflection loop itself.
 ## How the assistant uses it
 
 Topic-boundary recall is automatic (the mechanics are described in
-[What runs in the background](./background.md)). At the start of a
-new conversation,
-when the topic shifts, when your mood shifts, or after a long
-stretch without a
-refresh, Nak searches two sources in parallel - your
-stored memories, and the topical summaries of your prior
-conversations - and combines their findings into a short
-recollection the assistant reads as its own prior thought before
-replying.
+[What runs in the background](./background.md)). It runs at the
+start of a new conversation, when the topic shifts, when your mood
+shifts, and after about an hour of quiet. Each run searches two
+sources in parallel - your stored memories and the topical
+summaries of your prior conversations - and combines the findings
+into a short recollection the assistant reads before replying.
 
 Two channels show up in the recall the assistant sees:
 
@@ -95,14 +94,15 @@ The assistant can also search memories and conversations directly
 when you ask it to look something specific up ("what was
 that conversation about X?", "remind me what we decided about Y");
 the topic-boundary recall
-above handles the ambient case.
+above handles the everyday case.
 
-Recall runs on the fast tier - the cost is a few cents of tokens
-per invocation, at most.
+Recall runs on the fast tier - each run costs a few cents at
+most.
 
 ## Seeing what was recalled
 
-There's a light-bulb glyph (💡) at the top of the bottom-right pill
+There's a light-bulb icon (💡) at the
+top of the stack of small icons at the bottom-right
 column on the conversation pane, stacked above the intuition brain,
 the bias chart, the mood pill, the working-intentions seedling (when
 enabled), and the scroll-to-latest arrow.
@@ -112,13 +112,14 @@ it. The most
 recent one sits at the top; earlier ones from this
 session follow below, in descending order by turn, separated by
 horizontal rules. Each entry reports the trigger (first turn,
-topic shift, mood shift, or staleness fuse) and the timestamp it
+topic shift, mood shift, or stale check) and the timestamp it
 landed.
 
 Recalled facts cite their sources. Small superscript numbers in the
 note (like the ones web search adds) link to a **Sources** list under
 each entry; clicking a source opens the memory, prior conversation, or
-wiki article it came from, so you can trace exactly what Nak was
+[wiki](./wiki.md) article it came from, so you can trace exactly
+what Nak was
 drawing on.
 
 Recall entries are per-turn and ephemeral - each one is only
@@ -126,8 +127,8 @@ used by the turn it was computed for; nothing about the
 entry survives into later turns of the conversation. The
 in-app history exists only so you can audit what Nak was
 thinking on each prior turn while the tab is open; reload the
-page and the history clears down to the most recent entry
-(which is the one saved with the conversation). The light bulb
+page and you'll see only the most recent entry (the one saved
+with the conversation). The light bulb
 stays disabled until a recall has actually landed for the active
 conversation.
 
@@ -144,10 +145,10 @@ bottom, so a large account never stops at a fixed cap.
 The search box at the top of the sidebar runs a meaning match -
 paraphrases and synonyms count, not just exact words - and falls
 back to plain word search when the meaning index is
-unavailable. Typing into the sidebar filters the listing in
-place. Click a row in the sidebar to open that memory in the
+unavailable. Typing in the box narrows the listing to matches. Click a row in the sidebar to open that memory in the
 main panel - one card at a time, with the full body, confidence
-chip (plus a tag when the score leaves the neutral band),
+chip (plus a confidence label - corroborated, hedged, or shaky -
+when the score leaves the neutral band),
 last-touched timestamp, relations, and the inline edit /
 delete / reaffirm / doubt / + Relate controls.
 
@@ -158,7 +159,7 @@ rows stay plain. Hover a row to see the tag spelled out in the
 tooltip alongside the label.
 
 Switching to a different drawer tab (Chats, Recipes, Wiki)
-and back keeps your selection - the picked memory is on the URL,
+and back keeps your selection - the web address keeps your place,
 so a refresh or a back button lands you on the same card.
 
 Below the search box, a **Topics** dropdown lets you narrow
@@ -184,7 +185,7 @@ From the panel you can:
   explicit *Save* button. The change message lands in the memory
   changelog, so your edits leave the same trail the assistant's
   do; *Save* won't go through without one. A save-state badge
-  under the fields shows *Unsaved changes*, *Saving…*, *Saved ✓*,
+  under the fields shows *Unsaved changes*, *Saving...*, *Saved ✓*,
   or the error message if the write failed, so you never have to
   guess whether an edit landed on the server.
 - **Reaffirm or doubt a memory.** *Reaffirm* nudges confidence up
@@ -200,7 +201,7 @@ From the panel you can:
 - **Link memories.** *+ Relate* opens an inline picker: choose a
   relation kind (supports / contradicts / generalizes /
   specializes), search for a target memory to link to, optionally
-  add a short note, and click a candidate to create the edge.
+  add a short note, and click a candidate to create the link.
   Existing edges show up under each memory's body; the small ×
   next to an edge removes it.
 - **Delete a memory.** *Delete* asks you to confirm inline before
@@ -208,7 +209,7 @@ From the panel you can:
   `memory_delete` tool performs). The confirm strip includes a
   required *Why delete this?* note that lands in the changelog - the deletion won't go through without it. The confirmed
   *Delete* button flips to *Deleting…* while the request is in
-  flight; if the server refuses, the error surfaces next to the
+  flight; if the server refuses, the error appears right next to the
   buttons rather than in the global banner.
 - **Jump to similar memories.** At the foot of the card a *Similar
   memories* section sits collapsed. Expanding it runs a one-off
@@ -221,17 +222,14 @@ From the panel you can:
   embedded (one written moments ago) shows nothing until its vector
   is ready.
 
-A freshly edited memory briefly falls back to substring search
-while the scheduled embedding pass recomputes its vector - the
-list still shows it, but semantic-match hits on the old text stop
-landing until re-embedding catches up. This is the same behavior
-the assistant sees when it updates a memory through its tools.
+A freshly edited memory may not show up in meaning search for a
+few minutes while the index rebuilds - word search still finds it
+in the meantime. The assistant sees the same behavior when it
+updates a memory through its tools.
 
-Invalidation (the assistant's way of hiding a memory without
-erasing it) is not
-offered here - the browser only offers hard delete, because an
-explicit human decision to remove a memory is the stronger signal
-of the two. If you want to just hide a memory without erasing it,
+The Memories view only offers hard delete, not the assistant's
+gentler invalidation - a human decision to remove a memory is
+treated as final. If you want to just hide a memory without erasing it,
 tell the assistant to forget it instead.
 
 ## The memory changelog
@@ -239,8 +237,8 @@ tell the assistant to forget it instead.
 The main panel shows the **memory changelog** whenever no memory is
 picked - a running, newest-first log of what was learned, revised,
 and forgotten, much like the wiki's changelog. The clock button at
-the left of the Memories top bar (ahead of the deep-sleep and rem
-pass buttons) jumps you back to it from any open memory; on a narrow
+the left of the Memories top bar (to the left of the librarian
+buttons, described below) jumps you back to it from any open memory; on a narrow
 screen the top-bar buttons collapse into a single overflow menu, and
 the changelog is its first entry. Each changelog entry carries a
 colored chip (*Added* / *Edited* / *Deleted*), the memory's label at
@@ -280,7 +278,7 @@ or the relation links between memories - those would bury the
 signal you actually want, which is "what did I learn, change my
 mind about, or forget." Every entry - whether written by you, the
 assistant, or the librarian - carries a short note, so the log
-reads like a commit history for your memory. *Load more* at the
+reads like a diary of what changed and why. *Load more* at the
 bottom pages back through older history.
 
 ## Talking to memory
@@ -292,7 +290,8 @@ can ask:
 - **"What do you remember about me?"** or **"What do you know about
   my work on X?"** - the model runs a memory search and reads back
   what it finds.
-- **"Actually, I don't use tool Y anymore - I've moved to Z."**   the model can update the stale memory rather than letting it
+- **"Actually, I don't use tool Y anymore - I've moved to Z."** -
+  the model can update the stale memory rather than letting it
   rot. You don't need to say "please update your memory" explicitly,
   though you can.
 - **"You keep assuming I want long responses. I don't. Remember
@@ -301,21 +300,20 @@ can ask:
 - **"Forget that I was ever interested in X."** - see "Forgetting"
   below.
 
-The assistant has `memory_search` and `memory_save` (which creates a new memory or edits an existing one),
-`memory_reaffirm`, `memory_doubt`, `memory_relate`, `memory_unrelate`,
-`memory_invalidate`, and `memory_delete` as tools. Most requests
-map to a combination of those; you don't need to know the tool
-names.
+The assistant has a full set of memory tools - search, save,
+reaffirm, doubt, relate, invalidate, delete. Most requests map to
+a combination of those.
 
 ## Confidence and linked memories
 
-Each memory carries a **confidence score** in `[0.05, 10.0]`. New
+Each memory carries a **confidence score** from 0.05 to 10. New
 memories start at 1.0. The assistant can nudge it two ways mid-
 conversation:
 
-- **Reaffirm** adds 0.5 (capped at 10). Use when the current
+- **Reaffirm** adds 0.5 (capped at 10) - the assistant's move when the current
   exchange reinforces an existing memory.
-- **Doubt** multiplies by 0.7. Gentler than invalidation; expresses
+- **Doubt** multiplies by 0.7. Gentler than invalidation; it
+   expresses
   mild uncertainty without erasing the memory.
 
 The score classifies into qualitative tags the assistant sees when
@@ -324,16 +322,17 @@ memories are retrieved:
 - **corroborated** - confidence >= 5.0.
 - **hedged** - confidence between 0.5 and 1.5. The model will tend
   to soften claims drawn from memories in this band.
-- **shaky** - confidence below 0.5. Close to the 0.05 search-hide
-  floor. The model hedges heavily or declines to rely on them.
+- **shaky** - confidence below 0.5, near the bottom of the scale
+  where memories stop appearing in search (0.05). The model hedges
+  heavily or declines to rely on them.
 
-Memories can also be **linked** to each other in a small directed
-graph. Four relation kinds:
+Memories can also be **linked** to each other. Four relation
+kinds:
 
 - **supports** - target reinforces source. Two memories pointing
   at the same pattern from different angles.
-- **contradicts** - target disagrees with source. Stored directional;
-  the assistant may choose to link only one way.
+- **contradicts** - target disagrees with source. The link points
+  one way; the assistant may choose to link only one direction.
 - **generalizes** - target is a broader version of source.
 - **specializes** - target is a concrete case of source.
 
@@ -366,12 +365,12 @@ the store:
   consolidate hidden duplicates that deep-sleep missed.
 
 Both passes use the same toolbox: search, consolidate, relate, and
-soft-invalidate. Neither can create new memories from nothing - their job is to reshape what already exists. Consolidation preserves
+soften. Neither can create new memories from nothing - their job is to reshape what already exists. Consolidation preserves
 the stronger of the two existing confidences (it does not
 manufacture new confidence on a merge), so memories that survive
 repeated consolidation passes don't drift artificially upward.
 
-Both passes run in the background on your Supabase project, the
+Both passes run in the background on your Supabase project - no
 same place the wiki's background agents live - no tab needs to be
 open, and your memories keep getting tidied whether or not the app
 is running. Each pass keeps its own roughly-12-hour clock, enforced
@@ -426,9 +425,9 @@ Two tiers:
   content is sensitive or outright wrong. The assistant can call
   `memory_delete` on your behalf.
 
-If you're about to hand a device off or stop using Nak, deleting the
-relevant memories is more forceful than invalidating them - a
-future session can't re-promote what isn't there.
+If you're stopping your use of Nak entirely, deleting the sensitive
+memories is more forceful than invalidating them - a future session
+can't re-promote what isn't there.
 
 ## What's stored and where
 
@@ -451,9 +450,9 @@ Supabase either way. Memory reads go the same way.
 
 - **No per-thread scope.** Memories are account-wide; the assistant
   can't scope a memory to "only remember this inside thread T."
-- **No manual import.** If you want to seed memory with a batch of
-  facts, paste them into a conversation and ask the model to record
-  them. There's no bulk upload - and the Memories browser is edit/
+- **No bulk import.** There's no upload-many-facts screen. To seed
+  several facts, paste them into a conversation and ask the model
+  to record them; the Memories view itself is edit/
   delete only, not create.
 - **No invalidate-from-UI.** The in-app browser offers *Doubt*
   (gentle, ×0.7) and hard *Delete*, but not the reflection-tier
