@@ -64,7 +64,8 @@ most-recent-by-created_at lookups.
 
 - **`findImageAttachmentByFilename(ctx, filename, toolName)`** - the
   thread-scoped `image/%` lookup extracted from `analyze_image`
-  (ownership rides the validated threadId). Miss diagnostics are
+  (the function can only reach attachments of a thread whose id
+was already validated). Miss diagnostics are
   parameterized by calling surface so the not-an-image redirect names
   the right limitation - the image tool passes `image (op=edit)`-style
   names; `analyze_image`'s renderings stay byte-identical (pinned by

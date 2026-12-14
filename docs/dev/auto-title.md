@@ -8,7 +8,8 @@ venice edge function; there is no browser-side titling code.
 
 Every thread is created with `title = 'New conversation'`. The
 auto-title unit claims a placeholder-titled thread (oldest first,
-skipping rows the user manually pinned), asks the small fast model
+skipping rows with the `title_manually_set` flag (a user's
+manual rename)), asks the small fast model
 (`z-ai-glm-5-3-flash`, hardcoded in the agent module) for a
 title against the first user message, and writes the result back via a
 claim-guarded RPC.
@@ -71,7 +72,7 @@ metadata-message details.
   queue may hold more) and stop on `empty-queue`. `error` is not
   classified here - `drainUnit` steps over an errored row so one
   failing thread cannot wedge the queue head, bailing only after
-  `MAX_CONSECUTIVE_ERRORS` (see `../dev/summaries.md` gotchas).
+  `MAX_CONSECUTIVE_ERRORS` (see `./summaries.md` gotchas).
 
 ## Data model
 
@@ -102,7 +103,8 @@ metadata-message details.
   or no rows when the queue is empty. Stamps the claim atomically.
   Eligible = title is the placeholder, `title_manually_set` is
   false, at least one user message exists, no live claim.
-  `p_user_id` is the b-strict escape hatch: the service-role admin
+  `p_user_id` selects the user explicitly - the escape hatch for
+service-role callers that have no session JWT: the service-role admin
   client has no `auth.uid()`, so the tail passes the thread owner's
   id explicitly.
 - `claim_next_thread_for_auto_title_sweep(holder, ttl)` RPC - SECURITY DEFINER cross-user variant; same predicate without the
@@ -153,7 +155,8 @@ metadata-message details.
   any failure (network blip, Venice 4xx, model emitted whitespace).
   The agent releases the per-thread claim so the row re-enters the
   queue immediately. `no-title` still counts as drain-worthy in the
-  tail loop (unlike the topics units' `empty-topics`) - an
+  tail loop (the topics unit's `empty-topics` outcome, by contrast, ends
+that unit's loop) - an
   immediate retry is the historical behavior for a transient title
   failure, and the drain cap bounds a deterministically failing row.
 - **`claim-lost` is not an error.** The save RPC's predicate also

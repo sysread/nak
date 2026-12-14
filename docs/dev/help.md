@@ -2,7 +2,8 @@
 
 In-app Help modal that renders the user-facing docs under
 `docs/user/`. GitHub-renderable markdown bundled at build time,
-rendered through the shared Markdown pipeline, with link
+rendered through the same Markdown pipeline the `<Markdown>`
+component uses, with link
 interception so internal `.md` links navigate in-place and
 external links open in a new tab.
 
@@ -11,7 +12,9 @@ external links open in a new tab.
 The **Help** button in the conversation drawer footer (leftmost
 icon) opens a modal that loads `docs/user/README.md` as the
 landing page. Clicks on internal `.md` links navigate within
-the modal with a KITT Scanner during the transition; external
+the modal with the app's sweeping scanner animation during the
+transition (the same sweeping-bar effect the offline spinner
+uses); external
 links open in a new browser tab. Heading anchors (`#section`)
 scroll within the current doc.
 
@@ -20,8 +23,8 @@ Help modal's glob at the top of `docs.ts` is scoped to
 `docs/user/**/*.md` for that reason. A parallel non-Help glob in
 the same file (`docs/dev/**/*.md`, exposed via `listDevDocs` /
 `loadDevDoc`) feeds the `research_docs` tool's
-`include_internal_dev_docs` opt-in path - that's a flat-corpus
-bundle for a sub-completion, not rendered anywhere. See
+`include_internal_dev_docs` opt-in path - the raw text is
+bundled for an LLM sub-agent's context, bundle for a sub-completion, not rendered anywhere. See
 `./tools.md`.
 
 ## Files
@@ -37,7 +40,8 @@ bundle for a sub-completion, not rendered anywhere. See
   `<Markdown>`, intercepts internal link clicks, shows
   `<Scanner>` during transitions, assigns heading ids for
   hash navigation, demotes unreachable anchors to `<code>`.
-- `src/screens/Chat.svelte` - button + phase branch
+- `src/screens/Chat.svelte` - the Help button plus the
+  conditional render that swaps the chat view for the Help modal
   (`{:else if showHelp} <Help onClose={...} />`).
 - `docs/user/**/*.md` - the content.
 - `src/styles.css` - `.help-shell`, `.help-header`,
@@ -47,7 +51,7 @@ bundle for a sub-completion, not rendered anywhere. See
 ## Entry points
 
 - **Help button click** - `Chat.svelte` flips `showHelp =
-  true`. The modal mounts on the current path (`README.md`)
+  true`. The modal opens showing the landing document (`README.md`)
   and loads via `loadDoc`.
 - **Internal link click** - delegated handler on the
   `.help-content` wrapper. The handler classifies hrefs:
@@ -73,7 +77,8 @@ bundle for a sub-completion, not rendered anywhere. See
   runes.
 - **Rendered DOM** - held via `bind:this={contentEl}` on the
   content wrapper. A post-render `$effect` walks headings
-  (assigns slug ids), walks anchors (demotes unreachable
+  (assigns slug ids), walks the document's heading anchors and
+drops any that don't resolve (
   ones), and performs the scroll-to-hash.
 
 ## Contracts
@@ -130,7 +135,7 @@ bundle for a sub-completion, not rendered anywhere. See
   a `<code>` carrying the same text. Keeps the path reference
   visible in prose but removes the false navigation
   affordance. Without this pass, a stray `../dev/foo.md`
-  link would wipe the modal content with an error banner and
+  link would blank the modal's content behind an error banner and
   lock out the back button.
 - **DOMPurify sets `target="_blank"` on every `<a>`.** The
   internal-link interception works by preventDefault'ing the

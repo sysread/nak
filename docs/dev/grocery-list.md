@@ -5,7 +5,9 @@ Recipes), fed two ways: per-ingredient checkboxes on every recipe's
 detail pane in the Cookbook, and manual adds.
 
 The domain is split into a durable **product catalog**
-(`grocery_products` - one row per variant, unique by label PLUS
+(`grocery_products` - one row per variant, unique by the
+combination of `name` (the label) plus its details (`note`,
+`section_id`),
 details, living forever) and **list entries**
 (`grocery_list_entries` - membership as events: an open entry means
 "on the list now", a closed one records a purchase). The product
@@ -13,7 +15,8 @@ rows are the section/note/photo memory; list churn only ever
 touches entries. New unfiled products can be **auto-sectioned** by a
 small-model sub-completion (see "Auto-sectioning" below).
 
-Two surfaces, matching the other tabs' "list in drawer, content in
+Two surfaces, matching the other drawer tabs' split (a list in
+the drawer, content in the main panel):
 panel" split:
 
 - the **sidebar** (`GroceryList.svelte`) is the all-items browse - a
@@ -185,7 +188,8 @@ All in `supabase/schema.sql` under "grocery_sections /
 grocery_products / grocery_list_entries":
 
 - `grocery_sections`: `id`, `user_id`, `name`, `position` (dense
-  from 0), `created_at`. Self-* RLS. The permanent "Other" section
+  from 0), `created_at`. Owner-only row-level security (the
+  `Self-*` policies). The permanent "Other" section
   is NOT a row - products with `section_id is null` render in a
   fixed Other pseudo-section, which makes Other undeletable /
   unrenamable by construction, and section deletion is
@@ -199,10 +203,12 @@ grocery_products / grocery_list_entries":
   `section_id` (null = Other or unfiled), `section_source`
   (`'user'` / `'auto'` / null - who decided the section; a user
   edit stamps `'user'` and nothing overwrites it, and null is what
-  the future auto-sectioning agent is allowed to fill),
+  the auto-sectioning agent (the classifier that files new
+  items) is allowed to fill),
   `recipe_id` (null = standalone; FK `on delete cascade`),
   `image_id` (nullable FK to `grocery_item_images`,
-  `on delete set null`), timestamps. Self-* RLS. Rows are unique by
+  `on delete set null`), timestamps. Owner-only row-level security
+  (`Self-*`). Rows are unique by
   label PLUS details by design - same-name standalone variants
   coexist ("canned corn" / "fresh corn"), and recipe products are
   effectively unique per `(recipe_id, normalized name)`. Products

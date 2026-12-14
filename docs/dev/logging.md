@@ -3,7 +3,8 @@
 The logger is the app's single entry point for diagnostic output.
 Every subsystem calls into `createLogger('<source>')` and gets a
 five-method surface (`trace` / `debug` / `info` / `warn` / `error`)
-that feeds an in-app log drawer and, for the actionable tiers,
+that feeds an in-app log drawer and, for the actionable levels
+(info and above),
 also writes to the browser console. `trace` and `debug` are
 drawer-only - they don't mirror to the console at all, because
 the per-cycle pipeline breadcrumbs that ride those tiers were
@@ -38,7 +39,7 @@ per-cycle breadcrumbs are still searchable in the in-app drawer.
 
 Two jobs, one module:
 
-1. **Mirror the actionable tiers to the browser console.** A user
+1. **Mirror the actionable levels to the browser console.** A user
    with devtools open sees `info` on `console.log`, `warn` on
    `console.warn`, and `error` on `console.error`. `trace` and
    `debug` skip the console mirror entirely and live only in the

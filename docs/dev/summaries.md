@@ -8,7 +8,8 @@ browser-side summarisation code.
 
 ## Role in the app
 
-When a thread's newest terminal assistant message is past
+When a thread's newest final (terminal) assistant message is
+past
 `last_summarised_msg_id`, the summary unit claims it, asks the fast
 model (`z-ai-glm-5-3-flash`, hardcoded in the agent
 module) for a 2-3 sentence topical summary, and writes the result
@@ -100,7 +101,8 @@ sees an empty queue. There is no worker lease for this unit.
   cross-user sweep step. Creates its own edge logger per claim and
   flushes before returning.
 - `claim_next_thread_for_summary(holder, ttl, p_user_id)` RPC - returns `{thread_id, terminal_msg_id}` for the oldest eligible
-  thread. `p_user_id` is the b-strict escape hatch for the
+  thread. `p_user_id` names the user explicitly - the escape hatch for
+the
   service-role caller (no `auth.uid()` in scope).
 - `claim_next_thread_for_summary_sweep(holder, ttl)` RPC - SECURITY
   DEFINER cross-user variant; same predicate without the user
@@ -178,7 +180,7 @@ sees an empty queue. There is no worker lease for this unit.
   thread is routinely six figures of tokens, which the serving
   backend rejects outright. `completeOverThreadSlice` in
   `_curation_helpers.ts` is what actually bounds the request: it
-  excerpts oversized rows (tool results hardest), drops from the
+  excerpts oversized rows - tool results get cut the hardest -, drops from the
   middle until the transcript fits `CURATION_INPUT_TOKEN_BUDGET`,
   and halves the budget for one retry if the backend rejects it
   anyway. Summary and thread-topics share it. See the topics doc's

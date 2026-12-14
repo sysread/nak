@@ -82,7 +82,8 @@ is the same as delete-from-here: `computeDeleteFromRangeIds`
 the same as regenerate: `runExchange` with `supersededIds`
 pointing at the old range.
 
-**Edit is only offered in the private tail.** If the old user
+**Edit is only offered in the private tail - the portion of the
+transcript no other fork depends on.** If the old user
 message is in a shared region (other forks depend on its rows),
 the dropdown hides "Edit" and shows only "Fork and edit." The
 shared-region test is `sharedRowSet`, fed by the cached

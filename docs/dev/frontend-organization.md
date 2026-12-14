@@ -97,7 +97,9 @@ Concrete shape - the topic-filter component at
 The component knows how to be a Svelte component. It
 delegates every UI-behavior decision to a primitive call.
 
-### Effects that own a resource key on primitive projections
+### Effects that clean up a resource (a subscription, a timer)
+
+keyed on values computed from primitive state
 
 An `$effect` whose teardown releases something real - a realtime
 channel, a lease watcher, a window listener - must read only

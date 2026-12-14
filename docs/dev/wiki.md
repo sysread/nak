@@ -36,7 +36,7 @@ Two knowledge surfaces with deliberately different shapes:
   inline by the chat-loop's recall pipeline.
 - **Wiki** (this doc) - longer-form encyclopedic articles, **never
   auto-injected** into the chat. The main LLM reaches them only
-  through the always-on the wiki tool (op=search) tool.
+  through the always-on wiki search tool.
 
 Articles are titled, single-level (no nesting), and unique per
 `(user_id, title)`. The voice is encyclopedic third-person prose - intentionally different from chat-style or first-person registers.
@@ -738,7 +738,7 @@ Docs:
   propose (hallucinated-id rejection); `noop` means body unchanged
   AND no record ops. Writes nothing - the browser persists the
   article + records on Accept.
-- the wiki tool (op=search) tool - registered in `alwaysOnToolbox.tools` so
+- the wiki search tool - registered in `alwaysOnToolbox.tools` so
   every chat request can reach it without a toolbox toggle.
 
 Per claimed thread, the agent slices history at the claimed terminal
@@ -773,7 +773,7 @@ conversation.
 - `created_at`, `updated_at timestamptz default now()`
 - `unique (user_id, title)` - the agent's save tool
   surfaces a unique-violation as actionable text so the autonomous
-  agent reads the conflict and falls through to the wiki tool (op=search) +
+  agent reads the conflict and falls through to the wiki search tool +
   a save by id.
 - Index `(user_id, lower(title))` for the alphabetical drawer
   listing.
@@ -1326,19 +1326,19 @@ browser persists, the autonomous flow's tool calls ARE the writes).
 ### Tool toolbox split
 
 - `alwaysOnToolbox` (browser, `src/lib/tools/index.ts`) includes the
-  read surfaces - the wiki tool (op=search) (semantic + substring), the wiki tool (op=list)
-  (alphabetical projection with head-of-content excerpts), the wiki tool (op=get)
+  read surfaces - the wiki search tool (semantic + substring), the wiki list tool
+  (alphabetical projection with head-of-content excerpts), the wiki get tool
   (primary-key body fetch), and `wiki_recall` (sub-agent that
   synthesises a topic note). All four ride every chat request; reads
   are idempotent and cheap, and the wiki blurb in the system prompt
   tells the model which one to reach for in which case.
 - `wikiToolbox` (browser, main-chat registry) groups every wiki
   write. It carries the
-  article save + delete (the wiki tool (op=save) / the wiki tool (op=delete)),
+  article save + delete (the wiki save tool / the wiki delete tool),
   the `wiki_librarian` delegation (the server-side sub-agent for
   multi-article consolidations - merge / split / rewrite across the
   whole wiki), AND the record writes (see "Record toolbox split"
-  below). The chat model reaches for a one-shot the wiki tool (op=save) when a
+  below). The chat model reaches for a one-shot wiki save tool when a
   targeted edit is enough and delegates to the librarian when the job
   needs a read-everything-then-plan pass over many articles. The
   direct article writes wrap the same registered tool impls the
@@ -1396,7 +1396,7 @@ mental model (wiki editing covers articles and records alike).
 - The extraction agent's toolbox (`buildWikiRecordsToolbox` in
   `agents/wiki_records.ts`) is read-heavy with three writes,
   `record_create` + `record_link_create` + `record_file_attach`:
-  the wiki tool (op=search) + the wiki tool (op=list) find the home article, `record_list`
+  the wiki search tool + the wiki list tool find the home article, `record_list`
   dedupes, read-only `memory_search` grounds, and `analyze_image` lets
   the text-tier model verify a posted photo before attaching it. It
   conservatively
@@ -1534,11 +1534,11 @@ mental model (wiki editing covers articles and records alike).
   publishes live step events over the sibling `agent-runs:<userId>`
   Broadcast topic (`_shared/agent-progress.ts`), which follows the
   same transport + flush-before-respond contract as the log relay.
-- **Chat / tools** (`docs/dev/chat.md`, `docs/dev/tools.md`) - the wiki tool (op=search) and the other read tools (plus the record reads
+- **Chat / tools** (`docs/dev/chat.md`, `docs/dev/tools.md`) - the wiki search tool and the other read tools (plus the record reads
   `record_list` / `record_get` / `record_search`) are always-on in
   every chat request. The gated `wikiToolbox` is the single toggle for
-  every chat-driven write: article save + delete (the wiki tool (op=save) /
-  the wiki tool (op=delete)), the `wiki_librarian` delegation for
+  every chat-driven write: article save + delete (the wiki save tool /
+  the wiki delete tool), the `wiki_librarian` delegation for
   multi-article consolidations, and the record writes
   (`record_create` / `record_update` / `record_delete` plus the file +
   link tools).
@@ -1632,7 +1632,7 @@ mental model (wiki editing covers articles and records alike).
   `wikiLibrarianEnabled` with the identical shape, for the identical
   reason.
 - **Wiki write tools are registered but not chat-reachable.**
-  the wiki tool (op=save) / the wiki tool (op=delete) live in
+  the wiki save tool / the wiki delete tool live in
   performToolCall's global registry (the barrel imports in
   `supabase/functions/venice/tools/index.ts`) so `asAgentTool` can
   wrap the registered impls, but they are deliberately absent from
@@ -1654,7 +1654,7 @@ mental model (wiki editing covers articles and records alike).
   should land with seam-driven coverage, not live verification.
 - **Build agent toolboxes from the registered tool ports; never
   inline private copies.** The librarian's write tools are the
-  registered the wiki tool (op=save) / the wiki tool (op=delete) executes wrapped via
+  registered the wiki save tool / the wiki delete tool executes wrapped via
   `asAgentToolNoThread`. An inlined copy drifts silently: an earlier
   inlined pair carried validation caps of 300 title / 50000 content
   chars while the real tools enforce 200 / 16000, so the same write
@@ -1711,13 +1711,13 @@ mental model (wiki editing covers articles and records alike).
   messages lateral keeps the predicate stable against future bumps
   to `threads.updated_at` from unrelated writes.
 - **`unique(user_id, title)` + the rephrased violation.** The
-  autonomous agent is told to always the wiki tool (op=search) before writing,
+  autonomous agent is told to always search the wiki (the wiki search tool) before writing,
   but a near-duplicate title can still slip through (the search
   returned an unrelated article, or caching missed). The unique
   constraint surfaces the collision as a tool error the agent reads
   as "fall through to wiki op=search + a save by id". The raw Postgres
   `duplicate key value violates unique constraint` message is opaque
-  to the model, so the function-side the wiki tool (op=save) rephrases it as
+  to the model, so the function-side wiki save tool rephrases it as
   "An article titled X already exists. Run wiki op=search to find its
   id, then call wiki op=save with that id." Removing the constraint would silently
   allow duplicate articles.
@@ -1808,7 +1808,7 @@ mental model (wiki editing covers articles and records alike).
 - **Favorited articles are locked from agent edits.** The
   `wiki_articles.favorite` flag (which also drives offline caching)
   doubles as an agent-edit lock. When `favorite` is true, the
-  the wiki tool (op=save) and the wiki tool (op=delete) tools refuse the call with a
+  the wiki save tool and the wiki delete tool tools refuse the call with a
   clear error, and `runWikiManualUpdate` returns `kind:'error'`
   before the agent even runs. This blocks all three agent paths
   (autonomous sweep, librarian, manual per-article update) from
@@ -1817,8 +1817,8 @@ mental model (wiki editing covers articles and records alike).
   the user can still edit a favorited article themselves. The
   autonomous and librarian prompts tell the model to skip locked
   articles; the librarian's article list annotates them with
-  `[locked]`. The read tools (the wiki tool (op=search), the wiki tool (op=list),
-  the wiki tool (op=get)) all surface `favorite` so the agents can see the lock
+  `[locked]`. The read tools (the wiki search tool, the wiki list tool,
+  the wiki get tool) all surface `favorite` so the agents can see the lock
   status before attempting an edit.
 
 ## Verification
@@ -1890,7 +1890,7 @@ End-to-end manual smoke test:
     articles) gets a `reviewed` outcome with a tool-call count; a
     freshly-stamped user yields `no-user` on the next tick.
 16. **Recall tool.** Ask the chat "what do you know about my green
-    tea preference?" - the model issues the wiki tool (op=search) and grounds
+    tea preference?" - the model issues the wiki search tool and grounds
     its answer.
 17. **Embeddings filled.** New article -> `embedding is null`
     initially, populates after the next backfill tick.

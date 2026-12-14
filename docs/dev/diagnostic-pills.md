@@ -3,7 +3,8 @@
 ## Role
 
 The diagnostic pills are the small glance cues that let the
-user open each subconscious-layer diagnostics modal: **recall**,
+user open each background-feature diagnostics window (what the
+subconscious-side features are doing): **recall**,
 **intuition**, **bias**, **samskara mood**, and **intents**.
 They appear in a fixed top-to-bottom order on two surfaces:
 
@@ -25,7 +26,9 @@ Historically each pill was its own Svelte component with its
 own absolute-`bottom` CSS, the mobile wharf was a hand-
 duplicated set of buttons, and a media-query hide-list in
 `styles.css` had to name every desktop pill or it "leaked"
-onto mobile. Three coupling sites, kept in sync by hand - reordering or adding a pill meant editing ~6 places, and edits
+onto mobile. Three coupling sites, kept in sync by hand -
+reordering or adding a pill meant editing several places across
+each site, and edits
 to one surface silently desynced the other.
 
 Now a single ordered registry is the source of truth and a
@@ -79,7 +82,8 @@ of `3.6rem + i*2.5rem`, counting `i` from the **bottom** of the
 visible set (lowest pill at `3.6rem`, `2.1rem` pill height +
 `0.4rem` gap = `2.5rem` step). Because the offset is computed
 from the *present* pills rather than a fixed per-pill value, an
-absent pill (intents off, or samskara on the new-chat screen)
+absent pill (the intents feature toggled off, or samskara on
+the brand-new-chat screen)
 simply collapses its slot - no gap opens, and there is no
 `--diag-base`-style toggle to keep in sync.
 
@@ -102,10 +106,12 @@ Mobile order is plain DOM order from the same registry loop.
 
 ## Interactions
 
-- **Recall** ([context-recall.md](./context-recall.md)) - consumes the cached `context_recall_payload`; pill disabled
+- **Recall** ([context-recall.md](./context-recall.md)) - consumes the cached `context_recall_payload`; the pill is
+  disabled
   until the note is non-empty.
 - **Intuition** ([intuition.md](./intuition.md)) - consumes the
-  cached `intuition_payload`; pill disabled until present.
+  cached `intuition_payload`; the pill is disabled while no
+  payload is saved.
 - **Bias profile** ([bias-profile.md](./bias-profile.md)) - always-enabled pill; the modal carries its own cold-start
   chrome.
 - **Samskara** ([samskara.md](./samskara.md)) - the mood pill
@@ -113,7 +119,7 @@ Mobile order is plain DOM order from the same registry loop.
   from the `SAMSKARA_MINT_EVENT` relay and the
   `samskaraGetLatestFireMood` thread-open seed.
 - **Intents / follow-ups** ([in-progress/intents.md](./in-progress/intents.md),
-  [followups.md](./followups.md)) - always-present seedling pill;
+  [followups.md](./followups.md)) - always-present seedling pill (the working-intentions entry);
   the shared modal shows follow-ups for everyone and adds the
   working-intentions section when `app.intentsEnabled`.
 - **Chat** ([chat.md](./chat.md)) - owns the two mount sites,

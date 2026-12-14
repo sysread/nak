@@ -6,7 +6,9 @@ in their Supabase project. The browser also keeps a plaintext
 configuration blob with the Supabase URL + publishable key so
 the user doesn't have to retype them on every visit, but
 there is no separate password ceremony around it - the
-publishable key is RLS-safe and the Venice API key lives
+publishable key is safe to ship (it can't read data without a
+signed-in account; RLS is what protects the data) and the Venice
+API key (Venice is the AI API provider) lives
 server-side, so the browser never holds a real secret.
 
 ## Role in the app
@@ -34,13 +36,13 @@ that matters is Supabase's row-level security.
 - `src/lib/config.ts` - plaintext config store in localStorage
   (`nak:config:v2`), plus the JSON export/import format.
   `loadConfig()` / `saveConfig()` / `clearStoredConfig()` /
-  `hasStoredConfig()`. Reads stamp `LEGACY_STORAGE_KEY` away
+  `hasStoredConfig()`. Reads delete the `LEGACY_STORAGE_KEY` entry
   if a stale encrypted blob from before the rip is still
   sitting there.
 - `src/lib/session.ts` - a tiny sessionStorage helper for the
   last-active-thread pointer.
   `getSessionThreadId` / `setSessionThreadId` /
-  `clearSessionThreadId`. No TTL, no config copy - the
+  `clearSessionThreadId`. No TTL, and no second copy of the config here - the
   Supabase auth session is what holds session liveness.
 - `src/screens/Setup.svelte` - the first-time config-entry
   screen. Collects the Supabase URL + publishable key and
@@ -59,7 +61,7 @@ that matters is Supabase's row-level security.
   goes to `setup`.
 - **Setup submit** - `Setup.svelte` calls
   `saveConfig(config)` then `activate(config)`.
-- **Account password rotation** - Settings &rarr; Security
+- **Account password rotation** - Settings -> Security
   pane calls `app.supabase.changeAuthPassword(old, new)`,
   which re-verifies the current password against Supabase
   before applying the update. Does not touch local
@@ -81,7 +83,7 @@ that matters is Supabase's row-level security.
   removes it on any read so it doesn't accumulate.
 - **`localStorage['sb-<project>-auth-token']`** - Supabase's
   own auth-token storage (JWT + refresh token). Owned by
-  the supabase-js client; nak does not read or write it
+  the supabase-js client; Nak does not read or write it
   directly.
 - **`sessionStorage`** - the last-active-thread id, written
   by `Chat.svelte` when the user opens a thread. Cleared
@@ -104,7 +106,7 @@ fields on read.
 - `clearStoredConfig(): void` - destructive remove. Used
   by the "Forget this device" affordance.
 - `activate(config): void` - the only transition into
-  `unlocked`. Stores the config, news up `SupabaseService`
+  `unlocked`. Stores the config, constructs the `SupabaseService`
   and `VeniceClient`, flips phase, seeds the settings
   defaults.
 - `resetForSignOut(): void` - clears in-memory profile +
@@ -116,7 +118,7 @@ fields on read.
 ## Interactions with other features
 
 - **Chat** - `chat.md`'s screen mounts only after
-  `activate()` yields a live `app.supabase` + `app.venice`,
+  `activate()` has produced a live `app.supabase` + `app.venice`,
   plus a Supabase session.
 - **Settings** - the Security pane rotates the account
   password via `app.supabase.changeAuthPassword`.
@@ -124,7 +126,8 @@ fields on read.
 ## Gotchas
 
 - **The publishable key is not a secret in the
-  RLS-key sense.** RLS gates everything by
+  RLS is the protection, not key
+  secrecy.** RLS gates everything by
   `auth.uid() = user_id`, so an attacker with the
   publishable key still has to sign in through Supabase
   auth to read anything. The "encrypted at rest in
@@ -134,7 +137,8 @@ fields on read.
   It lives in `app_config` and the edge function reads
   it server-side. Even an attacker with full
   localStorage access never gets it; revoking it is a
-  cron-and-Supabase operation, not a per-user one.
+  server-side operation (rotate the key in Supabase), not a
+  per-user one.
 - **The legacy `nak:config:v1` entry is reaped on read.**
   Any session that touches `loadConfig` removes the
   stale encrypted blob if one is still sitting in

@@ -2,7 +2,8 @@
 
 A per-device IndexedDB mirror of the records the user marked for
 offline access, so a PWA install can open them with no network. Nak
-otherwise fetches every wiki article and recipe live from Supabase;
+(the app) otherwise fetches every wiki article and recipe live
+from Supabase;
 the app shell already loads offline (precached by `src/sw.ts` +
 vite-plugin-pwa - see [`./build-deploy.md`](./build-deploy.md)), but
 the data did not, so an offline device showed nothing.
@@ -95,7 +96,7 @@ to `offline` is how you confirm a favorited record actually downloaded - the `in
 No new tables. Two existing columns drive the marked set:
 `wiki_articles.favorite` (added for this feature) and the recipe
 `favorite` / `upcoming` flags. `updated_at` is the freshness
-comparator. Content edits bump it on both tables; favorite /
+comparator. Real content edits bump it on both tables; favorite /
 upcoming toggles deliberately do NOT (they are bookmarks, not
 content), so a re-favorite is correctly a no-op for the cache.
 
@@ -138,7 +139,8 @@ server at any time.
 
 ## Interactions
 
-- **Recipe records** - deliberately NOT cached: the recipe's Records
+- **Recipe records (the cooking log feature) - deliberately NOT
+cached**: the recipe's Records
   log is online-only and degrades soft offline (retained rows render,
   writes and filter/search submission disable, the offline-no-data
   line replaces a never-fetched log). See

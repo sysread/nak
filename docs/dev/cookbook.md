@@ -37,7 +37,7 @@ unaffected.
   `cooklang-validate.ts` below); the browser reaches it only through
   `src/lib/cooklang.ts`.
 - `supabase/functions/_shared/cooklang-validate.ts` - `validateCooklangSource`, the authoring-mistake checks the save op
-  runs before writing (both forms). A non-empty result refuses the
+  runs before writing (both the create and edit forms). A non-empty result refuses the
   write and hands the model the list. See the "Save-time validation"
   gotcha.
 - `src/lib/cooklang.ts` - the browser's single Cooklang import surface:
@@ -379,7 +379,7 @@ unaffected.
   argument and always passes `p_set_rating: false`; a call that
   carries one is rejected with an explanatory error. The rating is a
   user evaluation of a cooked dish, so it moves only through the UI
-  paths - the star control on the recipe card and the edit form - which reach `updateRecipe` directly. the save op is the same: no
+  paths - the star control on the recipe card and the edit form - which reach `updateRecipe` directly. The save op is the same: no
   `rating` argument, `p_rating: null` on every create, and the same
   explanatory rejection if one shows up.
 
@@ -516,11 +516,12 @@ session and clears the marks; starting always begins fresh.
   survives a reload or a PWA eviction mid-cook - the realistic
   failure the sessionStorage alternative died in. Several recipes
   cook at once, one map entry each (main + side).
-- **Marks are OPTIMISTIC and serialized** (the at-store check-off
-  rebuild's medicine, ported): a tap flips the row the instant it is
-  tapped and the write persists through the session-map queue below;
-  settles apply LATEST-TAP-WINS, so an older write landing late
-  never flips a row back over a newer tap. A no-op write (the
+- **Marks are OPTIMISTIC and serialized** (borrowed from the
+  at-store check-off rebuild's fix for the same problem): a tap
+  flips the row the instant it is tapped, and the write persists
+  through the session-map queue below. When writes settle they
+  apply latest-tap-wins, so an older write landing late never
+  flips a row back over a newer tap. A no-op write (the
   session entry is gone: ended, expired, or a stop queued ahead) or
   a failed write rolls the row back to fetched truth; a double
   failure (write AND refetch) strands the flip until the next
@@ -536,8 +537,9 @@ session and clears the marks; starting always begins fresh.
   SERIALIZES a client's mutations through a per-client promise
   chain (WeakMap on the client instance): the merge RPC is atomic
   per top-level settings key, but `activeSessions` is one such key,
-  so overlapping read-modify-write cycles still converged
-  last-write-wins within the map - the rapid-mark stomp. The chain
+  so overlapping read-modify-write cycles used to converge
+  last-write-wins within the map - the rapid-mark stomp (now
+  fixed). The chain
   makes each mutate closure see every earlier write; a failed
   mutation rejects only its own caller. Every caller goes through
   the helper; nobody composes the map from a stale read. Two
@@ -933,9 +935,11 @@ keystrokes; the LLM tool path keeps using `listRecipes`.
   never reach the UI, and the failure stays visible as an error line
   under the photo grid.
 - **Photo lifecycle is link-driven.** Recipe delete cascades
-  through `recipe_versions` to `recipe_version_images`; the
-  AFTER-DELETE trigger on the link table reclaims the image row
-  when its last link goes away. Conversation-attachment expiry has
+  through `recipe_versions` to `recipe_version_images`; when the
+  last link to an image row goes away, the idempotent
+  `recipe-image-gc` sweep reclaims the row and its bucket object
+  (see "Orphan reclamation" above). Conversation-attachment expiry
+  has
   no effect on recipe photos - the bytes are copied into
   `recipe_images` at attach time, so the recipe owns its own copy.
 - **Photo labels live on the link, not the image.** The `label`
