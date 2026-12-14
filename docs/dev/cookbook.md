@@ -464,6 +464,12 @@ scaled ingredient when the display moved off exact (hover title on
 desktop, a tap-isolated note strip on mobile - the badge sits
 inside the grocery checkbox's `<label>`, so the detail pane's
 delegated click handler intercepts it before the label forwards).
+The number grammar (`parseCooklangNumber`) also reads Unicode
+vulgar-fraction glyphs, alone or after a whole number (`1½` /
+`1 ½` shapes) - model-authored recipes emit them (prod: Firm
+Tack's `@Toasted wheat germ{1½%tbsp}`), and before the glyph
+support those amounts silently passed through every scale
+unchanged.
 
 - **Storage**: the `recipes.scale` column, bookmark-flag
   discipline (no version row, no `updated_at` bump, outside every

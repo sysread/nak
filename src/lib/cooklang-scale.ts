@@ -72,10 +72,37 @@ const SNAP_DENOMINATORS = [2, 3, 4, 8] as const;
 const SNAP_TOLERANCE = 1 / 24;
 
 /**
- * Parse one cooklang number as written: `30`, `1.5`, `1/2`, or a
- * mixed number `1 1/2`. Null for anything else. Hoisted here from
- * cooklang-render (which imports it back for timer totals) so "what
- * is a cooklang number" has exactly one definition.
+ * Unicode vulgar-fraction glyphs a recipe author (or the model
+ * writing the recipe) may emit where ASCII expects `n/d`, e.g.
+ * `1½ tbsp`. Keyed by glyph; values are [numerator, denominator].
+ */
+const VULGAR_FRACTIONS: Record<string, [number, number]> = {
+  '\u00bd': [1, 2],
+  '\u00bc': [1, 4],
+  '\u00be': [3, 4],
+  '\u2150': [1, 7],
+  '\u2151': [1, 9],
+  '\u2152': [1, 10],
+  '\u2153': [1, 3],
+  '\u2154': [2, 3],
+  '\u2155': [1, 5],
+  '\u2156': [2, 5],
+  '\u2157': [3, 5],
+  '\u2158': [4, 5],
+  '\u2159': [1, 6],
+  '\u215a': [5, 6],
+  '\u215b': [1, 8],
+  '\u215c': [3, 8],
+  '\u215d': [5, 8],
+  '\u215e': [7, 8],
+};
+
+/**
+ * Parse one cooklang number as written: `30`, `1.5`, `1/2`, a mixed
+ * number `1 1/2`, or any of those with a Unicode vulgar-fraction
+ * glyph standing in for the slash form. Null for anything else.
+ * Hoisted here from cooklang-render (which imports it back for timer
+ * totals) so "what is a cooklang number" has exactly one definition.
  */
 export function parseCooklangNumber(s: string): number | null {
   const t = s.trim();
@@ -83,6 +110,11 @@ export function parseCooklangNumber(s: string): number | null {
   const frac = /^(?:(\d+)\s+)?(\d+)\/(\d+)$/.exec(t);
   if (frac && Number(frac[3]) !== 0) {
     return Number(frac[1] ?? 0) + Number(frac[2]) / Number(frac[3]);
+  }
+  const vulgar = /^(?:(\d+)\s*)?([\u00bc-\u00be\u2150-\u215e])$/.exec(t);
+  if (vulgar) {
+    const [num, den] = VULGAR_FRACTIONS[vulgar[2]!]!;
+    return Number(vulgar[1] ?? 0) + num / den;
   }
   return null;
 }

@@ -46,6 +46,16 @@ describe('parseCooklangNumber (the shared cooklang number grammar)', () => {
     expect(parseCooklangNumber('1/0')).toBeNull();
   });
 
+  it('reads vulgar-fraction glyphs, alone or after a whole number', () => {
+    expect(parseCooklangNumber('\u00bd')).toBe(0.5);
+    expect(parseCooklangNumber('1\u00bd')).toBe(1.5);
+    expect(parseCooklangNumber('1 \u00bd')).toBe(1.5);
+    expect(parseCooklangNumber('\u00be')).toBe(0.75);
+    expect(parseCooklangNumber('\u2153')).toBeCloseTo(1 / 3);
+    expect(parseCooklangNumber('2\u2154')).toBeCloseTo(2 + 2 / 3);
+    expect(parseCooklangNumber('\u215b')).toBeCloseTo(1 / 8);
+  });
+
   it('splits ranges on hyphen, en dash, em dash, and to', () => {
     expect(splitCooklangRange('2-3')).toEqual(['2', '3']);
     expect(splitCooklangRange('2 - 3')).toEqual(['2', '3']);
@@ -79,6 +89,16 @@ describe('scaleQtyText', () => {
   it('scales mixed numbers', () => {
     expect(scaleQtyText('1 1/2', 2, 'cup').text).toBe('3');
     expect(scaleQtyText('1 1/2', 1, 'cup').text).toBe('1 1/2');
+  });
+
+  it('scales vulgar-fraction glyphs (including mixed with a whole)', () => {
+    // The prod trigger: Firm Tack authored `@Toasted wheat germ{1½%tbsp}`.
+    expect(scaleQtyText('1\u00bd', 2, 'tbsp').text).toBe('3');
+    expect(scaleQtyText('1\u00bd', 1.5, 'tbsp').text).toBe('2 1/4');
+    expect(scaleQtyText('1\u00bd', 0.5, 'tbsp').text).toBe('3/4');
+    expect(scaleQtyText('\u00be', 2, 'cup').text).toBe('1 1/2');
+    // Ranges of vulgar fractions scale each end.
+    expect(scaleQtyText('\u00bd-1', 2, 'clove').text).toBe('1-2');
   });
 
   it('scales both ends of a range and writes a plain hyphen', () => {
@@ -174,6 +194,19 @@ describe('scaleRecipe', () => {
     const scaled = scaleRecipe(recipe, 1.3);
     expect(scaled.ingredients[0]!.qty).toBe('0.43');
     expect(scaled.ingredients[0]!.preciseQty).toBe('0.433333');
+  });
+
+  it('scales a parsed vulgar-fraction ingredient (prod Firm Tack shape)', () => {
+    // The exact prod source: `@Toasted wheat germ{1½%tbsp}` with the
+    // Unicode glyph. The whole pipeline - parse, scale, both views -
+    // must move the amount.
+    const recipe = parseCooklang('@Toasted wheat germ{1\u00bd%tbsp}');
+    expect(recipe.ingredients[0]!.qty).toBe('1\u00bd');
+    const scaled = scaleRecipe(recipe, 2);
+    expect(scaled.ingredients[0]!.qty).toBe('3');
+    expect(scaleRecipe(recipe, 1.5).ingredients[0]!.qty).toBe('2 1/4');
+    // Authored source is untouched by the scaled view.
+    expect(recipe.ingredients[0]!.qty).toBe('1\u00bd');
   });
 
   it('singularizes the unit on sub-1 scaled amounts (display only)', () => {

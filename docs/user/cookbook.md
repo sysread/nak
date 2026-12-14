@@ -321,6 +321,8 @@ it, Escape or the X to cancel).
   What never scales: the cook times (doubling a recipe doesn't
   double the bake), and amounts that aren't numbers ("to taste",
   "a pinch") or aren't written in Cooklang's amount syntax.
+  Fraction symbols like ½ count as numbers - `1½ tbsp` doubles
+  to `3 tbsp`.
 - **The scale stays visible.** While a recipe is at anything
   other than 1x, the control is highlighted and a hint names the
   scale - so a recipe you scaled to 2x last month still tells you
