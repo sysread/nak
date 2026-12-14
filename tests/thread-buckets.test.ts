@@ -130,7 +130,7 @@ describe('mergeServerThreadList', () => {
   // has to pass coerceContextRecallPayload.
   function crPayload(at: number): unknown {
     return {
-      v: 2,
+      v: 3,
       note: 'remembered something',
       citations: [],
       computed_at_round: 1,

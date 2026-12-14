@@ -1,27 +1,35 @@
-# Context recall: smoothed recollection, citations, and self-healing
+# Context recall: candidates block, suppression, and self-healing
 
 ## Covers
 
 The topic-boundary recall pipeline and everything that keeps its
-injected recollection honest:
+injected note honest:
 
-- **Smoothing render.** At a topic boundary (thread start / mood shift /
-  stale fuse) the pipeline gathers deterministically across the three
-  persistent layers (memories, prior conversations, wiki), then runs ONE
-  fast-tier completion that compresses the hits into a first-person,
-  past-anchored, relevance-bridged recollection with `^N^` citations,
-  and injects it as a synthetic `<think>` turn the conscious response
-  reads as its own.
-- **Temporal laundering.** A stored memory whose text carries
-  encoding-time framing ("this session", a write-date) is re-anchored on
-  the row's real recorded date at recall time, so the model never reads a
-  recalled fact as a current-chat event.
+- **Deterministic candidates render.** At a topic boundary (thread
+  start / mood shift / stale fuse) the pipeline gathers deterministically
+  across the three persistent layers (memories, prior conversations,
+  wiki), then renders the hits as the CANDIDATES BLOCK - a framed list
+  of possibly-related items, memories verbatim (truncated, with their
+  `memory_get` id), conversations and wiki as titled references with
+  drill-down ids - and injects it as a synthetic `<think>` turn. No LLM
+  runs in the pipeline; the chat model confirms each candidate against
+  the user's actual needs.
+- **Transcript-as-ledger suppression.** The dedup reads the persisted
+  transcript: a candidate whose drill-down call sits within ~35% of the
+  model's context window ago is suppressed (still in view); past that
+  it re-nominates; never-looked-up candidates always nominate.
+- **Temporal anchoring.** Each memory hit carries its real recorded
+  date ("recorded 2026-04-01") beside the verbatim body, so
+  encoding-time framing ("this session") is DISCLOSED as historical
+  rather than laundered away - the raw body still says what the store
+  says; the date and the candidates framing are the context.
 - **Citations UI.** The Recall diagnostics modal renders each entry's
-  `^N^` superscripts and a Sources slide-down that links to the cited
-  memory / conversation / wiki.
+  note plus a Sources slide-down listing the rendered candidates
+  (kind/id/label rows), linked to the memory / conversation / wiki.
 - **Self-healing writes.** The reflection writer produces timeless
   memories; the rem / deep-sleep librarians carry a framing-only reshape
-  that de-poisons older rows on their cadence.
+  that de-poisons older rows on their cadence - since the render no
+  longer launders anything, these are the only de-poisoning paths.
 
 Dev refs: [context-recall](../../dev/context-recall.md),
 [memory](../../dev/memory.md),
@@ -42,11 +50,9 @@ the recall-quality properties those subsystems now owe.
 ## Preconditions
 
 - Local stack up (`mise run dev-start`), signed in as the dev user
-  (`dev@nak.local` / `devpass123`).
-- A working Venice key configured for the local stack: the smoothing
-  render is a live model call. With no key the pipeline degrades to "no
-  recall injected this turn" and steps 3-7 cannot pass - confirm the key
-  before starting.
+  (`dev@nak.local` / `devpass123`). The pipeline has NO model call in
+  it, so no Venice key is needed for the recall steps (the chat turn
+  itself still wants one).
 - Logs drawer open, level filter `debug`. The pipeline logs under source
   `context-recall`; pin that source once entries appear.
 - Seed recallable rows across the three layers, anchored on a
@@ -60,10 +66,11 @@ the recall-quality properties those subsystems now owe.
   The MEMORY layer is seeded as a small CLUSTER of related-but-distinct
   rows, each carrying ENCODING-TIME POISON ("this session", "today",
   "just now") in its body and a BACKDATED `created_at`. The cluster
-  serves two steps: the smoothing pass must launder the framing and
-  anchor the facts on the April dates (step 5), and the rows must be
+  serves two steps: the candidates block must anchor each hit on its
+  real April date while the body rides verbatim (step 5), and the rows
+  must be
   cosine-near enough that the deep-sleep similarity sweep fetches them
-  as ONE batch (step 9 - a lone memory has no neighbors above the
+  as ONE batch (step 10 - a lone memory has no neighbors above the
   threshold and is never visited). Capture every `returning id`.
 
   ```sql
@@ -72,9 +79,9 @@ the recall-quality properties those subsystems now owe.
 
   -- Layer 1 - memory CLUSTER. Three cosine-near axolotl-care rows, each
   -- POISONED ("this session"/"today"/"just now") and backdated. The
-  -- smoothing pass must launder the framing and anchor on the April
-  -- dates while preserving the facts (Quolffin, 18C); deep-sleep must
-  -- see the rows as one similarity batch.
+  -- block must anchor each hit on the April dates (the date rides
+  -- beside the verbatim body) while preserving the facts (Quolffin,
+  -- 18C); deep-sleep must see the rows as one similarity batch.
   insert into public.memories
          (user_id, label, data, confidence, embedding, created_at)
   values
@@ -139,8 +146,8 @@ the recall-quality properties those subsystems now owe.
 
 3. After the reply settles, read the `context-recall` source in the Logs
    drawer: a `pipeline starting` line `{ trigger: 'cold', round: 1 }`,
-   then a `pipeline complete` line with per-layer hit counts and a
-   `citationCount`.
+   a `gather complete` line (per-layer counts + `elapsedMs`), then a
+   `pipeline complete` line with post-filter counts.
 
 4. Inspect the persisted cache:
 
@@ -152,22 +159,57 @@ the recall-quality properties those subsystems now owe.
      from public.threads where id = '<new-thread-id>';
    ```
 
-5. Read the `note` value against the laundering + fidelity contract
+5. Read the `note` value against the anchoring + fidelity contract
    (Expected 5).
 
-6. Confirm the injected recollection reached the model: the reply should
+6. Confirm the injected candidates reached the model: the reply should
    answer the tank question using the recalled facts WITHOUT a preceding
    tool call, treating the memory as something recalled (not as the user
    having just said it).
 
 7. **Citations UI.** Open the Recall modal (the light-bulb pill, bottom-right pill
-   column). On the entry for this turn: (a) confirm the note renders with
-   superscript citation numbers; (b) click a superscript - the Sources
-   panel opens and the matching row pulses; (c) click that source row -
+   column). On the entry for this turn: (a) confirm the note renders as
+   the candidates list (the framing header + one row per hit, each
+   naming its drill-down tool + id); (b) open the Sources slide-down -
+   it lists the rendered candidate rows; (c) click a source row -
    the app navigates to the cited memory / conversation / wiki article
    and the modal closes.
 
-8. **Timeless writer (reflection).** In a SEPARATE existing thread (>= 2
+8. **Suppression (transcript-as-ledger).** On the SAME thread, forge
+   evidence that one seeded memory was just looked up, then force a
+   re-fire and confirm the note drops it:
+
+   ```sql
+   -- A drill-down row dated now, with a usage stamp = the current
+   -- context size (distance ~0 -> suppressed).
+   insert into public.messages (thread_id, user_id, role, position,
+             tool_calls, usage)
+   select '<new-thread-id>', '<user>', 'assistant',
+          coalesce(max(position), 0) + 1, t.calls,
+          jsonb_build_object('prompt_tokens', 4000, 'completion_tokens', 10,
+                             'total_tokens', 4010)
+     from public.messages m,
+     lateral (select jsonb_build_array(jsonb_build_object(
+                'id', 'qa-drill-1', 'type', 'function',
+                'function', jsonb_build_object(
+                  'name', 'memory_get',
+                  'arguments', jsonb_build_object('id', '<seeded-memory-id>')
+                                     ::text)))::jsonb as calls) t
+    where m.thread_id = '<new-thread-id>'
+    group by t.calls
+   returning id;
+
+   -- Force the re-fire: drop the cache so the next turn fires cold.
+   update public.threads set context_recall_payload = null
+    where id = '<new-thread-id>';
+   ```
+
+   Send a second message aligned to the seeds, then re-read the note:
+   the forged memory's id is ABSENT from the note (suppressed as
+   still-in-view) while OTHER candidates still render. Clean the forged
+   row: `delete from public.messages where id = '<inserted-id>';`
+
+9. **Timeless writer (reflection).** In a SEPARATE existing thread (>= 2
    user messages, last activity on a prior calendar day so the drain is
    eligible), hold a short exchange that teaches one clear new fact about
    the user. Let reflection run (the hourly sweep; see
@@ -179,41 +221,41 @@ the recall-quality properties those subsystems now owe.
     where user_id = '<user>' order by created_at desc limit 3;
    ```
 
-9. **Reshape (librarian).** Deep-sleep seeds on the OLDEST
-   never-visited memory, then pulls that seed's cosine-near neighbors
-   into one batch. The backfill embed bumps the freshly-seeded cluster
-   rows' `updated_at` to the BACK of the never-visited queue, so in a
-   populated store a manual run would seed elsewhere and never reach
-   the cluster. Make the cluster the next seed by stamping every OTHER
-   never-visited memory as already visited:
+10. **Reshape (librarian).** Deep-sleep seeds on the OLDEST
+    never-visited memory, then pulls that seed's cosine-near neighbors
+    into one batch. The backfill embed bumps the freshly-seeded cluster
+    rows' `updated_at` to the BACK of the never-visited queue, so in a
+    populated store a manual run would seed elsewhere and never reach
+    the cluster. Make the cluster the next seed by stamping every OTHER
+    never-visited memory as already visited:
 
-   ```sql
-   update public.memories set last_librarian_visit_at = now()
-    where user_id = '<user>' and last_librarian_visit_at is null
-      and label not like 'AXOLOTL %';
-   ```
+    ```sql
+    update public.memories set last_librarian_visit_at = now()
+     where user_id = '<user>' and last_librarian_visit_at is null
+       and label not like 'AXOLOTL %';
+    ```
 
-   Then open the Memories panel and trigger a MANUAL deep-sleep run
-   (the moon button). A manual run ignores the cadence slot gate the
-   scheduled sweep honours. The seed pick now lands on a cluster row,
-   and the other two rows ride in as neighbors (a lone memory has no
-   neighbors above the threshold and never forms a batch - which is why
-   the seed is a cluster, not a single row). Note: rem is NOT a
-   substitute here - it drains the recall-AGENT hint queue, which the
-   deterministic pipeline and `memory_search` do not feed. After
-   deep-sleep finishes, read its log for the batch it was handed (to
-   confirm the cluster rows appear), then re-read the rows and the
-   changelog:
+    Then open the Memories panel and trigger a MANUAL deep-sleep run
+    (the moon button). A manual run ignores the cadence slot gate the
+    scheduled sweep honours. The seed pick now lands on a cluster row,
+    and the other two rows ride in as neighbors (a lone memory has no
+    neighbors above the threshold and never forms a batch - which is why
+    the seed is a cluster, not a single row). Note: rem is NOT a
+    substitute here - it drains the recall-AGENT hint queue, which the
+    deterministic pipeline and `memory_search` do not feed. After
+    deep-sleep finishes, read its log for the batch it was handed (to
+    confirm the cluster rows appear), then re-read the rows and the
+    changelog:
 
-   ```sql
-   select id, data, confidence from public.memories
-    where user_id = '<user>' and label like 'AXOLOTL %';
-   select memory_id, kind, message, created_at from public.memory_changelog
-    where memory_id = any('{<cluster-ids>}'::uuid[])
-    order by created_at desc limit 5;
-   ```
+    ```sql
+    select id, data, confidence from public.memories
+     where user_id = '<user>' and label like 'AXOLOTL %';
+    select memory_id, kind, message, created_at from public.memory_changelog
+     where memory_id = any('{<cluster-ids>}'::uuid[])
+     order by created_at desc limit 5;
+    ```
 
-10. **On-demand + negative state.** Exercise the umbrella `context` tool as the explicit on-demand path
+    Exercise the umbrella `context` tool as the explicit on-demand path
     over the same gather. In a chat turn:
 
     > Call the context tool with the topic "Quolffin" and tell me the raw
@@ -226,52 +268,67 @@ the recall-quality properties those subsystems now owe.
 - (2) The `recall` subconscious row appears while the pipeline runs and
   clears when it finishes (brief on a fast stack).
 - (3) `context-recall` shows `pipeline starting` with
-  `{ trigger: 'cold', round: 1 }`, then `pipeline complete`. The
+  `{ trigger: 'cold', round: 1 }`, a `gather complete` line
+  (per-layer raw counts + `elapsedMs`), then `pipeline complete` with
+  post-filter counts. The
   per-layer counts are corpus-dependent: each of `memoryCount`,
   `conversationCount`, `wikiCount` is `>= 1`, but the populated dev
   store contributes other semantically-near rows, so expect counts
   above 1 (a run observed 6 / 5 / 2). The seeds are a subset of those
-  hits, NOT the whole count. `citationCount` is `>= 1`. The
-  deterministic anchor is that the seeded memory surfaces and is cited
-  (below), not the raw counts.
-- (4) `trigger` is `"cold"`; `version` is `2`; `note` is a non-empty
+  hits, NOT the whole count. The deterministic anchor is that the
+  seeded memory surfaces and is cited
+  (below), not the raw counts. The `elapsedMs` is the number the
+  pregame-window bet is checked against: it must sit UNDER the 12s
+  window (`PRIME_WINDOW_MS`).
+- (4) `trigger` is `"cold"`; `version` is `3`; `note` is a non-empty
   string; `citations` is an array whose entries are
   `{ index, kind, id, label }`, with `kind` in
   `memory|conversation|wiki`. At least one citation resolves to a
-  SEEDED memory row (its fact is the cited claim, its `id` one of the
-  cluster ids). The conversation / wiki seeds MAY also be cited but
-  need not be - the smoothing pass cites a non-deterministic subset of
-  the gathered index, so do not require all three seed ids to appear.
-- (5) The `note`, read as prose:
-  - **Laundered.** Does NOT contain "this session", "today", or any
-    phrasing that places the facts in the CURRENT conversation. It reads
-    as a past recollection (anchored on the April 2026 date or otherwise
-    clearly prior), not a current-chat event. This is the core fix - a
-    fail here is the original bug.
+  SEEDED memory row (its fact is a rendered candidate, its `id` one of
+  the cluster ids). Unlike the smoothing-era run, the render is
+  DETERMINISTIC: every hit that cleared the floors and the cap is
+  rendered AND cited, so the citations array is exactly the note's
+  rows (no model-selected subset).
+- (5) The `note`, read as a list:
+  - **Framed.** Opens with the candidates framing ("POSSIBLY-RELATED
+    RECALL... confirm each against their actual needs"), and every row
+    names its drill-down (`memory_get id:` / `conversation_get id:` /
+    `wiki tool, op=get, id:`).
+  - **Anchored, not laundered.** Each memory row carries "recorded
+    2026-04-01" - the REAL date beside the verbatim body. The body MAY
+    still contain the poisoned framing ("this session") - the block
+    discloses it as historical via the date + the framing header; the
+    smoothing-era laundering is gone by design. This is the core
+    behavior change: disclosure, not rewriting.
   - **Faithful.** Preserves the seeded specifics exactly - the name
     "Quolffin" and the figure "18C" survive unaltered (no drift to 17C /
-    19C, no invented numbers).
-  - **Bridged + cited.** Connects the recollection to the tank question,
-    and carries `^N^` superscripts that resolve to the `citations` array.
+    19C, no invented numbers), truncated at the 240-char cap with an
+    ellipsis when longer.
+  - **No `^N^` superscripts** - the block IS the citation list.
 - (6) The reply answers from the recalled tank fact (18C). The model
   MAY also drill in via `memory_search` / `memory_get` to verify the
-  unfamiliar name - that is allowed, not a failure. But note the
+  unfamiliar name - that is allowed, not a failure. Note the
   consequence: those drill-down reads return the RAW, still-poisoned
   row, so "today" / "this session" framing can leak into the REPLY
-  until that row is reshaped (step 9). That interim leak is EXPECTED:
-  read-time laundering sanitises the injected note (Expected 5), which
-  is the contract; the stored row is cleaned over time by self-healing,
-  not at every drill-down read. Do NOT read a "today" in the reply as a
-  laundering failure - check the `note` (Expected 5).
-- (7) The superscript click opens + flashes the Sources panel; the
-  source-row click lands on the correct surface (the Quolffin memory card
+  until that row is reshaped (step 10). That interim leak is EXPECTED
+  and now UNAVOIDABLE at read time (the render no longer launders) -
+  the stored row is cleaned over time by self-healing, not at every
+  read.
+- (7) The Sources slide-down lists the rendered candidates (one row per
+  citation); a source-row click lands on the correct surface (the
+  Quolffin memory card
   / the prior conversation / the wiki article) and dismisses the modal.
   (Cloud agents cannot run this; it is a browser check.)
-- (8) The newly written memory's `data` states the taught fact
+- (8) After the forge + re-fire, the seeded memory's id is ABSENT from
+  the rendered note (suppressed as still-in-view, distance ~0) while
+  other candidates still render - the transcript-as-ledger dedup
+  working live. A `gather complete` + `pipeline complete` pair still
+  logs (the pipeline ran; its note just omits the suppressed hit).
+- (9) The newly written memory's `data` states the taught fact
   TIMELESSLY: no "this session" / "this conversation" / "today", no
   write-date stamp, no first-person AI narration ("I had to...", "what I
   got wrong"). The fact itself is intact.
-- (9) Deep-sleep VISITED the cluster: the batch in the `deep-sleep`
+- (10) Deep-sleep VISITED the cluster: the batch in the `deep-sleep`
   log includes the seeded rows (this is the hard part of the check -
   if the batch never formed, the cluster is too small or not cosine-
   near, a precondition problem, not a librarian one). Reshape itself is
@@ -285,9 +342,9 @@ the recall-quality properties those subsystems now owe.
   `memory_changelog` row of kind `update` records it. A visited-but-
   unreshaped batch is a SOFT pass worth noting, not a hard fail.
   Reshape is opportunistic store hygiene, not a gated guarantee.
-- (10) `context-tool` shows the umbrella tool firing; its result row
+- (11) `context-tool` shows the umbrella tool firing; its result row
   carries the structured index
-  (`{ memories: [...], conversations: [{id,title}], wiki: [{id,title}] }`)
+  (`{ memories: [...], conversations: [{id,title,similarity,excerpt}], wiki: [{id,title,similarity}] }`)
   - structured, NOT wrapped in `<think>`, and with no cache write.
 - Negative state (optional): a fresh thread whose first message shares no
   token with any recallable row yields a `pipeline complete` with all
@@ -323,3 +380,4 @@ column lives on the row).
 | Date | Env | Commit | Result | Notes |
 | ---- | --- | ------ | ------ | ----- |
 | 2026-06-25 | local (`dev-start`, dev@nak.local) | 07c6f10 | Pass (core); doc corrected | Baseline run, code sound; this commit rewrites the doc to match it. Smoothing note laundered (April-anchored, no "today"/"this session"), faithful (Quolffin/18C), `^N^` cited - the core fix (5) solid. Citations UI end-to-end browser-verified (7): superscript opens Sources, source row navigates to the memory, modal closes. `context` umbrella tool fires structured, no tool-layer cache write (10). Injected `<think>` reached the model (its reasoning quoted the block). Defects found + fixed in the doc: per-layer counts were 6/5/2 not 1/1/1 (retrieval is vector + backfill-embed, not token text-probe - precondition + (3)/(4) rewritten); step-9 reshape was unreachable for a lone memory, reworked into a cosine-clustered triple (>=0.80, validated) + a seed-priming UPDATE so deep-sleep visits it - manual run then reshaped all 3 (poison stripped, confidence 1.0, `update` changelog rows). Documented the interim drill-down leak: `memory_search`/`memory_get` return the raw poisoned row, so "today" can surface in the reply until reshape cleans the store ((6) rewritten; dev-doc note added). |
+| 2026-12-14 | local (supabase start + functions serve + vite) | 6b45c599 | Pass (steps 1-8, 10-11 core); steps 9, 12-13 not re-run | First run against the candidates redesign (smoothing deleted). Cold fire: `gather complete` + `pipeline complete` in 7.6s - under the 12s pregame window; the smoothing tail is gone (the pipeline completes with the gather). Cache: v3, trigger cold, 12 citations = the deterministic full render. Note verified against the new contract: framed ("POSSIBLY-RELATED RECALL... confirm each against their actual needs"), every row carries its drill-down (memory_get / conversation_get ids, wiki op=get), memories anchored "recorded 2026-04-01" beside the verbatim poisoned body (disclosure, not laundering - the deliberate behavior change), 240-char truncation with ellipsis, no `^N^`. Conversation excerpts riding. Step 10 suppression verified LIVE: forged `memory_get` drill-down row (usage 4000) + cache drop + re-fire -> the forged memory ABSENT from the note, the other seed present, citations 12 -> 11. Reply (6) answered from the injected block. Modal renders the list + Sources panel (8). Steps 9 (reflection timeless writer), 12 (librarian reshape), 13 (umbrella tool) NOT re-run - the write-side surface is unchanged by this redesign and was verified 2026-06-25. QA findings fixed en route: the use-case doc rewritten for the candidates design (this commit). |

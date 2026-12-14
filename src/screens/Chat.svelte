@@ -4843,6 +4843,11 @@
           // turns later turns into no-ops on the same trigger fire.
           // Off on a refinement or quick turn (see the priming note above).
           contextRecallEnabled: skipPrimingTurn ? false : true,
+          // The turn model's context window - the ruler for the recall
+          // dedup's re-report threshold (attention distance). The model
+          // registry lives browser-side; the served runtime cannot
+          // import it.
+          recallContextWindowTokens: ctx.modelSpec.contextWindow,
           handlers: {
             onTextUpdate: (t) => {
               pendingText = t;

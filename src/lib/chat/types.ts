@@ -330,6 +330,14 @@ export interface ChatLoopOptions {
    */
   contextRecallEnabled?: boolean;
   /**
+   * The active chat model profile's context window (tokens), forwarded
+   * to the recall dedup's re-report threshold. The model registry lives
+   * browser-side; the served edge runtime cannot import it. Absent ->
+   * the server falls back to a conservative default that fails toward
+   * re-exposure.
+   */
+  recallContextWindowTokens?: number;
+  /**
    * Skip the STANDARD server-side priming stage for this turn - the
    * bias appendix AND the samskara / intuition / context-recall
    * `<think>` chain. Two callers set it:

@@ -5292,7 +5292,8 @@ create or replace function public.search_memories_by_embedding(
   confidence real,
   topics text[],
   created_at timestamptz,
-  updated_at timestamptz
+  updated_at timestamptz,
+  similarity real
 )
 language sql stable security invoker as $$
   -- `topics` rides the return row so the Memories drawer's topic filter
@@ -5300,7 +5301,13 @@ language sql stable security invoker as $$
   -- round trip. The array is small (1-4 short strings per row), so the
   -- wire-size cost vs the pre-topics shape is negligible at the per-
   -- query row counts we run.
-  select id, label, data, confidence, topics, created_at, updated_at
+  -- `similarity` is the RAW cosine (no confidence boost) so every
+  -- recall layer floors on the same measure - the boosted score would
+  -- confound a shared floor with the conversation / wiki layers. The
+  -- ranking stays confidence-boosted (ordering below is unchanged);
+  -- only the returned column is raw.
+  select id, label, data, confidence, topics, created_at, updated_at,
+         (1 - (embedding <=> query_embedding))::real as similarity
     from public.memories
    where user_id = coalesce(p_user_id, auth.uid())
      and embedding is not null

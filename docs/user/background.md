@@ -133,12 +133,13 @@ when the last recall is more than an hour old. Each time recall
 runs, it searches three sources in
 parallel - your stored memories, the topical summaries of your prior
 conversations, and your [wiki](./wiki.md) articles - and hands the
-assistant a short summary of what it found. The assistant reads that
-summary before writing its next reply, like its own recollection of
-your earlier conversations. Matching memory facts are included
+assistant a short list of what it found. The assistant reads that
+list before writing its next reply, as leads worth checking rather
+than settled facts. Matching memory facts are included
 verbatim;
 related conversations and wiki articles come in as a short list of
-titles the assistant can open and read in full if one looks
+titles (with a short excerpt) the assistant can open and read in
+full if one looks
 relevant. No extra AI pass rewrites the findings into prose, so what
 the assistant recalls is exactly what those searches found. The
 assistant can also search your memories, conversations, and wiki
@@ -149,7 +150,8 @@ topic-boundary search.
 What you see: while a recall run is in progress, the reply that's
 still being written shows a short checklist: a spinner
 next to **Recalling**
-that ticks over to a checkmark once the recollection is assembled.
+that ticks over to a checkmark once the candidates list is
+assembled.
 The [intuition](./intuition.md) layer (Nak's read of the current
 conversation) shows its row as **Predicting**; the
 [samskara](./samskara.md) layer (its instincts about you) shows

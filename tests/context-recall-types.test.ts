@@ -14,7 +14,7 @@ function payload(
   overrides: Partial<ContextRecallPayload> = {}
 ): ContextRecallPayload {
   return {
-    v: 2,
+    v: 3,
     note: 'I remember the user prefers concrete examples.',
     citations: [],
     computed_at_round: 1,
@@ -35,11 +35,14 @@ describe('coerceContextRecallPayload', () => {
     expect(coerceContextRecallPayload([])).toBeNull();
   });
 
-  it('returns null when version is anything other than 2', () => {
-    // v1 is the pre-smoothing shape (note only, no citations); it must
-    // coerce to null so the next trigger recomputes into the v2 shape.
+  it('returns null when version is anything other than 3', () => {
+    // v1 is the pre-smoothing shape (note only, no citations); v2 is
+    // the narrative-smoothing shape (prose note, ^N^ citations). Both
+    // must coerce to null so the next trigger recomputes into the v3
+    // candidates shape.
     expect(coerceContextRecallPayload({ ...payload(), v: 1 })).toBeNull();
-    expect(coerceContextRecallPayload({ ...payload(), v: 3 })).toBeNull();
+    expect(coerceContextRecallPayload({ ...payload(), v: 2 })).toBeNull();
+    expect(coerceContextRecallPayload({ ...payload(), v: 4 })).toBeNull();
   });
 
   it('accepts the pivot trigger (decision-model gate reason)', () => {

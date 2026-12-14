@@ -2,7 +2,7 @@
   /**
    * Recall diagnostics modal. Read-only view of the context-recall
    * injections that have ridden into this thread's chat-loop turns -
-   * the stitched first-person notes the chat-loop hands to the model
+   * the stitched candidates blocks the chat-loop hands to the model
    * as synthetic assistant `<think>` blocks.
    *
    * Each entry is per-turn and ephemeral: the chat-loop computes a
@@ -113,10 +113,12 @@
     <header class="recall-header">
       <h1 class="recall-title">Recall</h1>
       <p class="subtle recall-blurb">
-        Before some replies, Nak stitches a first-person note from
+        Before some replies, Nak stitches a candidates block from
         your memories, prior conversations, and wiki articles and
         injects it as its own prior thought - for that turn only.
-        The pipeline refires when the topic or your mood shifts.
+        These are leads, not verified facts: the model is told to
+        confirm each one against what you actually need. The
+        pipeline refires when the topic or your mood shifts.
         Most recent at the top; earlier injections from this
         session follow below when present.
       </p>

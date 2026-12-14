@@ -94,7 +94,7 @@ function intuitionPayload(over: Partial<IntuitionPayload> = {}): IntuitionPayloa
 }
 function recallPayload(over: Partial<ContextRecallPayload> = {}): ContextRecallPayload {
   return {
-    v: 2,
+    v: 3,
     note: 'NOTE',
     citations: [],
     computed_at_round: 1,

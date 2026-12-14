@@ -69,8 +69,8 @@ Topic-boundary recall is automatic (the mechanics are described in
 start of a new conversation, when the topic shifts, when your mood
 shifts, and after about an hour of quiet. Each run searches two
 sources in parallel - your stored memories and the topical
-summaries of your prior conversations - and combines the findings
-into a short recollection the assistant reads before replying.
+summaries of your prior conversations - and hands the assistant a
+short list of the findings as leads to check before it replies.
 
 Two channels show up in the recall the assistant sees:
 

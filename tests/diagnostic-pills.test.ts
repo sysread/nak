@@ -9,7 +9,7 @@ import {
 // pieces away from this baseline.
 function fullContext(): DiagnosticPillContext {
   return {
-    recall: { v: 2, note: 'remembered something', citations: [] } as never,
+    recall: { v: 3, note: 'remembered something', citations: [] } as never,
     intuition: { v: 1, synthesis: 'a hunch' } as never,
     moodVisual: {
       id: 1,
@@ -123,7 +123,7 @@ describe('descriptor label/enabled logic', () => {
     expect(
       recall.enabled({
         ...fullContext(),
-        recall: { v: 2, note: '   ', citations: [] } as never,
+        recall: { v: 3, note: '   ', citations: [] } as never,
       })
     ).toBe(false);
     expect(recall.enabled(fullContext())).toBe(true);

@@ -3,18 +3,26 @@
 // The cheap survey tier of context recall - the canonical implementation,
 // extracted from the browser during the priming relocation. On a
 // topic-boundary trigger it runs three deterministic vector searches
-// across the persistent layers (memories / conversations / wiki),
-// assembles a works-cited index, and renders it into a short first-person
-// note that the orchestrator injects as a synthetic assistant <think>
-// turn before the live round.
+// across the persistent layers (memories / conversations / wiki) and
+// renders the hits as the CANDIDATES BLOCK - a deterministic list of
+// possibly-related items (memories verbatim, conversations and wiki as
+// titled references) the orchestrator injects as a synthetic assistant
+// <think> turn before the live round. There is no LLM in this pipeline;
+// the chat model confirms each candidate against the user's needs
+// (the block's framing tells it so) and drills down by id when it needs
+// more.
 //
-// Why deterministic gather, not LLM synthesis: an earlier design ran
+// Why deterministic render, not LLM synthesis: an earlier design ran
 // headless recall sub-agents that synthesized first-person notes - that
 // synthesis hallucinated (paraphrasing a memory into a claim the store
 // never made) and cost three model round-trips on every topic boundary.
-// The index includes memory facts verbatim and references conversations /
-// wiki articles by id for on-demand drill-down (conversation_get /
-// wiki_get).
+// A later narrative-smoothing pass (one LLM call compressing the index
+// into prose) died for latency: it sat at the pipeline's tail and blew
+// the shared pregame window on real turns. The verbatim index cannot
+// hallucinate and costs nothing but the searches themselves; memory
+// facts ride verbatim and conversations / wiki ride as id references
+// for on-demand drill-down (memory_get / conversation_get / the wiki
+// tool's op=get).
 //
 // Service-side specifics:
 //   - Embeddings go through localEmbed (Supabase.ai.Session) with no
@@ -25,13 +33,17 @@
 //   - The query is derived from the in-memory history the orchestrator
 //     passes (not a listMessages DB read - the orchestrator already holds
 //     the turn's messages).
+//   - The suppression scan (dedup) reads the PERSISTED transcript - the
+//     one cross-turn state a serverless function has. See D4 in
+//     docs/dev/plans/recall-candidates-plan.md.
 //
 // Failure model:
 //   - Each search layer degrades independently inside the gather; one
 //     throwing or returning nothing contributes an empty list rather than
 //     failing the whole run.
-//   - When every layer is empty the pipeline still returns a payload with
-//     note: '' so the trigger evaluator's same-round debounce holds.
+//   - When every layer is empty (or every hit is suppressed) the pipeline
+//     still returns a payload with note: '' so the trigger evaluator's
+//     same-round debounce holds.
 //   - A signal abort, or a throw outside the per-layer isolation, returns
 //     null (no payload written). Caller leaves the prior cache in place.
 
@@ -41,7 +53,6 @@ import {
   type ContextRecallPayload,
   type ContextRecallCitation,
 } from './context-recall-payload.ts';
-import { smoothContextRecall } from './context-recall-smoothing.ts';
 import {
   padEmbeddingForStorage,
 } from '../../_shared/backfill.ts';
@@ -62,6 +73,35 @@ const CONTEXT_WIKI_LIMIT = 3;
 // caps the SEMANTIC matches; the date-due pull has its own cap
 // (DUE_SURFACE_CAP in _shared/followups.ts).
 const CONTEXT_FOLLOWUP_LIMIT = 3;
+
+// Per-kind raw-cosine floors (D3): a semantic hit below its kind's
+// floor is not nominated. Structural judgment pending calibration QA -
+// there is no in-repo relevance-floor precedent (FIRE_SCORE_FLOOR is a
+// dust filter, not a relevance bar). Non-semantic hits (ILIKE /
+// exact-title fallbacks, similarity null) are EXEMPT: they exist for
+// short queries where semantic search may find nothing.
+const MEMORY_SCORE_FLOOR = 0.35;
+const CONVERSATION_SCORE_FLOOR = 0.3;
+const WIKI_SCORE_FLOOR = 0.3;
+
+// Re-report threshold (D4): a drill-down item stays suppressed until
+// this fraction of the model's context window has scrolled past since
+// its lookup. Jeff's number - attention distance, not wall time.
+const RECALL_REREPORT_FRACTION = 0.35;
+
+// Fallback context window when the browser passes none (D4): small
+// enough that the threshold fails toward re-exposure.
+const DEFAULT_CONTEXT_WINDOW_TOKENS = 128_000;
+
+// Memory bodies ride the note verbatim, truncated here (D5): a hit
+// carries its id for memory_get lookup, so the cap bounds window cost
+// without hiding the item. ~Two sentences.
+const MEMORY_BODY_CAP_CHARS = 240;
+
+// The suppression scan's row cap (D4): the read is client-stopped at
+// the threshold crossing, but the SQL needs its own hard cap so a long
+// thread cannot pay an unbounded read inside the pregame window.
+const SUPPRESSION_SCAN_ROWS = 200;
 
 // Character ceiling on the derived search query. The query is embedded by
 // every layer's search; an unbounded assistant turn would blow past the
@@ -86,15 +126,24 @@ export interface ContextIndexMemory {
   label: string;
   data: string;
   confidence_tag: string | null;
-  // Real recorded date (ISO timestamptz). The smoothing pass anchors
+  // Real recorded date (ISO timestamptz). The candidates block anchors
   // the recollection on this instead of any stale "(this session)"
   // framing baked into the memory body.
   created_at: string;
+  // Raw cosine vs the query embedding (the memory RPC's similarity
+  // column); null on ILIKE-fallback rows - floor-exempt (D3).
+  similarity: number | null;
 }
 
 export interface ContextIndexRef {
   id: string;
   title: string;
+  // Raw cosine vs the query embedding; null on exact-title-arm hits -
+  // floor-exempt (D3).
+  similarity: number | null;
+  // The best-matching chunk's text, for conversation hits (the search
+  // RPC returns it); null for exact-title hits and wiki refs.
+  excerpt: string | null;
 }
 
 // An open follow-up - a question the assistant saved for itself whose
@@ -128,28 +177,39 @@ interface MemoryRow {
   data: string;
   confidence: number | null;
   created_at: string;
+  // Raw cosine (the memory RPC's similarity column); absent on
+  // ILIKE-fallback rows.
+  similarity?: number | null;
 }
 
 interface ThreadHit {
   id: string;
   title: string;
+  // Raw cosine + the best chunk's text on semantic hits; absent on
+  // exact-title-arm hits.
+  similarity?: number | null;
+  excerpt?: string | null;
 }
 
 interface WikiHit {
   id: string;
   title: string;
+  similarity?: number | null;
 }
 
 export interface RunContextRecallOptions {
   admin: SupabaseClient;
   userId: string;
-  apiKey: string;
   threadId: string;
   history: Array<{ role: string; content?: string | null }>;
   round: number;
   mood: { band: number; column: 'confident' | 'tentative' } | null;
   nowMs: number;
   trigger: 'title' | 'mood' | 'stale' | 'cold' | 'pivot';
+  // The active chat model's context window (tokens), passed by the
+  // browser (the registry is Deno-unimportable). Drives the
+  // re-report threshold; absent -> the conservative default.
+  contextWindowTokens?: number;
   signal?: AbortSignal;
   log: EdgeLogger;
 }
@@ -178,6 +238,7 @@ export async function runContextRecallPipeline(
   // leaves the prior cache in place, and the turn proceeds with no
   // recall block.
   let index: ContextIndex;
+  const gatherStartedAt = Date.now();
   try {
     index = await gatherContextIndex(opts);
   } catch (err) {
@@ -187,47 +248,64 @@ export async function runContextRecallPipeline(
 
   if (signal?.aborted) return null;
 
-  // Recall-time narrative smoothing: compress the gathered index into a
-  // first-person, past-anchored, relevance-bridged recollection with
-  // `^N^` citations. Skip the model call when the gather found nothing -
-  // an all-empty index is a valid cached negative the trigger debounce
-  // relies on, and there is nothing to smooth.
-  let note = '';
-  let citations: ContextRecallCitation[] = [];
-  const hasHits =
-    index.memories.length > 0 ||
-    index.conversations.length > 0 ||
-    index.wiki.length > 0 ||
-    // A due follow-up must make the note non-empty even when every
-    // other layer is silent - the off-topic ask is the whole point of
-    // the date axis.
-    index.followups.length > 0;
-  if (hasHits) {
-    try {
-      const smoothed = await smoothContextRecall({
-        index,
-        recentExchange: deriveRecallQuery(opts.history),
-        apiKey: opts.apiKey,
-        log,
-      });
-      note = smoothed.note;
-      citations = smoothed.citations;
-    } catch (err) {
-      // Smoothing is the only place a raw, un-laundered block could
-      // leak onto the wire. On failure, inject nothing this round rather
-      // than the raw index: return null and the caller leaves the prior
-      // cache in place. Same posture as a gather failure above.
-      log.warn('context-recall smoothing failed; skipping recall this round', err);
-      return null;
-    }
-  }
+  // The gather line the window bet is verified against (plan step 0):
+  // if THIS exceeds the pregame window, the scan-cost curve wins and
+  // the shelved HNSW decision (plan D9) is the escalation.
+  log.info('context-recall gather complete', {
+    trigger,
+    round,
+    memoryCount: index.memories.length,
+    conversationCount: index.conversations.length,
+    wikiCount: index.wiki.length,
+    followupCount: index.followups.length,
+    elapsedMs: Date.now() - gatherStartedAt,
+  });
 
-  if (signal?.aborted) return null;
+  // Dedup suppression (D4): the persisted transcript is the ledger.
+  // A candidate whose drill-down lookup sits within the re-report
+  // threshold of the current context size is still in the model's
+  // view - suppressed so the note carries fresh pointers only.
+  const { suppressedIds } = await scanDrilldownSuppressions(opts);
 
-  // Stamp the follow-up ask ledger only now - after smoothing produced
-  // a non-empty note that this turn will actually inject. Stamping at
+  // Candidate filters, in the contracted order (D3): suppression, then
+  // the per-kind floor, then the per-kind top-k - a suppressed hit
+  // never wastes a slot; fresher lower-ranked hits backfill.
+  const memories = filterCandidates(
+    index.memories,
+    suppressedIds,
+    MEMORY_SCORE_FLOOR,
+    CONTEXT_MEMORY_LIMIT,
+  );
+  const conversations = filterCandidates(
+    index.conversations,
+    suppressedIds,
+    CONVERSATION_SCORE_FLOOR,
+    CONTEXT_CONVERSATION_LIMIT,
+  );
+  const wiki = filterCandidates(
+    index.wiki,
+    suppressedIds,
+    WIKI_SCORE_FLOOR,
+    CONTEXT_WIKI_LIMIT,
+  );
+  const filtered: ContextIndex = {
+    memories,
+    conversations,
+    wiki,
+    followups: index.followups,
+  };
+
+  // Deterministic render (D1/D2): the note IS the candidates block -
+  // no smoothing model, no relevance judgment between here and the
+  // wire. The think-marker preamble carries the candidate framing.
+  const sources = numberRecallSources(filtered);
+  const note = renderRecallNote(filtered, sources);
+  const citations = citationsFromSources(sources);
+
+  // Stamp the follow-up ask ledger only now - after the render came up
+  // non-empty, i.e. this turn will actually inject it. Stamping at
   // gather time (the original shape) counted a surfacing even when the
-  // smoothing call failed or returned empty, so a flaky smoothing path
+  // smoothing call failed or returned empty, so a flaky path
   // could burn a loop's whole ask budget (MAX_UNANSWERED_SURFACINGS)
   // and expire it without the user ever being asked once. Best-effort:
   // a failed stamp costs one extra ask, never the turn.
@@ -236,7 +314,7 @@ export async function runContextRecallPipeline(
   }
 
   const payload: ContextRecallPayload = {
-    v: 2,
+    v: 3,
     note,
     citations,
     computed_at_round: round,
@@ -246,14 +324,15 @@ export async function runContextRecallPipeline(
     trigger,
   };
 
-  // Per-layer hit counts tell a debugging eye which layers carried
-  // signal on a given thread.
+  // Post-filter counts tell a debugging eye which layers carried
+  // signal on a given thread (and how much the suppression + floors
+  // trimmed).
   log.info('context-recall pipeline complete', {
     trigger,
     round,
-    memoryCount: index.memories.length,
-    conversationCount: index.conversations.length,
-    wikiCount: index.wiki.length,
+    memoryCount: memories.length,
+    conversationCount: conversations.length,
+    wikiCount: wiki.length,
     followupCount: index.followups.length,
     citationCount: citations.length,
     noteLength: note.length,
@@ -396,9 +475,11 @@ async function gatherMemories(
   const { admin, userId } = opts;
   let rows: MemoryRow[];
   if (queryEmbedding) {
+    // Overfetch past k so the post-filters (suppression, floor) can
+    // backfill - a suppressed hit never wastes a slot (D3).
     const { data, error } = await admin.rpc('search_memories_by_embedding', {
       query_embedding: queryEmbedding,
-      match_limit: CONTEXT_MEMORY_LIMIT,
+      match_limit: CONTEXT_MEMORY_LIMIT + 3,
       p_user_id: userId,
     });
     if (error) {
@@ -416,6 +497,8 @@ async function gatherMemories(
     data: m.data,
     confidence_tag: classifyMemoryConfidence(m.confidence),
     created_at: m.created_at,
+    // ILIKE-fallback rows carry no similarity - floor-exempt (D3).
+    similarity: m.similarity ?? null,
   }));
 }
 
@@ -432,7 +515,7 @@ async function ilikeMemories(
     .eq('user_id', opts.userId)
     .or(`label.ilike.${pattern},data.ilike.${pattern}`)
     .order('updated_at', { ascending: false })
-    .limit(CONTEXT_MEMORY_LIMIT);
+    .limit(CONTEXT_MEMORY_LIMIT + 3);
   if (error) throw new Error(`ilikeMemories failed: ${error.message}`);
   return (data ?? []) as MemoryRow[];
 }
@@ -445,9 +528,9 @@ async function gatherConversations(
   queryEmbedding: number[] | null,
 ): Promise<ContextIndexRef[]> {
   const { admin, userId, threadId } = opts;
-  // Overfetch one so dropping the current thread doesn't push us under
-  // the cap.
-  const limit = CONTEXT_CONVERSATION_LIMIT + 1;
+  // Overfetch past k so the post-filters (suppression, floor) can
+  // backfill (D3); one more for dropping the current thread.
+  const limit = CONTEXT_CONVERSATION_LIMIT + 3;
 
   // Exact-title arm, only when the query is short enough to be a title
   // substring (see MAX_TITLE_MATCH_QUERY_CHARS). A longer query resolves
@@ -492,14 +575,22 @@ async function gatherConversations(
 
   const out: ContextIndexRef[] = [];
   const seen = new Set<string>();
+  // Semantic hits first (scored + excerpted), then the exact-title arm
+  // fills remaining slots - a scored hit outranks an unscored one for
+  // the same thread (D3's ordering rule).
   for (const hit of [
-    ...((exactRes.data ?? []) as ThreadHit[]),
     ...semanticRows,
+    ...((exactRes.data ?? []) as ThreadHit[]),
   ]) {
     if (hit.id === threadId) continue; // a thread should not recall itself
     if (seen.has(hit.id)) continue;
     seen.add(hit.id);
-    out.push({ id: hit.id, title: hit.title });
+    out.push({
+      id: hit.id,
+      title: hit.title,
+      similarity: hit.similarity ?? null,
+      excerpt: hit.excerpt ?? null,
+    });
     if (out.length >= CONTEXT_CONVERSATION_LIMIT) break;
   }
   return out;
@@ -544,7 +635,12 @@ async function gatherWiki(
   for (const article of rows) {
     const sources = sourcesByArticle.get(article.id);
     if (sources && sources.size === 1 && sources.has(threadId)) continue;
-    kept.push({ id: article.id, title: article.title });
+    kept.push({
+      id: article.id,
+      title: article.title,
+      similarity: article.similarity ?? null,
+      excerpt: null,
+    });
     if (kept.length >= CONTEXT_WIKI_LIMIT) break;
   }
   return kept;
@@ -700,11 +796,12 @@ async function stampFollowupLedger(
   );
 }
 
-// Test-only surface. The gather/stamp split is a timing contract - the
-// due pull must not consume ask budget unless a note actually ships -
-// so both halves get offline coverage with a scripted admin client in
-// supabase/functions/tests/followup-gather.test.ts.
-export const __test = { gatherFollowups, stampFollowupLedger };
+// Test-only surface: the follow-up gather/stamp split is a timing
+// contract - the due pull must not consume ask budget unless a note
+// actually ships - so both halves get offline coverage with a scripted
+// admin client in supabase/functions/tests/followup-gather.test.ts
+// (their exports ride the consolidated __test at the bottom of the
+// module).
 
 // Map article id -> set of source thread ids. Articles with no rows in
 // wiki_article_sources are absent from the map (orphans). RLS OFF on the
@@ -732,4 +829,345 @@ async function listSourceThreadIdsForArticles(
   }
   return out;
 }
+
+// --- The candidates block (deterministic render + dedup suppression) ---
+
+// A drill-down call recovered from a persisted assistant row.
+interface DrillLookup {
+  id: string;
+}
+
+interface ScanRow {
+  tool_calls: unknown;
+  usage: { prompt_tokens?: number } | null;
+}
+
+/**
+ * The pure suppression walk over persisted assistant rows
+ * (newest-first): recovers each row's drill-down lookups and pairs
+ * them with the context size of the first usage-bearing row that
+ * follows (the completion that consumed them). An item is suppressed
+ * when its lookup's attention distance - the newest usage row's
+ * prompt tokens minus the consuming row's - is under the threshold.
+ * Unknown or negative distance (no usage row after the call, a
+ * shrunken context) fails toward re-exposure: the item re-nominates.
+ */
+function suppressIdsFromRows(
+  rows: readonly ScanRow[],
+  threshold: number,
+): { suppressedIds: Set<string>; currentContextTokens: number | null } {
+  let currentContextTokens: number | null = null;
+  // Prompt tokens of the first usage-bearing row after anything older
+  // - the consuming completion for a drill-down found at this depth.
+  let lastSeenUsage: number | null = null;
+  const suppressed = new Set<string>();
+  for (const row of rows) {
+    const usage = row.usage?.prompt_tokens;
+    if (typeof usage === 'number' && Number.isFinite(usage)) {
+      if (currentContextTokens === null) currentContextTokens = usage;
+      lastSeenUsage = usage;
+    }
+    for (const lookup of parseDrilldowns(row.tool_calls)) {
+      if (lastSeenUsage === null || currentContextTokens === null) continue;
+      const distance = currentContextTokens - lastSeenUsage;
+      if (distance >= 0 && distance < threshold) {
+        suppressed.add(lookup.id);
+      }
+    }
+  }
+  return { suppressedIds: suppressed, currentContextTokens };
+}
+
+/**
+ * The suppression scan (D4): fetch the thread's persisted assistant
+ * rows (tool_calls + usage) newest-first and run the suppression walk.
+ * A failed read degrades to "nothing suppressed" - the note
+ * over-nominates by one turn rather than under-reports.
+ */
+async function scanDrilldownSuppressions(
+  opts: RunContextRecallOptions,
+): Promise<{ suppressedIds: Set<string> }> {
+  const { admin, threadId } = opts;
+  const { data, error } = await admin
+    .from('messages')
+    .select('tool_calls, usage')
+    .eq('thread_id', threadId)
+    .eq('role', 'assistant')
+    // Wire order (position), not wall clock - this walk reconstructs
+    // the transcript the model sees, newest first.
+    .order('position', { ascending: false })
+    .limit(SUPPRESSION_SCAN_ROWS);
+  if (error) {
+    opts.log.warn('context-recall suppression scan failed; over-nominating', error);
+    return { suppressedIds: new Set() };
+  }
+  const rows = (data ?? []) as ScanRow[];
+  const windowTokens =
+    opts.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS;
+  const threshold = RECALL_REREPORT_FRACTION * windowTokens;
+  return suppressIdsFromRows(rows, threshold);
+}
+
+/**
+ * Recover drill-down lookups from one assistant row's tool_calls. The
+ * persisted shape is `[{id, type: 'function', function: {name,
+ * arguments: JSON-string}}]`; arguments are parsed per call. Real tool
+ * names only: memory_get / conversation_get take an id; the wiki verbs
+ * live in the `wiki` combination tool, so only `op: 'get'` counts (its
+ * save/delete ops carry ids too and are not lookups).
+ */
+function parseDrilldowns(toolCalls: unknown): DrillLookup[] {
+  const out: DrillLookup[] = [];
+  if (!Array.isArray(toolCalls)) return out;
+  for (const call of toolCalls) {
+    if (!call || typeof call !== 'object') continue;
+    const fn = (call as Record<string, unknown>).function;
+    if (!fn || typeof fn !== 'object') continue;
+    const f = fn as Record<string, unknown>;
+    if (typeof f.name !== 'string' || typeof f.arguments !== 'string') continue;
+    let args: Record<string, unknown>;
+    try {
+      args = JSON.parse(f.arguments) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    const id = args.id;
+    if (typeof id !== 'string' || id.length === 0) continue;
+    if (f.name === 'memory_get' || f.name === 'conversation_get') {
+      out.push({ id });
+    } else if (f.name === 'wiki' && args.op === 'get') {
+      out.push({ id });
+    }
+  }
+  return out;
+}
+
+/**
+ * The contracted filter chain (D3): suppression first (a suppressed
+ * hit never wastes a slot - lower-ranked hits backfill), then the
+ * per-kind floor (skipped for non-semantic hits, whose similarity is
+ * null and which exist for short queries semantic search can miss),
+ * then the top-k cut.
+ */
+function filterCandidates<
+  T extends { id: string; similarity: number | null },
+>(
+  hits: readonly T[],
+  suppressedIds: ReadonlySet<string>,
+  floor: number,
+  limit: number,
+): T[] {
+  const out: T[] = [];
+  for (const hit of hits) {
+    if (out.length >= limit) break;
+    if (suppressedIds.has(hit.id)) continue;
+    if (hit.similarity !== null && hit.similarity < floor) continue;
+    out.push(hit);
+  }
+  return out;
+}
+
+/** One gathered source, assigned a stable 1-based citation number. */
+interface NumberedRecallSource {
+  index: number;
+  kind: 'memory' | 'conversation' | 'wiki';
+  id: string;
+  /** Memory label, conversation title, or wiki title. */
+  label: string;
+  /** Memory body (rides inline, truncated); null for refs. */
+  body: string | null;
+  /** Memory's recorded date as YYYY-MM-DD; null when unparseable / ref. */
+  recordedDate: string | null;
+  /** Qualitative confidence tag for memories (hedged / shaky surface a
+   *  low-confidence recollection the model should qualify); null for
+   *  corroborated / neutral memories and for conversation / wiki refs. */
+  confidenceTag: string | null;
+  /** Conversation excerpt (the best chunk's text); null elsewhere. */
+  excerpt: string | null;
+}
+
+/**
+ * Number the gathered index into a flat source list: memories first
+ * (they ride inline with their recorded date), then conversation refs,
+ * then wiki refs. The numbering is what the block's `[N]` markers and
+ * the citation rows both key on, so it must be assigned once and
+ * shared.
+ */
+function numberRecallSources(index: ContextIndex): NumberedRecallSource[] {
+  const out: NumberedRecallSource[] = [];
+  let n = 1;
+  for (const m of index.memories) {
+    out.push({
+      index: n++,
+      kind: 'memory',
+      id: m.id,
+      label: m.label,
+      body: truncateMemoryBody(m.data),
+      recordedDate: formatRecordedDate(m.created_at),
+      confidenceTag: m.confidence_tag,
+      excerpt: null,
+    });
+  }
+  for (const c of index.conversations) {
+    out.push({
+      index: n++,
+      kind: 'conversation',
+      id: c.id,
+      label: c.title,
+      body: null,
+      recordedDate: null,
+      confidenceTag: null,
+      excerpt: c.excerpt,
+    });
+  }
+  for (const w of index.wiki) {
+    out.push({
+      index: n++,
+      kind: 'wiki',
+      id: w.id,
+      label: w.title,
+      body: null,
+      recordedDate: null,
+      confidenceTag: null,
+      excerpt: null,
+    });
+  }
+  return out;
+}
+
+/** Project numbered sources into the persisted citation rows. */
+function citationsFromSources(
+  sources: readonly NumberedRecallSource[],
+): ContextRecallCitation[] {
+  return sources.map((s) => ({
+    index: s.index,
+    kind: s.kind,
+    id: s.id,
+    label: s.label,
+  }));
+}
+
+/** Cap a memory body to the note budget (D5) and flatten whitespace -
+ *  chunk texts carry raw newlines that would blur the block's
+ *  list structure. The id rides separately so the model can
+ *  memory_get the rest. */
+function truncateMemoryBody(data: string): string {
+  const flat = data.replace(/\s+/g, ' ').trim();
+  return flat.length > MEMORY_BODY_CAP_CHARS
+    ? `${flat.slice(0, MEMORY_BODY_CAP_CHARS)}...`
+    : flat;
+}
+
+// Format an ISO timestamptz into YYYY-MM-DD for temporal anchoring.
+// Returns null on an unparseable value so the caller omits the date
+// rather than emitting "Invalid Date". (new Date(string) is fine in
+// edge code - the Date ban applies only to workflow scripts.)
+function formatRecordedDate(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return null;
+  return new Date(t).toISOString().slice(0, 10);
+}
+
+/**
+ * Render the candidates block the chat model reads. Memories show
+ * their recorded date inline so the model can anchor temporally, and
+ * every row names its drill-down (tool + id) - the nomination is
+ * actionable. Conversations ride their excerpt when the search
+ * returned one.
+ */
+function renderCandidatesBlock(
+  sources: readonly NumberedRecallSource[],
+): string {
+  return sources
+    .map((s) => {
+      if (s.kind === 'memory') {
+        const when = s.recordedDate ? `, recorded ${s.recordedDate}` : '';
+        // Only hedged / shaky get an inline flag; corroborated / neutral
+        // read as plain facts (matches classifyMemoryConfidence's bands).
+        const tag =
+          s.confidenceTag === 'hedged' || s.confidenceTag === 'shaky'
+            ? `, ${s.confidenceTag}`
+            : '';
+        return `[${s.index}] (memory${when}${tag}) ${s.label}: ${s.body ?? ''} (memory_get id: ${s.id})`;
+      }
+      if (s.kind === 'conversation') {
+        const excerpt =
+          s.excerpt !== null && s.excerpt.trim().length > 0
+            ? `: "${truncateMemoryBody(s.excerpt)}"`
+            : '';
+        return `[${s.index}] (prior conversation) ${s.label} (conversation_get id: ${s.id})${excerpt}`;
+      }
+      return `[${s.index}] (wiki article) ${s.label} (wiki tool, op=get, id: ${s.id})`;
+    })
+    .join('\n');
+}
+
+/**
+ * Render the follow-ups block. Separate from the numbered source list
+ * on purpose: follow-ups carry no citations (there is no drill-down
+ * tool behind them - question and context ride verbatim), and their
+ * state labels ("due" / "upcoming" / "outcome unknown") are computed
+ * by the gather, never inferred by the model.
+ */
+function renderFollowupBlock(
+  followups: readonly ContextIndexFollowup[],
+): string {
+  return followups
+    .map((f) => {
+      const flag =
+        f.state === 'upcoming'
+          ? 'upcoming - has not happened yet'
+          : f.proactive
+            ? 'due - you have been meaning to ask'
+            : 'outcome unknown';
+      const context = f.context.trim().length > 0 ? ` (${f.context})` : '';
+      return `- [${flag}] ${f.question}${context}`;
+    })
+    .join('\n');
+}
+
+/**
+ * The full note: the candidates block plus the follow-ups block, under
+ * one framing header (D2). An index with neither renders as an empty
+ * string - the caller caches that as the negative result.
+ */
+function renderRecallNote(
+  index: ContextIndex,
+  sources: readonly NumberedRecallSource[],
+): string {
+  if (sources.length === 0 && index.followups.length === 0) return '';
+  const parts: string[] = [];
+  if (sources.length > 0) {
+    parts.push(
+      'POSSIBLY-RELATED RECALL (candidates - might be related to what the user needs; confirm each against their actual needs before acting on it, and look it up by id when you need more):',
+      renderCandidatesBlock(sources),
+    );
+  }
+  if (index.followups.length > 0) {
+    parts.push(
+      'OPEN FOLLOW-UPS (questions you saved to ask this user later; you do NOT know the outcomes):',
+      renderFollowupBlock(index.followups),
+    );
+  }
+  return parts.join('\n\n');
+}
+
+// Test-only surface. The suppression-scan parsing / filter / render
+// helpers are internal to the pipeline; they're exposed here (not as
+// production exports) so the deterministic logic can be pinned without
+// a live DB. Same pattern as the smoothing file this module replaced.
+export const __test = {
+  gatherFollowups,
+  stampFollowupLedger,
+  parseDrilldowns,
+  suppressIdsFromRows,
+  filterCandidates,
+  numberRecallSources,
+  citationsFromSources,
+  renderCandidatesBlock,
+  renderFollowupBlock,
+  renderRecallNote,
+  formatRecordedDate,
+};
 

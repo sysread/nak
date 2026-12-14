@@ -152,7 +152,8 @@ burn an embed + LLM call on every chitchat message. Instead:
 - **Samskara compound** is a cached prose row, always injected when
   present (it is a stable cross-turn summary, not turn-specific).
 - **Samskara fire** is the one always-recomputed injector (top-k for
-  THIS user text), which is why it is the one bounded by a timeout.
+  THIS user text); every pipeline is bounded by the shared pregame
+  window (below), so the always-recompute only sets its floor cost.
 
 ## Failure degradation
 
@@ -170,7 +171,9 @@ Every injector is best-effort and MUST NOT block or fail a turn:
   intuition degrades one rung further: fresh cache if wall-fresh,
   else the content-free fallback pulse (see intuition.md) - the
   think chain's shape stays stable for the model either way. Recall
-  degrades to cached-if-fresh, else nothing.
+  degrades to cached-if-fresh, else nothing; its dedup suppression
+  scan failing degrades to over-nomination (nothing suppressed for a
+  turn).
 - `runIntuitionPipeline` / `runContextRecallPipeline` swallow their own
   errors (the orchestrator wraps each in try/catch returning null) ->
   the block is skipped (intuition: or the fallback pulse, per the

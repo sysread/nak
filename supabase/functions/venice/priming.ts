@@ -395,6 +395,14 @@ export interface PrimingInputs {
   intuitionMood?: { band: number; column: 'confident' | 'tentative' } | null;
   contextRecallEnabled?: boolean;
   /**
+   * The active chat model profile's context window (tokens), passed by
+   * the browser - the model registry lives browser-side and is
+   * unimportable from the served runtime. Drives the context-recall
+   * dedup's re-report threshold (attention distance); absent falls
+   * back to a conservative default that fails toward re-exposure.
+   */
+  recallContextWindowTokens?: number;
+  /**
    * Skip the STANDARD priming stage (bias appendix + the whole
    * `<think>` chain). Set by the second-thoughts refinement turn: it is
    * the model reconsidering its own answer, not a new user round, so
@@ -888,13 +896,13 @@ async function runThinkChain(opts: ThinkChainOpts): Promise<void> {
       return await deps.runContextRecallPipeline({
         admin: adminClient,
         userId,
-        apiKey,
         threadId,
         history,
         round: currentUserRound,
         mood,
         nowMs,
         trigger: recallFinalTrigger,
+        contextWindowTokens: priming.recallContextWindowTokens,
         signal,
         log: recallLog,
       });

@@ -35,7 +35,7 @@ Deno.test('intuition + recall: the pivot gate trigger coerces through', () => {
   assert(intuitionOut !== null);
   assertEquals(intuitionOut.trigger, 'pivot');
   const recallOut = coerceContextRecallPayload({
-    v: 2,
+    v: 3,
     note: '',
     citations: [],
     computed_at_round: 3,
@@ -77,7 +77,7 @@ Deno.test('intuition: drops drive entries that are not known names / non-string'
 
 Deno.test('context-recall: a well-formed payload coerces through', () => {
   const out = coerceContextRecallPayload({
-    v: 2,
+    v: 3,
     note: 'I remember we discussed X ^1^.',
     citations: [{ index: 1, kind: 'memory', id: 'm1', label: 'X' }],
     computed_at_round: 2,
@@ -97,7 +97,7 @@ Deno.test('context-recall: an empty note is a VALID cached state (not null)', ()
   // cached negative the trigger debounce relies on; it must NOT coerce
   // to null.
   const out = coerceContextRecallPayload({
-    v: 2,
+    v: 3,
     note: '',
     citations: [],
     computed_at_round: 2,
@@ -126,7 +126,7 @@ Deno.test('context-recall: wrong version / non-string note -> null', () => {
 
 Deno.test('context-recall: malformed citations degrade to [] without dropping the payload', () => {
   const out = coerceContextRecallPayload({
-    v: 2,
+    v: 3,
     note: 'recollection ^1^',
     citations: 'not-an-array',
     computed_at_round: 2,

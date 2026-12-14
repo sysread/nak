@@ -52,21 +52,21 @@ export interface ContextRecallPayload {
   /** Schema version. Bumped when the shape changes; the cache loader
    *  treats an unknown version as "no cache" and triggers a fresh
    *  refresh on the next opportunity. */
-  v: 2;
+  v: 3;
 
   /**
-   * The smoothing pass's first-person recollection - compressed,
-   * past-anchored, relevance-bridged, with `^N^` superscripts keyed
-   * into `citations`. Empty string when nothing relevant surfaced -
+   * The CANDIDATES BLOCK - the deterministic rendered list of
+   * possibly-related items the chat model must confirm against the
+   * user's needs. Empty string when nothing relevant surfaced -
    * cached so we don't re-run the pipeline on the next trigger fire
    * when the world hasn't changed.
    */
   note: string;
 
   /**
-   * The sources the `^N^` superscripts in `note` resolve to. Empty
-   * when the note is empty or the smoothing pass cited nothing. Order
-   * is not significant; rows are keyed by `index`.
+   * The rendered candidates - the rows the block's `[N]` markers key
+   * to. Empty when the note is empty. Order is not significant; rows
+   * are keyed by `index`.
    */
   citations: ContextRecallCitation[];
 
@@ -149,7 +149,7 @@ export function coerceContextRecallPayload(
 ): ContextRecallPayload | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
-  if (r.v !== 2) return null;
+  if (r.v !== 3) return null;
   if (typeof r.note !== 'string') return null;
   if (
     typeof r.computed_at_round !== 'number' ||
@@ -190,7 +190,7 @@ export function coerceContextRecallPayload(
     return null;
   }
   return {
-    v: 2,
+    v: 3,
     note: r.note,
     citations: coerceContextRecallCitations(r.citations),
     computed_at_round: r.computed_at_round,

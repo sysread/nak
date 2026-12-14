@@ -1015,6 +1015,9 @@ interface StreamRequestBody {
     intuitionPerceptionModelId?: string;
     intuitionMood?: { band: number; column: 'confident' | 'tentative' } | null;
     contextRecallEnabled?: boolean;
+    /** The active chat model's context window (tokens) - see
+     *  PrimingInputs.recallContextWindowTokens in priming.ts. */
+    recallContextWindowTokens?: number;
     /** Skip the standard priming stage - set by the second-thoughts
      *  refinement turn (see PrimingInputs.skipPriming in priming.ts). */
     skipPriming?: boolean;

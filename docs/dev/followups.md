@@ -37,7 +37,8 @@ Three moving parts:
   that describe the plan. Date-due: open loops whose
   `relevant_after` has passed are pulled deterministically at the
   next priming boundary regardless of topic, capped and
-  cooldown-gated. Rendered by the smoothing pass under an explicit
+  cooldown-gated. Rendered in the recall note's follow-ups block
+  under an explicit
   epistemic register (below).
 - **Resolution** - the same two writers, because a resolution can
   only ever ARRIVE through a conversation. The chat model closes
@@ -60,7 +61,7 @@ Three moving parts:
 ## The epistemic register
 
 An open loop renders in exactly one of three states, computed by the
-gather (never inferred by the smoothing model):
+gather (never inferred by the chat model):
 
 - **upcoming** - `relevant_after` still ahead: "planned, hasn't
   happened yet". Never framed as done.
@@ -93,12 +94,13 @@ gather (never inferred by the smoothing model):
   `followupsToolbox` in `src/lib/tools/index.ts` (the list op rides
   the combo there).
 - `supabase/functions/venice/priming/context-recall.ts` - `gatherFollowups` (the fourth arm: due pull + semantic union +
-  lazy expiry) and `stampFollowupLedger` (the post-smoothing ask
-  stamp), plus the `ContextIndexFollowup` shape. The gather/stamp
+  lazy expiry) and `stampFollowupLedger` (the ask
+  stamp, gated on the rendered note being non-empty), plus the
+  `ContextIndexFollowup` shape and the follow-ups block's render
+  (uncited, state-labelled - it lives with the other candidates
+  renderers). The gather/stamp
   timing contract is Deno-pinned in
   `supabase/functions/tests/followup-gather.test.ts`.
-- `supabase/functions/venice/priming/context-recall-smoothing.ts` - the follow-up rules in the smoothing system prompt and
-  `renderFollowupBlock` (uncited, state-labelled).
 - `supabase/functions/venice/agents/context.ts` - the umbrella
   `context` tool's `followups` result array (the full open set,
   unfiltered - it is small by construction).
@@ -143,7 +145,7 @@ One table, `followups`:
 - `resolution text` - stamped by the close op. Audit only.
 - `last_surfaced_at` / `surface_count` - the anti-nag ledger.
   Written ONLY by `stampFollowupLedger`, which the pipeline calls
-  AFTER the smoothing pass ships a non-empty note - a surfacing
+  AFTER the render ships a non-empty note - a surfacing
   counts when it is delivered, not when it is gathered (see
   Gotchas). Semantic surfacing is not an ask-prompt, so it neither
   stamps the ledger nor counts toward expiry. The save op
@@ -226,14 +228,14 @@ Two hazards this split creates, both guarded:
   feature needs its own toggle - a deliberate v1 simplification.
 - **A due follow-up forces a non-empty note.** The pipeline's
   empty-gather short-circuit counts the followups arm, and the
-  smoothing prompt is told a "due" follow-up is always worth
-  surfacing - otherwise the off-topic ask (the whole point of the
+  render always includes the follow-ups block when the gather
+  surfaced one - otherwise the off-topic ask (the whole point of the
   date axis) would be dropped whenever the other three layers come
   up empty.
-- **Follow-ups are uncited in the recollection.** They never join
+- **Follow-ups are uncited in the recall note.** They never join
   the numbered source list - there is no drill-down tool behind
-  them; question and context ride verbatim. The `^N^` citation
-  machinery and the Recall modal's citation rows are untouched.
+  them; question and context ride verbatim. The citation
+  rows and the Recall modal's citation panel are untouched.
 - **Due asks surface only at refresh boundaries.** The gather runs
   when a context-recall trigger fires: `cold` (a thread with no
   cached payload - i.e. a NEW thread), a mood shift, or the stale
@@ -249,11 +251,12 @@ Two hazards this split creates, both guarded:
   force a `cold` fire, don't keep messaging an existing one and
   conclude the pull is broken.
 - **The ask ledger stamps on delivery, not on gather.**
-  `stampFollowupLedger` runs after the smoothing pass returns a
-  non-empty note. If it stamped at gather time, a smoothing failure
-  (pipeline returns null, prior cache kept) or an empty model
-  output would consume ask budget for an ask that never reached a
-  prompt - a flaky smoothing path could burn all
+  `stampFollowupLedger` runs after the render returns a
+  non-empty note. If it stamped at gather time, a failed
+  render (pipeline returns null, prior cache kept) or an
+  empty result would consume ask budget for an ask that never
+  reached a
+  prompt - a flaky path could burn all
   `MAX_UNANSWERED_SURFACINGS` slots and expire a loop the user was
   never asked about. Expiry still flips at gather time: it is a
   policy judgment about the row, not about this turn's delivery.
@@ -286,7 +289,7 @@ written BEFORE the implementation:
 
 ## Interactions
 
-- **Context recall** ([`context-recall.md`](./context-recall.md)) - the fourth gather arm, the smoothing rules, the umbrella tool's
+- **Context recall** ([`context-recall.md`](./context-recall.md)) - the fourth gather arm, the follow-ups block render, the umbrella tool's
   fourth array. Surfacing inherits context recall's triggers, cache,
   and feature gate.
 - **Memory** ([`memory.md`](./memory.md)) - reflection is the
