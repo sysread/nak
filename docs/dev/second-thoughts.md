@@ -232,8 +232,10 @@ cannot inherit the original turn's fire from history).
 `refinementDoubtNote` - the reviewer's raw first-person note, threaded
 alongside `skipPriming` from `refineFrom` - keys ONE read-only samskara
 probe (`queryFiredSamskaras`: embed + top-k + score floor, NO cohort
-write) against the doubt plus the original user text, under the same
-1500ms race cap as the standard fire. Whatever fires is spliced as a
+write) against the doubt plus the original user text, under its own
+1500ms bound (`SAMSKARA_PRIMING_TIMEOUT_MS` - the refinement
+short-circuits past the shared pregame window, so the probe keeps a
+private cap). Whatever fires is spliced as a
 single `<think>` block (`formatRefinementFireThink`) framed as
 evidence for weighing the misgiving, after the acted doubt in wire
 order. Read-only on purpose: the original turn's fire remains the

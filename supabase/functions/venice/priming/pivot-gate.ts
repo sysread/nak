@@ -21,12 +21,13 @@
 // suppression stay absolute). Cold, mood, and wall-clock-stale
 // verdicts are never consumed.
 //
-// Latency contract (plan D2): the gate starts when the samskara fire
-// starts and races the SAME ceiling (PRIME_GATE_TIMEOUT_MS) - the
-// pre-round stage can never wait longer for the gate than it already
-// waits for the samskara race. Timeout / transport failure /
-// malformed answer = fail-open (plan D3): the deterministic verdict
-// stands.
+// Latency contract (reworked by the shared-window plan): the gate
+// starts when the shared pregame window opens (PRIME_WINDOW_MS in
+// priming.ts) and runs INSIDE it under its own cap
+// (PRIME_GATE_TIMEOUT_MS) - the gate's wait is spent against the
+// window the pipelines race, never added on top of it. Timeout /
+// transport failure / malformed answer = fail-open (plan D3): the
+// deterministic verdict stands.
 //
 // Pure + fetch-injectable like the sibling priming modules: the
 // request shaping, coercion, and verdict composition are exported for
@@ -40,11 +41,12 @@ import {
 import { veniceDecision } from '../../_shared/venice.ts';
 import { answersOf, DECISION_CALL_TIMEOUT_MS, noulOf } from '../agents/_decision_state.ts';
 
-/** The gate's deadline, anchored to its own start. Same value as the
- *  samskara race's SAMSKARA_PRIMING_TIMEOUT_MS (priming.ts) and
- *  started at the same instant: the trigger evaluation waits for
- *  both, so the stage's wait is max of the two mins - never past the
- *  ceiling today's path already allows. Change the two together. */
+/** The gate's deadline, anchored to its own start - which is the same
+ *  instant the shared pregame window opens (the window's anchor in
+ *  priming.ts, right after trigger evaluation). The gate is part of
+ *  the decide phase, not a window racer: a hung gate would hang the
+ *  pipeline-start decision itself, so this cap is independent of
+ *  PRIME_WINDOW_MS. */
 export const PRIME_GATE_TIMEOUT_MS = 1500;
 
 /** The noul probability at or above which the gate fires a refresh.

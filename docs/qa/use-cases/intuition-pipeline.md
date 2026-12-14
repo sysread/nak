@@ -42,8 +42,8 @@ synthesis) runs SERVER-side, as the priming stage of
 `getStreamingResponse` (`runIntuitionPipeline` in
 `supabase/functions/venice/priming/intuition.ts`), so a live pipeline
 run needs Venice credentials and is the **[hosted]** tail below. The
-pipeline is also raced against `PRIME_PIPELINE_TIMEOUT_MS` (5s) per
-turn: a run that cannot finish inside the window degrades to the
+pipeline is also raced against the shared pregame window
+(`PRIME_WINDOW_MS`, 12s): a run that cannot finish inside the window degrades to the
 fresh cache or the content-free fallback pulse, and lands its real
 payload next turn. The samskara cases are the closest siblings
 ([samskara-formation](./samskara-formation.md),
@@ -265,9 +265,10 @@ live pipeline and is **[hosted]**-flavored (needs Venice creds).
   perception/synthesis, a synthesis containing
   `You are the Subconsciousness` (the prompt-echo guard), a
   non-finite round, or an out-of-enum `computed_at_column`.
-- (5) **[hosted]** The mood fire runs the full seven calls
-  (1 perception + 5 parallel drives + 1 synthesis), visible as the
-  staged Debug lines under source `intuition`, and the rewritten
+- (5) **[hosted]** The mood fire runs the full three calls
+  (1 perception + 1 collapsed drives call + 1 synthesis), visible as
+  the staged Debug lines under source `intuition` (one `drive:<name>`
+  line per drive), and the rewritten
   cache carries `trigger = mood` with `computed_at_band` /
   `computed_at_column` matching the NEW live mood. The transcript
   shows NO rendered `<think>` block - the injection is invisible in
@@ -319,3 +320,4 @@ live pipeline and is **[hosted]**-flavored (needs Venice creds).
 | Date | Env | Commit | Result | Notes |
 | ---- | --- | ------ | ------ | ----- |
 | 2026-06-17 | local (mise dev-start) | 33165ce | partial pass | Playwright cold-fire turn: intuition fired on tencent-hy3-preview (pill enabled, `pipeline complete`, no reasoning-param 4xx), context-recall fired, and the new `venice request wire` debug log carried the full opening-round message array incl. the priming `<think>` chain. Steps 7-8 (wall-clock fuse + injection guard via SQL forge) not run by hand - covered by unit tests in `tests/intuition-triggers.test.ts`. Aside: auto-title agent hit a transient Venice 429, unrelated. |
+| 2026-12-14 | local (supabase start + functions serve + vite) | 71cee3e6 | PASS (1, 2) / not run (3-8) | Cold-fire turn on a new thread under the shared 12s pregame window: checklist fired all three rows together (serve log shows the three pipelines starting within 3ms), intuition complete 5.3s in-window (the old per-pipeline 5s would have cut it), cache + brain pill + modal carried a real synthesis/perception/drives (not the fallback pulse). Steps 3-4 (SQL asserts) and 5-8 (hosted) not run this round; steps 6-8's fuse/guard mechanics unchanged by the window work. |

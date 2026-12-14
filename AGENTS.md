@@ -15,9 +15,44 @@ skip the rest:
 guidance - the dev-docs-first rule, commenting style, code quality,
 QA use-cases, schema procedure, the local gate - plus the detailed
 cloud finishing procedure. Claude sessions: read it too. This file
-does not duplicate that guidance; it holds what every harness needs.
+does not duplicate that guidance; it holds what every harness needs,
+plus the definition-of-done completion sweep (the section above -
+check every surface before reporting work complete; it exists
+because sessions kept skipping docs, use cases, tests, and teardown
+verification).
 
 ## All sessions
+
+### Definition of done: the completion sweep
+
+Jeff's correction (2026-12-14, after repeated misses across
+sessions): implementations kept getting reported complete while the
+periphery was silently missing. "Done" means the code AND every
+surface below, checked before the completion report - not when Jeff
+asks. Name each surface's state in the report (done /
+not-applicable / unverified) so omissions are visible:
+
+1. **`docs/user/`** - any change to observable user behavior (new
+   UI, settings, flows, renamed controls) updates the manual in the
+   same PR. The detailed rule lives in CLAUDE.md; here it is a
+   checklist line you must be able to answer.
+2. **`docs/dev/`** - the changed feature's doc, plus the
+   Interactions ledgers of every feature the change touches. A
+   contract change without a ledger update is how coupling rots.
+3. **`docs/qa/use-cases/`** - for every changed surface with a use
+   case: EXECUTE the walkthrough against the running stack and
+   APPEND a results row (date, environment, commit, P/F per
+   numbered step). One row per run, never folded together. A use
+   case with no row for the change that touched it is unfinished
+   work. If the surface had no use case, backfill it before the
+   change and log the baseline run.
+4. **Test coverage** - written BEFORE the code change, per the
+   testing rule in CLAUDE.md. Report what covers the new behavior.
+5. **Teardown verification** - if the session ran a dev stack,
+   servers, containers, or a browser: verify each is actually down
+   by process/port checks (`pgrep`, `lsof`, `docker ps`), never by
+   a tool's return string. `browser_close` reports "closed" while
+   the browser is alive, and a later tool call resurrects it.
 
 ### Plans: commit first, then refine before building
 

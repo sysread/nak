@@ -82,9 +82,12 @@ cache; the cost is ~3 fast-model roundtrips of latency on turn
 1, paid in exchange for the feature reliably landing on every
 thread by the first response.
 
-**The pregame deadline.** The pipeline (like context recall) is
-raced against `PRIME_PIPELINE_TIMEOUT_MS` (5s) per pipeline - if it
-cannot deliver inside that window, the turn proceeds instead of
+**The shared pregame window.** The pipeline (like context recall and
+the samskara bundle) races ONE shared deadline instant -
+`PRIME_WINDOW_MS` (12s) from the moment the window opens (right
+after trigger evaluation; on gate turns the pipelines start after
+the gate settles and race the remainder). If it cannot deliver
+inside that window, the turn proceeds instead of
 waiting: the turn injects the fresh cache when one is wall-clock
 fresh, else a content-free **fallback pulse** (blank drives,
 synthesis "i need to focus on clear writing and what i know about
@@ -94,7 +97,7 @@ detached pipeline keeps running and lands its real payload for the
 NEXT turn through a waitUntil-registered, round-guarded late
 persist (a turn N late write never regresses turn N+1's fresher
 cache). The `priming timeout` line in the drawer (source:
-intuition / context-recall) marks when the bound fired.
+intuition / context-recall / samskara) marks when the bound fired.
 
 ## Files
 
@@ -320,8 +323,8 @@ demand.
   single text response.
   The user visually sees the latency as a longer pause before
   the conscious response starts streaming - 3 sequential
-  roundtrips. The pregame deadline (5s per pipeline, see the
-  "The pregame deadline" note above) bounds the pause; a
+  roundtrips. The shared pregame window (12s, see the
+  "shared pregame window" note above) bounds the pause; a
   timed-out run degrades to the cached payload or the fallback
   pulse and lands its real read next turn.
 - **Refresh failures leave the prior cache in place.**

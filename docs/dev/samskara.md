@@ -52,9 +52,10 @@ enum.
 
 Per turn the chat loop does two cheap reads: it pulls the cached
 compound prose summary and it fires a wide cosine query against
-the samskaras table. Both run inside a `Promise.race` against a
-1500ms cap so a slow Venice or RPC hiccup can't delay the user's
-first token. The combined block is appended to the system prompt
+the samskaras table. Both race the shared pregame window
+(`PRIME_WINDOW_MS` in `venice/priming.ts`, 12s) alongside
+intuition and context recall, so a slow Venice or RPC hiccup can
+delay the user's first token by at most the window. The combined block is appended to the system prompt
 for that round only; the rest of the loop is unchanged.
 
 Everything else - assimilating substrate into structured fields,
@@ -282,7 +283,8 @@ toast is just a glance cue that the bias model is forming.
   `supabase/functions/venice/priming.ts`, before the first round's
   messages go to Venice, the priming stage races `getCompoundSummary`
   and `fireSamskaras` (both in `venice/priming/samskara.ts`) in
-  parallel under a 1500ms cap. The user-round index is computed from
+  parallel against the shared pregame window (`PRIME_WINDOW_MS`),
+  alongside the intuition and context-recall pipelines. The user-round index is computed from
   `countUserRounds` so each cohort row carries the user-message index
   it anchors to. The resulting bodies become the samskara `<think>`
   blocks the orchestrator splices ahead of the round (one cohort id
@@ -1569,12 +1571,12 @@ to fold in.
   a source missing from EMBED_SOURCES is the 2026-08 outage's
   failure shape, and the name-list test pins membership.
 
-- **Chat** - two seams. Browser side, the chat loop is the only
-  synchronous reader of samskara state: `runChatLoop` reads
-  compound + fire at round-1 entry (under a 1500ms race) and
-  writes a substrate stub at end-of-turn; the
-  `buildSystemPrompt` change adds `promptAppendix` to its
-  options struct, and samskara is currently the only caller.
+- **Chat** - two seams. The compound + fire reads happen
+  server-side: `runServerPriming`'s think chain
+  (`supabase/functions/venice/priming.ts`) reads them per turn
+  under the shared pregame window and splices the `<think>`
+  blocks; the browser chat loop writes a substrate stub at
+  end-of-turn (the only samskara write it owns).
   Function side, `getStreamingResponse`'s waitUntil tail drives
   `samskaraOnTurnTail` on every completed turn, sequenced
   curation -> samskara. `Chat.svelte` mounts the
@@ -1722,10 +1724,12 @@ to fold in.
   identical-looking expanded siblings under one cluster. If you
   ever see that symptom return, look at the merge helper, not
   the cluster RPC.
-- **Priming is raced, not awaited without a timeout.** The
-  chat-loop wraps the `Promise.all` of compound + fire in a
-  `Promise.race` against `SAMSKARA_PRIMING_TIMEOUT_MS`
-  (1500ms). The underlying Promises keep running on timeout so
+- **Priming is raced, not awaited without a timeout.** The pregame
+  orchestrator (`venice/priming.ts`) races the `Promise.all` of
+  compound + fire against the shared pregame window
+  (`PRIME_WINDOW_MS`, 12s) alongside the intuition and
+  context-recall pipelines. The underlying Promises keep running on
+  timeout so
   `samskara_record_fires` can still land - but the appendix for
   that round goes empty. A cohort logged but never primed is
   still judged next-day - the judge tests the prediction against

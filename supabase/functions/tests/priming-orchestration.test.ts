@@ -27,6 +27,7 @@ import {
   type FireResult,
 } from '../venice/priming/samskara-format.ts';
 import { STALE_FUSE_MS, STALE_FUSE_ROUNDS } from '../_shared/priming-triggers.ts';
+import { GATE_FIRE_THRESHOLD } from '../venice/priming/pivot-gate.ts';
 
 interface Msg {
   role: 'system' | 'user' | 'assistant' | 'tool';
@@ -123,6 +124,7 @@ function makeDeps(over: Partial<ServerPrimingDeps> = {}): ServerPrimingDeps {
     queryFiredSamskaras: () => Promise.resolve(firedList()),
     runIntuitionPipeline: () => Promise.resolve(intuitionPayload()),
     runContextRecallPipeline: () => Promise.resolve(recallPayload()),
+    runPivotGate: () => Promise.resolve(null),
     ...over,
   };
 }
@@ -408,7 +410,7 @@ Deno.test('deadline race: a hung intuition pipeline splices the fallback pulse a
     publisher: makePublisher(events),
     priming: { intuitionModelId: 'fast', intuitionMood: { band: 1, column: 'confident' } },
     runId: 'test',
-    pipelineTimeoutMs: 20,
+    pregameWindowMs: 20,
     deps: makeDeps({ runIntuitionPipeline: () => hung.promise }),
   });
 
@@ -438,7 +440,7 @@ Deno.test('deadline race: recall keeps its own deadline - a hung recall does not
     publisher: makePublisher(events),
     priming: { intuitionModelId: 'fast', intuitionMood: { band: 1, column: 'confident' }, contextRecallEnabled: true },
     runId: 'test',
-    pipelineTimeoutMs: 20,
+    pregameWindowMs: 20,
     deps: makeDeps({
       runIntuitionPipeline: () => Promise.resolve(intuitionPayload()),
       runContextRecallPipeline: () => new Promise(() => {}),
@@ -470,7 +472,7 @@ Deno.test('deadline race: the late payload lands via waitUntil with the round gu
     publisher: makePublisher(events),
     priming: { intuitionModelId: 'fast', intuitionMood: { band: 1, column: 'confident' } },
     runId: 'test',
-    pipelineTimeoutMs: 20,
+    pregameWindowMs: 20,
     deps: makeDeps({ runIntuitionPipeline: () => hung.promise }),
   });
   assertEquals(count(events, 'intuition_payload'), 0, 'nothing published at deadline time');
@@ -498,7 +500,7 @@ Deno.test('deadline race: the late payload lands via waitUntil with the round gu
     publisher: makePublisher(guardedEvents),
     priming: { intuitionModelId: 'fast', intuitionMood: { band: 1, column: 'confident' } },
     runId: 'test',
-    pipelineTimeoutMs: 20,
+    pregameWindowMs: 20,
     deps: makeDeps({ runIntuitionPipeline: () => newerHung.promise }),
   });
   newerHung.resolve(intuitionPayload({ computed_at_round: 2 }));
@@ -539,7 +541,7 @@ Deno.test('deadline race: a timed-out pipeline over a fresh cache splices the ca
     publisher: makePublisher(events),
     priming: { intuitionModelId: 'fast', intuitionMood: { band: 1, column: 'confident' } },
     runId: 'test',
-    pipelineTimeoutMs: 20,
+    pregameWindowMs: 20,
     deps: makeDeps({ runIntuitionPipeline: () => hung.promise }),
   });
 
@@ -563,10 +565,144 @@ Deno.test('deadline race: a pipeline that wins its race persists exactly once', 
     publisher: makePublisher([]),
     priming: { intuitionModelId: 'fast', intuitionMood: { band: 1, column: 'confident' }, contextRecallEnabled: true },
     runId: 'test',
-    pipelineTimeoutMs: 5000,
+    pregameWindowMs: 5000,
     deps: makeDeps(),
   });
   await new Promise((r) => setTimeout(r, 10));
   assertEquals(updates.filter((u) => 'intuition_payload' in u).length, 1);
   assertEquals(updates.filter((u) => 'context_recall_payload' in u).length, 1);
+});
+
+// --- The shared window -------------------------------------------------------
+
+// A stale-rounds cache that is wall-clock fresh: the deterministic
+// verdict is 'stale' (round fuse), which is one of the two
+// gate-eligible shapes (the other is a null verdict over a behind
+// cache) - either way the gate runs.
+function staleFuseHistory(): Msg[] {
+  const currentRound = 1 + STALE_FUSE_ROUNDS;
+  return [
+    { role: 'system', content: 'BASELINE' },
+    ...Array.from({ length: currentRound }, (): Msg => ({ role: 'user', content: 'turn' })),
+    { role: 'system', content: 'METADATA' },
+  ];
+}
+
+function wallFreshCache(): IntuitionPayload {
+  // Band + column match the test mood so the MOOD trigger stays quiet
+  // and the round fuse ('stale') is the deterministic verdict - the
+  // only verdict shape the gate consumes.
+  return intuitionPayload({
+    computed_at_round: 1,
+    computed_at_at: Date.now(),
+    computed_at_band: 1,
+    computed_at_column: 'confident',
+  });
+}
+
+Deno.test('shared window: on a gate turn the pipelines start after the gate settles and still die at the shared instant', async () => {
+  const history = staleFuseHistory();
+  const events: Record<string, unknown>[] = [];
+  const updates: Record<string, unknown>[] = [];
+  const hung = deferredIntuition();
+  const order: string[] = [];
+  const t0 = Date.now();
+  await runServerPriming({
+    adminClient: makeAdmin({ intuition_payload: wallFreshCache(), context_recall_payload: null }, updates),
+    userId: 'u',
+    threadId: 't',
+    apiKey: 'k',
+    history,
+    publisher: makePublisher(events),
+    priming: { intuitionModelId: 'fast', intuitionMood: { band: 1, column: 'confident' } },
+    runId: 'test',
+    pregameWindowMs: 60,
+    deps: makeDeps({
+      runIntuitionPipeline: () => {
+        order.push('intuition-started');
+        return hung.promise;
+      },
+      runPivotGate: async () => {
+        await new Promise((r) => setTimeout(r, 60));
+        order.push('gate-settled');
+        return null;
+      },
+    }),
+  });
+  const elapsed = Date.now() - t0;
+
+  assertEquals(order[0], 'gate-settled', 'intuition starts only after the gate settles');
+  // The pipeline's budget is the REMAINING window, not a fresh one: the
+  // stage ends at the shared instant (~60ms), never gate-wait + window
+  // (~120ms).
+  assert(elapsed < 110, `stage exceeded the shared window: ${elapsed}ms`);
+  // The hung intuition degrades to the wall-fresh cache (present here),
+  // not the pulse.
+  const intuitionRow = history.find((m) => (m.content ?? '').includes(INTUITION_THINK_MARKER));
+  assert(intuitionRow, 'intuition think row spliced');
+  assert(intuitionRow.content!.includes('SYNTH'), 'the fresh cache injected');
+  assert(
+    !intuitionRow.content!.includes(FALLBACK_LINE),
+    'no fallback pulse when a fresh cache exists',
+  );
+});
+
+Deno.test('shared window: a samskara window loser splices no thinks and does not throw', async () => {
+  const history = baseHistory();
+  const events: Record<string, unknown>[] = [];
+  await runServerPriming({
+    adminClient: makeAdmin({ intuition_payload: null, context_recall_payload: null }, []),
+    userId: 'u',
+    threadId: 't',
+    apiKey: 'k',
+    history,
+    publisher: makePublisher(events),
+    priming: {},
+    runId: 'test',
+    pregameWindowMs: 20,
+    deps: makeDeps({
+      getCompoundSummary: () => new Promise(() => {}),
+    }),
+  });
+
+  // Intuition and recall are disabled here, so the only thinks would be
+  // samskara's - and the bundle lost the window. The coalesce keeps the
+  // never-throws contract: no compound/fire rows, nothing else touched.
+  assertEquals(history.length, 3, 'no samskara think rows spliced');
+  assertEquals(count(events, 'priming_start', 'samskara'), 1);
+});
+
+Deno.test('shared window: a gate veto splices the fresh cache, runs no pipeline, and never the pulse', async () => {
+  const history = staleFuseHistory();
+  const events: Record<string, unknown>[] = [];
+  const updates: Record<string, unknown>[] = [];
+  let pipelineRan = false;
+  await runServerPriming({
+    adminClient: makeAdmin({ intuition_payload: wallFreshCache(), context_recall_payload: null }, updates),
+    userId: 'u',
+    threadId: 't',
+    apiKey: 'k',
+    history,
+    publisher: makePublisher(events),
+    priming: { intuitionModelId: 'fast', intuitionMood: { band: 1, column: 'confident' } },
+    runId: 'test',
+    pregameWindowMs: 5000,
+    deps: makeDeps({
+      runIntuitionPipeline: () => {
+        pipelineRan = true;
+        return Promise.resolve(intuitionPayload());
+      },
+      runPivotGate: () => Promise.resolve(GATE_FIRE_THRESHOLD - 0.5),
+    }),
+  });
+
+  assertEquals(pipelineRan, false, 'a vetoed verdict must not start the pipeline');
+  assertEquals(updates.filter((u) => 'intuition_payload' in u).length, 0, 'cache was already fresh - no persist');
+  const intuitionRows = history.filter((m) => (m.content ?? '').includes(INTUITION_THINK_MARKER));
+  assertEquals(intuitionRows.length, 1, 'exactly one intuition think row');
+  assert(intuitionRows[0].content!.includes('SYNTH'), 'the fresh cache injected');
+  assert(
+    !intuitionRows[0].content!.includes(FALLBACK_LINE),
+    'no fallback pulse joins a fresh cache',
+  );
 });

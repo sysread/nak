@@ -71,3 +71,4 @@ overwrite prior rows.
 | Date | Environment | Commit | Result | Notes |
 | --- | --- | --- | --- | --- |
 | pending | local | branch claude/chat-pregame-refresh-errors-tuekc2 | not yet executed | Authored with the fix; needs a manual run against a running stack (cloud agent has no browser). |
+| 2026-12-14 | local (supabase start + functions serve + vite) | 71cee3e6 | PASS (1-4) | Refresh mid-pregame (context recall artificially slowed via a temporary uncommitted 13s delay, so the pregame window ran the full ~12s): reload during the checklist showed the reconnect poll and NO retry banner of either kind; the committed reply rendered in place when the turn settled; the second refresh showed a settled transcript; `stream_heartbeat_at` null confirmed via dev-sql. First execution since authoring; the 12s window makes this path wider than at authoring time (was ~6.5s worst case), so the reconnect cover matters more now. |

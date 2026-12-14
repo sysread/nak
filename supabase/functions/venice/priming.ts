@@ -63,22 +63,24 @@ import {
 } from './priming/context-recall-payload.ts';
 import { runContextRecallPipeline } from './priming/context-recall.ts';
 
-// Hard cap on the wait for samskara priming before the first round
-// starts. The common case lands well under this; the cap exists so a
-// slow Venice or a hiccup in the cosine RPC cannot add visible latency
-// to the first token.
-const SAMSKARA_PRIMING_TIMEOUT_MS = 1500;
+// The shared pregame window: every fired pipeline (the samskara
+// bundle, intuition, context recall) races ONE deadline instant,
+// captured when the window opens in runThinkChain (right after
+// trigger evaluation). A timed-out pipeline keeps running DETACHED;
+// intuition and recall persist their payload for the next turn (see
+// the late-persist registration in runThinkChain - samskara has no
+// payload to persist, its fire's cohort recording is detached
+// already), and this turn falls back to the cached payload if fresh,
+// else to the generic pulse below. Injectable
+// per-call so tests do not burn real clock.
+export const PRIME_WINDOW_MS = 12000;
 
-// Hard cap on the wait for the intuition and context-recall pipelines
-// (each raced separately). The samskara/gate races above are cheaper
-// and separately bounded; this is the deadline that keeps the whole
-// pregame window bounded (~1.5s + 5s + DB roundtrips worst case). A
-// timed-out pipeline keeps running DETACHED and persists its payload
-// for the next turn (see the late-persist registration in
-// runThinkChain); this turn falls back to its cached payload if fresh,
-// else to the generic pulse below. Injectable per-call so tests do not
-// burn real clock.
-export const PRIME_PIPELINE_TIMEOUT_MS = 5000;
+// The refinement turn's doubt-keyed samskara probe keeps its own
+// bound: the refinement short-circuits past the shared window (no
+// intuition / recall / gate run there), and a slow probe must not
+// delay a user-triggered streaming turn's first token. A timed-out
+// probe keeps running detached; its result is simply not spliced.
+const SAMSKARA_PRIMING_TIMEOUT_MS = 1500;
 
 // The fallback pulse's synthesis line - the phrasing shape the
 // pipeline's own synthesis always produces ("i need to ..."). Used
@@ -432,6 +434,7 @@ export interface ServerPrimingDeps {
   queryFiredSamskaras: typeof queryFiredSamskaras;
   runIntuitionPipeline: typeof runIntuitionPipeline;
   runContextRecallPipeline: typeof runContextRecallPipeline;
+  runPivotGate: typeof runPivotGate;
 }
 
 const DEFAULT_PRIMING_DEPS: ServerPrimingDeps = {
@@ -442,6 +445,7 @@ const DEFAULT_PRIMING_DEPS: ServerPrimingDeps = {
   queryFiredSamskaras,
   runIntuitionPipeline,
   runContextRecallPipeline,
+  runPivotGate,
 };
 
 export interface ServerPrimingOpts {
@@ -465,8 +469,8 @@ export interface ServerPrimingOpts {
    * keeps a reference and swallows rejection, matching local dev.
    */
   edgeWaitUntil?: (promise: Promise<unknown>) => void;
-  /** Test injection for PRIME_PIPELINE_TIMEOUT_MS. */
-  pipelineTimeoutMs?: number;
+  /** Test injection for PRIME_WINDOW_MS. */
+  pregameWindowMs?: number;
   /** The orchestrator's per-turn correlator, for log lines. */
   runId: string;
   /** Test-only pipeline overrides. Omitted in production. */
@@ -536,7 +540,7 @@ export async function runServerPriming(opts: ServerPrimingOpts): Promise<void> {
         priming: opts.priming ?? {},
         signal,
         waitUntil,
-        pipelineTimeoutMs: opts.pipelineTimeoutMs ?? PRIME_PIPELINE_TIMEOUT_MS,
+        pregameWindowMs: opts.pregameWindowMs ?? PRIME_WINDOW_MS,
         samskaraLog,
         intuitionLog,
         recallLog,
@@ -653,8 +657,9 @@ interface ThinkChainOpts {
   /** Registers detached late-persist continuations (see
    *  ServerPrimingOpts.edgeWaitUntil). */
   waitUntil: (promise: Promise<unknown>) => void;
-  /** The intuition/recall deadline (test-injectable). */
-  pipelineTimeoutMs: number;
+  /** The shared pregame window, from window-open to deadline
+   *  (test-injectable). */
+  pregameWindowMs: number;
   samskaraLog: EdgeLogger;
   intuitionLog: EdgeLogger;
   recallLog: EdgeLogger;
@@ -672,7 +677,7 @@ async function runThinkChain(opts: ThinkChainOpts): Promise<void> {
     priming,
     signal,
     waitUntil,
-    pipelineTimeoutMs,
+    pregameWindowMs,
     samskaraLog,
     intuitionLog,
     recallLog,
@@ -708,10 +713,10 @@ async function runThinkChain(opts: ThinkChainOpts): Promise<void> {
 
   // The pivot gate (see pivot-gate.ts): one decision-model call that
   // can fire a refresh ahead of the fuses ('pivot') or veto a
-  // round-fuse 'stale' verdict. Started HERE so it races the same
-  // ceiling as the samskara fire below (PRIME_GATE_TIMEOUT_MS, same
-  // t0) - the pre-round stage never waits past that ceiling for it.
-  // Skipped entirely when no enabled pipeline's verdict is consumable:
+  // round-fuse 'stale' verdict. Started HERE - the instant the shared
+  // pregame window opens - so its PRIME_GATE_TIMEOUT_MS cap is spent
+  // inside the window, never added to it. Skipped entirely when no
+  // enabled pipeline's verdict is consumable:
   // cold/mood refresh unconditionally, a wall-clock-stale cache cannot
   // be vetoed, a debounced or absent cache has nothing to judge, and
   // with both pipelines disabled no refresh can happen at all
@@ -732,7 +737,7 @@ async function runThinkChain(opts: ThinkChainOpts): Promise<void> {
     contextRecallEnabled && gateEligible(recallTrigger, contextRecallCache);
   const gatePromise =
     gateEligibleForIntuition || gateEligibleForRecall
-      ? runPivotGate({
+      ? deps.runPivotGate({
           apiKey,
           userText,
           intuitionCache,
@@ -745,14 +750,23 @@ async function runThinkChain(opts: ThinkChainOpts): Promise<void> {
         })
       : null;
 
+  // The shared pregame window opens HERE - the instant the gate and
+  // the samskara bundle start. Every pipeline's race budget is the
+  // time remaining to this one deadline instant, so a pipeline that
+  // starts later (after the gate settles) gets the remainder, not a
+  // fresh window.
+  const deadlineAt = Date.now() + pregameWindowMs;
+
   // Samskara priming bundle: compound summary (always-on across turns)
-  // + situational fire (top-k for THIS user text), raced against the
-  // timeout so a slow Venice never delays the first token. The fire's
-  // start/end liveness brackets the underlying fire promise (not the
-  // raced one), so the spinner end fires when the fire actually settles
-  // - which may be after the timeout resolved the race with nulls; the
-  // detached fire still records its cohort under the orchestrator's
-  // waitUntil. Mirrors preturn-priming's trackSubconscious('samskara').
+  // + situational fire (top-k for THIS user text). Raced against the
+  // shared pregame window like every other pipeline - it has no
+  // trigger or gate dependency, so it starts the instant the window
+  // opens. The fire's start/end liveness brackets the underlying fire
+  // promise (not the raced one), so the spinner end fires when the
+  // fire actually settles - which may be after the race resolved with
+  // null; the detached fire still records its cohort under the
+  // orchestrator's waitUntil. Mirrors preturn-priming's
+  // trackSubconscious('samskara').
   const trackSamskara = <T>(work: Promise<T>): Promise<T> => {
     void publisher.publish({ type: 'priming_start', op: 'samskara' });
     return work.finally(() => {
@@ -777,27 +791,21 @@ async function runThinkChain(opts: ThinkChainOpts): Promise<void> {
     ]);
     return formatPrimingThinks({ compoundSummary, fire });
   })();
-  // Clear the timeout when the bundle wins the race - otherwise the
-  // timer stays pending for the full window on every fast turn (a
-  // harmless leak in production, but a dangling op the test sanitizer
-  // flags). When the timeout wins, clearing an already-fired timer is a
-  // no-op and the underlying fire stays detached (its cohort still
-  // records under the orchestrator's waitUntil).
-  let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
-  const samskaraThinks = await Promise.race([
+  // No await here - the raced samskara promise joins the pipelines'
+  // races below, so the bundle runs in tandem with the gate and both
+  // pipelines instead of serializing ahead of them.
+  const samskaraRace = racePipeline(
     samskaraWork,
-    new Promise<{ compound: string | null; fire: string | null }>((resolve) => {
-      timeoutHandle = setTimeout(
-        () => resolve({ compound: null, fire: null }),
-        SAMSKARA_PRIMING_TIMEOUT_MS,
-      );
-    }),
-  ]);
-  if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
+    deadlineAt - Date.now(),
+    waitUntil,
+    samskaraLog,
+    'samskara',
+  );
 
-  // Consume the gate (bounded - see PRIME_GATE_TIMEOUT_MS: started at
-  // the samskara fire's t0, so this await never extends the stage past
-  // that ceiling) and compose each pipeline's final trigger. A null
+  // Consume the gate (capped - PRIME_GATE_TIMEOUT_MS from the instant
+  // the window opened, so this await spends the gate's cap inside the
+  // shared window, never past it) and compose each pipeline's final
+  // trigger. A null
   // gate answer (timeout/transport/malformed) fails open: the
   // deterministic verdict stands untouched.
   const gatePivot = gatePromise ? await gatePromise : null;
@@ -844,9 +852,9 @@ async function runThinkChain(opts: ThinkChainOpts): Promise<void> {
   // with the pivot gate, above). The onWillRun-equivalent liveness
   // publish fires only when a pipeline commits to running, so a
   // no-trigger turn never flashes a spinner. Each is raced against
-  // the pipeline deadline SEPARATELY, so a slow recall cannot mask an
+  // the SHARED window instant, so a slow recall cannot mask an
   // intuition payload that finished in time (and vice versa); the
-  // stage's wall-clock stays bounded by the one deadline.
+  // stage's wall-clock stays bounded by the one window.
   const intuitionWork = (async (): Promise<IntuitionPayload | null> => {
     if (!intuitionModelId || !intuitionFinalTrigger) return null;
     void publisher.publish({ type: 'priming_start', op: 'intuition' });
@@ -898,10 +906,11 @@ async function runThinkChain(opts: ThinkChainOpts): Promise<void> {
     }
   })();
 
-  const [freshIntuition, freshRecall] = await Promise.all([
+  const [samskaraRaced, freshIntuition, freshRecall] = await Promise.all([
+    samskaraRace,
     racePipeline(
       intuitionWork,
-      pipelineTimeoutMs,
+      deadlineAt - Date.now(),
       waitUntil,
       intuitionLog,
       'intuition',
@@ -919,7 +928,7 @@ async function runThinkChain(opts: ThinkChainOpts): Promise<void> {
     ),
     racePipeline(
       recallWork,
-      pipelineTimeoutMs,
+      deadlineAt - Date.now(),
       waitUntil,
       recallLog,
       'context-recall',
@@ -936,6 +945,9 @@ async function runThinkChain(opts: ThinkChainOpts): Promise<void> {
         }),
     ),
   ]);
+  // A window loser resolved null; the splice guards below read the
+  // bundle's fields directly, so coalesce to the timeout shape.
+  const samskaraThinks = samskaraRaced ?? { compound: null, fire: null };
 
   // Persist the fresh payloads before publishing their refresh events -
   // same ordering preturn-priming enforced: a realtime echo that arrives
@@ -1004,23 +1016,26 @@ async function runThinkChain(opts: ThinkChainOpts): Promise<void> {
   }
 }
 
-// Race one pipeline against the pregame deadline. When the pipeline
+// Race one pipeline against the pregame window. When the pipeline
 // wins, its payload resolves normally and the caller persists inline.
 // When the deadline wins, null resolves NOW and the pipeline keeps
 // running detached: its late payload (if any) lands through onLate -
 // a round-guarded cache write + payload event + logger flush,
 // registered under the orchestrator's waitUntil so a turn that
 // completes normally while the pipeline is still retrying cannot take
-// the isolate down mid-persist. An aborted turn kills the pipeline's
-// fetches with the shared signal (nothing to persist); a genuine
-// failure resolves null inside the pipeline itself (same).
-async function racePipeline<T extends IntuitionPayload | ContextRecallPayload>(
+// the isolate down mid-persist. Callers without a late payload
+// (samskara) omit onLate - the loser registration still applies, so
+// the detached promise can never surface an unhandled rejection. An
+// aborted turn kills the pipeline's fetches with the shared signal
+// (nothing to persist); a genuine failure resolves null inside the
+// pipeline itself (same).
+async function racePipeline<T>(
   work: Promise<T | null>,
   timeoutMs: number,
   waitUntil: (promise: Promise<unknown>) => void,
   log: EdgeLogger,
   label: string,
-  onLate: (payload: T) => Promise<void>,
+  onLate?: (payload: T) => Promise<void>,
 ): Promise<T | null> {
   let workSettled = false;
   let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
@@ -1036,11 +1051,11 @@ async function racePipeline<T extends IntuitionPayload | ContextRecallPayload>(
   if (workSettled) return result;
   log.info(
     `priming timeout: ${label} pipeline still running; ` +
-      `proceeding with cache or the fallback pulse`,
+      `proceeding without its payload`,
   );
   waitUntil(
     tracked.then((payload) => {
-      if (payload !== null) return onLate(payload);
+      if (payload !== null && onLate) return onLate(payload);
     }),
   );
   return null;

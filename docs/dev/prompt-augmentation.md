@@ -67,7 +67,7 @@ Two distinct injection surfaces:
 | Intents | system appendix (row 1, after bias) | `applyIntentPriming` (`supabase/functions/venice/priming.ts`) | active `intents` rows | gated on the toggle; bias-aware combined cap; off by default |
 | Context recall | `<think>` (row 4) | `runContextRecallPipeline` (`venice/priming/context-recall.ts`) | `threads.context_recall_payload` | `isPayloadFreshForInjection` (STALE_FUSE_MS) |
 | Samskara compound | `<think>` (row 5) | `getCompoundSummary` (`venice/priming/samskara.ts`) | cached prose row | always-on; no fuse |
-| Samskara fire | `<think>` (row 6) | `fireSamskaras` (`venice/priming/samskara.ts`) | computed per turn | raced against `SAMSKARA_PRIMING_TIMEOUT_MS` |
+| Samskara fire | `<think>` (row 6) | `fireSamskaras` (`venice/priming/samskara.ts`) | computed per turn | raced against the shared pregame window (`PRIME_WINDOW_MS`) |
 | Intuition | `<think>` (row 7) | `runIntuitionPipeline` (`venice/priming/intuition.ts`) | `threads.intuition_payload` | `isPayloadFreshForInjection` (STALE_FUSE_MS) |
 | Tool catalog | system (row 1) | `buildSystemPrompt` / `buildToolList` (`src/lib/tools`) | n/a | static + connected MCP toolboxes; byte-stable turn-to-turn (see `tools.md`) |
 | Metadata block | system (row 8) | `buildMetadataSystemMessage` (`src/lib/chat/prompt-assembly`) | n/a | rebuilt every turn |
@@ -158,14 +158,15 @@ burn an embed + LLM call on every chitchat message. Instead:
 
 Every injector is best-effort and MUST NOT block or fail a turn:
 
-- The samskara compound + fire run inside a `Promise.race` against
-  `SAMSKARA_PRIMING_TIMEOUT_MS`; on timeout both resolve null and are
-  skipped (the underlying fire keeps running so its cohort log still
-  lands). A slow Venice never adds visible latency to the first token.
-- Intuition and context recall are each raced against
-  `PRIME_PIPELINE_TIMEOUT_MS` (5s) per pipeline; the loser keeps
-  running DETACHED and lands its payload for the next turn (a
-  waitUntil-registered, round-guarded late persist). A timed-out
+- The samskara compound + fire, intuition, and context recall all
+  race ONE shared pregame window (`PRIME_WINDOW_MS`, 12s, anchored
+  where the gate and samskara bundle start): a pipeline that loses
+  the window resolves null and is skipped this turn, while the
+  underlying work keeps running detached (the samskara fire's cohort
+  log still lands; intuition/recall land their payload for the next
+  turn via a waitUntil-registered, round-guarded late persist). A
+  slow Venice can delay the first token by at most the window.
+- A timed-out
   intuition degrades one rung further: fresh cache if wall-fresh,
   else the content-free fallback pulse (see intuition.md) - the
   think chain's shape stays stable for the model either way. Recall
@@ -179,7 +180,7 @@ Every injector is best-effort and MUST NOT block or fail a turn:
 - Cold-start threads produce null for every `<think>` block and the
   conditional splice skips them entirely; a fresh thread's first turn
   ships with no priming chain at all (or with the fallback pulse when
-  intuition is enabled and its pipeline outruns the deadline).
+  intuition is enabled and its pipeline outruns the window).
 
 The invariant: a priming failure degrades to "less context this turn,"
 never to a broken or delayed turn.

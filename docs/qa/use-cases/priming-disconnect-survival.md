@@ -8,7 +8,7 @@ Turn-entry priming runs server-side, as the opening stage of
 the streaming half alive across a disconnect. This case proves the
 durability claim end to end: a turn whose tab closes WHILE priming is
 still running (intuition is 3 LLM calls; each pipeline is also raced
-against a 5s deadline - `PRIME_PIPELINE_TIMEOUT_MS` - and a timed-out
+against the shared pregame window - `PRIME_WINDOW_MS` - and a timed-out
 pipeline lands late through its own waitUntil-registered persist)
 comes back to a fully-primed, finished answer, not an unprimed or
 dropped one. It
@@ -75,8 +75,9 @@ The per-pipeline retrieval correctness lives in each feature's own case
   soft). The turn did NOT ship unprimed and did NOT drop. This is the
   core regression: before the relocation, closing the tab during priming
   could ship an unprimed turn or no turn.
-- **Deadline interaction**: if a pipeline is slow enough to trip
-  `PRIME_PIPELINE_TIMEOUT_MS` (a `priming timeout` line under its
+- **Deadline interaction**: if a pipeline is slow enough to lose the
+  shared pregame window (`PRIME_WINDOW_MS`; a `priming timeout` line
+  under its
   source), the turn's wire history carries the cached or fallback
   intuition block instead - the REAL payload then arrives via the
   late persist and appears on the thread row + the next turn. Either
@@ -100,3 +101,5 @@ overwrite prior rows.
 | Date | Environment | Commit | Result | Notes |
 | --- | --- | --- | --- | --- |
 | pending | local | branch claude/dreamy-wozniak-cuvf1d | not yet executed | Authored with the relocation; needs a manual run against a running stack (cloud agent has no browser). |
+| 2026-12-14 | local (supabase start + functions serve + vite) | 71cee3e6 | PASS (deadline interaction) / not run (1-4) | Forced-timeout round: temporary uncommitted 13s delays in runContextRecallPipeline and the samskara bundle. Both `priming timeout` lines fired at exactly 12.0s from window-open (one shared instant); the intuition winner (7.3s) still delivered and spliced; the turn proceeded at window close with no throw; the detached samskara fire recorded its cohort (+21s); the detached recall settled (+23s) and its late persist landed (`context_recall_payload` computed_at_round = the turn's round). Timeout path live-verified. |
+| 2026-12-14 | local (supabase start + functions serve + vite) | 71cee3e6 | PASS (1-4) | Browser closed mid-pregame (subconscious checklist showing, recall artificially slowed to widen the window), reopened ~30s later: turn completed AND primed - intuition + recall payloads at the new round on the thread row, `stream_heartbeat_at` cleared, `last_error` null, no retry banner, reply rendered. First execution since authoring. |
