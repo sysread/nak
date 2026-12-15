@@ -3302,9 +3302,14 @@ button.composer-wharf-trigger {
      clips any draft text that would otherwise spill past the single-line
      crop.  */
   .composer-textarea {
+    /* Expand/collapse animation. padding-bottom rides the list so the
+       mobile dead zone (see the post-base media query near the base
+       .composer-textarea rules) grows and shrinks in step with the
+       height instead of snapping. */
     transition:
       height 220ms cubic-bezier(0.2, 0, 0, 1),
-      min-height 220ms cubic-bezier(0.2, 0, 0, 1);
+      min-height 220ms cubic-bezier(0.2, 0, 0, 1),
+      padding-bottom 220ms cubic-bezier(0.2, 0, 0, 1);
   }
   .composer-textarea.is-collapsed {
     min-height: 0;
@@ -3343,12 +3348,13 @@ button.composer-wharf-trigger {
      the floor are clamped by `min-height`. `line-height: 1.4` gives
      the text a touch more vertical breathing room than the browser
      default (~1.15–1.2) without drifting into body-copy loose.
-     Internal padding is generous (especially on the bottom) so a
-     slightly-off tap on mobile still lands inside the textarea
-     rather than the button bar a few CSS pixels below — a fingertip
-     is ~40–50px across, and the previous 0.15rem floor gave almost
-     no forgiveness. min-height grows to compensate, keeping the
-     ~3-line empty-state intent at the new padding. */
+     Internal padding keeps a slightly-off tap on mobile inside the
+     textarea rather than the button bar a few CSS pixels below -
+     a fingertip is 40-50px across. On mobile the expanded state adds
+     a much larger bottom dead zone for the same reason; see the
+     .composer-textarea rules inside the 720px media query.
+     min-height grows to compensate, keeping the ~3-line
+     empty-state intent at the base padding. */
   width: 100%;
   min-height: 5rem;
   max-height: 40vh;
@@ -3374,6 +3380,30 @@ button.composer-wharf-trigger {
 @media (min-width: 721px) {
   .composer-textarea {
     font-size: 1.05rem;
+  }
+}
+
+/* Mobile tap-forgiveness dead zone. Must live AFTER the base
+   .composer-textarea block: same-specificity rules resolve by source
+   order, and the base `padding` shorthand would override a
+   padding-bottom declared earlier (the mobile block up in the wharf
+   section sits before the base rule for the same reason
+   .composer-shell's mobile override does). When the composer is
+   expanded on mobile the send arrow sits ~15px under the last line
+   of text, but a fingertip is 40-50px across, so cursor-move taps
+   aimed at the final line drifted onto the button and fired the
+   message mid-edit. Taps that land in this padding stay inside the
+   textarea and move the caret to the end of the draft - the outcome
+   the tap wanted anyway. */
+@media (max-width: 720px) {
+  .composer-textarea {
+    padding-bottom: 2.25rem;
+  }
+  .composer-textarea.is-collapsed {
+    /* The collapsed box has no button-adjacent text to protect;
+       restore the base padding so the dead zone doesn't eat the
+       single-line crop. */
+    padding-bottom: 0.5rem;
   }
 }
 

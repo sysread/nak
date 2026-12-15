@@ -22,6 +22,11 @@ one to act on it: the column closes, and a pop-up opens when that
 button has settings to show. The send button stays in its
 usual bottom-right spot.
 
+When the message box is expanded, an extra strip of space sits
+between your text and the buttons below it. Taps that land in that
+strip stay inside the box, so moving the cursor near the bottom of
+a long draft won't send the message by accident.
+
 The descriptions below for individual buttons apply the same way
 whether they're in the desktop toolbar or the mobile column - the
 behavior is identical; only the layout differs.
