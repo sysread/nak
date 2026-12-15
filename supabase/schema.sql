@@ -1221,13 +1221,15 @@ alter table public.threads
 --   * live:    storage_path is not null  (object in the bucket)
 --   * expired: storage_path is null      (object deleted, or a legacy
 --              base64 row treated as expired). extracted_text survives.
--- The server-side expiry sweep (see the attachments-expiry block near
--- the embeddings cron) deletes the object 30 days after the parent
--- thread's `updated_at`, then nulls `storage_path` and stamps
--- `expired_at`.
+-- Attachments have NO timed expiry: the scheduled expiry system is
+-- retired (see the "Retired: scheduled attachment expiry" block,
+-- greppable by that name). The expired state above is produced only by
+-- manual deletion (the Artifacts tab's per-file delete); the daily
+-- attachment-gc sweep reclaims the objects of deleted threads' rows.
 --
--- No `updated_at` — attachments are immutable once written aside from
--- the expiry transition. RLS is via-parent-of-parent: attachment ->
+-- No `updated_at`: attachments are immutable once written; only
+-- manual deletion transitions a row to the expired state. RLS is
+-- via-parent-of-parent: attachment ->
 -- message -> thread -> user, mirroring the messages policies one level
 -- deeper.
 
@@ -2899,14 +2901,13 @@ select r.id, r.user_id, r.title, r.source, r.source_url, r.cooklang,
 -- without inspecting the base64 payload.
 --
 -- Lifecycle: a `recipe_images` row is orphaned only when no
--- `recipe_version_images` row references it. The AFTER DELETE trigger
--- on the link table reclaims the orphan row in the same transaction
--- that removed the last reference. Recipe delete cascades through
--- versions to link rows, which fires the trigger per-row and drops the
--- now-unreferenced image bytes. Insert-side orphans (an image was
--- created but the save that would have linked it failed) are not
--- reclaimed automatically; they're rare and cheap, and a separate GC
--- job can be added if it ever matters.
+-- `recipe_version_images` row references it - either because the last
+-- link was deleted, or because the image was never linked (the save
+-- that would have linked it failed). Orphan reclamation (rows plus
+-- their bucket objects) is the recipe-image-gc edge function's cron
+-- sweep, via the list_orphan_recipe_images /
+-- delete_orphan_recipe_images RPCs below; see the orphan-reclamation
+-- block further down and docs/dev/file-storage.md.
 
 create table if not exists public.recipe_images (
   id uuid primary key default gen_random_uuid(),
