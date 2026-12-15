@@ -652,6 +652,20 @@ A chat turn goes:
     result, and an instant restore would slide the list under the
     finger. Any new drawer tab gets this for free if its search
     input carries `.sidebar-search-input`.
+- **The mobile composer trades browser text-editing aids for tap
+  reliability.** The textarea collapses on blur, and the expanded
+  state carries a ~35px bottom padding dead zone
+  (`.composer-textarea` rules in the 720px media query in
+  `styles.css`) so cursor-move taps aimed at the last line of a
+  draft can't land on the send button below it. The element also
+  opts out of browser spell-check on mobile
+  (`spellcheck={composerIsMobile ? false : undefined}` in
+  Chat.svelte): Chrome's correction popup anchors to
+  red-underlined words - half-typed words included - and eats the
+  next tap, so placing the cursor would keep summoning corrections
+  nobody asked for. The keyboard's own autocorrect and suggestion
+  strip are IME-owned and still run; desktop keeps the default
+  spell-check.
 - **System prompts are re-assembled every round, browser-side.**
   The baseline tool-framing system message is NOT persisted - it's
   built from the tool registry at request-time by

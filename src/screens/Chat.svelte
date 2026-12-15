@@ -9268,11 +9268,23 @@
                below) and a submit-modifier Enter aborts rather than
                sends (see onKeydown) - so any input landing here during
                a stream is a draft for the *next* turn, not something
-               that auto-fires when the current stream completes. -->
+               that auto-fires when the current stream completes.
+
+               Spell-check is disabled on mobile: Chrome anchors a
+               correction popup to red-underlined words (half-typed
+               words count as misspelled), and the popup eats the next
+               tap - cursor-placement taps land on its suggestion
+               buttons instead of repositioning the caret, or accept a
+               correction nobody asked for. The keyboard's own
+               autocorrect and suggestion strip are IME-owned and keep
+               working; only the in-field markers go. Omitting the
+               attribute on desktop keeps the browser-default
+               spell-check there. -->
           <textarea
             name="composer"
             class="composer-textarea"
             class:is-collapsed={composerIsMobile && !composerFocused}
+            spellcheck={composerIsMobile ? false : undefined}
             bind:value={composer}
             bind:this={composerEl}
             onkeydown={onKeydown}

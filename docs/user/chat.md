@@ -27,6 +27,11 @@ between your text and the buttons below it. Taps that land in that
 strip stay inside the box, so moving the cursor near the bottom of
 a long draft won't send the message by accident.
 
+The browser's spell-check underline is also off on mobile: its
+correction popup would grab the next tap before the cursor could
+move. Your keyboard's own autocorrect and suggestions still work
+while you type.
+
 The descriptions below for individual buttons apply the same way
 whether they're in the desktop toolbar or the mobile column - the
 behavior is identical; only the layout differs.
