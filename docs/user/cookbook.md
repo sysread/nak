@@ -499,9 +499,7 @@ same caption, or have none at all.
 - **Asking Nak**: tell Nak which photos to add and it will
   attach them, optionally with a caption per photo ("attach the
   cookies photo with the caption 'finished plate'"). The photos
-  must still be visible in this conversation (not
-  yet expired - chat attachments expire after 30 days without
-  activity in their conversation; see
+  must still be visible in this conversation (see
   [Attachments](./attachments.md) for that conversation's
   attachment list). Nak
   can

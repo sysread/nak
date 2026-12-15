@@ -1,16 +1,24 @@
 # Summaries
 
-Server-side curation unit that writes a 2-3 sentence summary onto
-each thread once the conversation settles. Summaries feed the search
+Server-side curation unit (one of a family of small background
+jobs that maintain derived data after chat turns) that writes a
+2-3 sentence summary onto
+each thread once the conversation settles ("settled" = the turn
+ended with a final assistant message and no retry pending).
+Summaries feed the search
 drawer and the conversation-recall agent; they are never rendered
-to the user directly. Runs in the venice edge function; there is no
+to the user directly. Runs in the venice edge function (the
+Supabase edge function named for the Venice AI provider); there
+is no
 browser-side summarisation code.
 
 ## Role in the app
 
-When a thread's newest final (terminal) assistant message is
+When a thread's newest terminal assistant message is
 past
-`last_summarised_msg_id`, the summary unit claims it, asks the fast
+`last_summarised_msg_id`, the summary unit claims the thread
+(a "claim" = stamping claim-holder + expiry columns so no other
+worker works the same row), asks the fast
 model (`z-ai-glm-5-3-flash`, hardcoded in the agent
 module) for a 2-3 sentence topical summary, and writes the result
 back via a claim-guarded RPC.
@@ -33,8 +41,9 @@ Two drivers run the unit:
 - **Chat-turn tail** - `curateOnTurnTail(admin, userId)` fires from
   `getStreamingResponse.ts`'s `waitUntil` tail on every completed
   turn, walking the six curation units (auto-title first, then
-  topics, summary, memory topics, recipe topics, rechunk) with a per-unit
-  drain cap of 3.
+  topics, summary, memory topics, recipe topics, rechunk). Each
+  unit's drain (its claim-and-process loop over its queue) is
+  capped at 3 rows per tail run.
 - **Hourly curation sweep** - the `/curation-sweep` route (pg_cron
   job `nak-curation-sweep`, minute 57) runs `runCurationSweepTick`
   cross-user via the SECURITY DEFINER `*_sweep` claim RPCs,
@@ -49,11 +58,12 @@ sees an empty queue. There is no worker lease for this unit.
 - `supabase/functions/venice/agents/summary.ts` - the work unit:
   `summariseOneThread` (per-user claim, tail driver),
   `sweepClaimAndSummarise` (cross-user claim, sweep driver), the
-  shared run half, and the summary prompt. Transcript sizing lives
+  claim-and-save logic shared by both drivers, and the summary
+  prompt. Transcript sizing lives
   in `_curation_helpers.ts` (`completeOverThreadSlice`), shared
   with thread-topics.
 - `supabase/functions/venice/agents/curation.ts` - the composition
-  layer that orders the five units and owns the drain loops.
+  layer that orders the six units and owns the drain loops.
 - `supabase/schema.sql` (summaries sections) - `threads.summary`,
   `last_summarised_msg_id`, the claim columns,
   `claim_next_thread_for_summary`,
@@ -63,7 +73,7 @@ sees an empty queue. There is no worker lease for this unit.
 ## Entry points
 
 - **`getStreamingResponse.ts` terminal tail** - on a `completed`
-  turn, `curateOnTurnTail` walks the five units; summary drains
+  turn, `curateOnTurnTail` walks the six units; summary drains
   third (after auto-title and thread topics).
 - **`/curation-sweep` route in `venice/index.ts`** - the hourly
   cron tick; `runCurationSweepTick` drains each queue cross-user.
@@ -71,7 +81,8 @@ sees an empty queue. There is no worker lease for this unit.
   (`empty-queue` / `summarised` / `claim-lost` / `empty-summary` /
   `error`). The drain loops keep claiming on `summarised` and
   `claim-lost`; `empty-summary` deliberately stops the drain (the
-  claim is left to expire via TTL, so re-claiming immediately would
+  claim is left to expire via TTL. A row with a live claim is not
+  claimable, so re-claiming immediately would
   just skip past the row). `error` is handled by `drainUnit` rather
   than by the per-unit `drainOn` set - see the head-of-line gotcha
   below.
@@ -101,9 +112,9 @@ sees an empty queue. There is no worker lease for this unit.
   cross-user sweep step. Creates its own edge logger per claim and
   flushes before returning.
 - `claim_next_thread_for_summary(holder, ttl, p_user_id)` RPC - returns `{thread_id, terminal_msg_id}` for the oldest eligible
-  thread. `p_user_id` names the user explicitly - the escape hatch for
-the
-  service-role caller (no `auth.uid()` in scope).
+  thread. `p_user_id` names the user explicitly (the service-role
+  caller has no `auth.uid()` in scope, so the user must be passed
+in).
 - `claim_next_thread_for_summary_sweep(holder, ttl)` RPC - SECURITY
   DEFINER cross-user variant; same predicate without the user
   filter, returns `user_id` for log attribution and save scoping.
@@ -112,12 +123,16 @@ the
   `summary_claim_holder = $me AND summary_claim_expires > now()`.
   False return means another run took over; treat as `claim-lost`,
   drain to next.
-- Transcript truncation - if a thread has more than 120 messages,
+- Transcript truncation - if a thread has more than 120 messages
+  (the same cap "120 turns" refers to; a turn's messages share
+  one boundary),
   summarisation runs on the first 40 + last 80, each half trimmed
   to a safe turn boundary so the wire never serialises a
-  `tool -> user` role sequence. Caps token spend and keeps the
+  `tool -> user` role sequence (the model provider rejects tool
+  results addressed to a different turn's user message). Caps token spend and keeps the
   summary biased toward opening framing + recent state. A second
-  pass then excerpts oversized rows and drops from the middle until
+  pass then excerpts oversized transcript entries and drops from
+  the middle until
   the transcript fits the token budget - the message cap alone does
   not bound request size (see Gotchas).
 
@@ -180,7 +195,8 @@ the
   thread is routinely six figures of tokens, which the serving
   backend rejects outright. `completeOverThreadSlice` in
   `_curation_helpers.ts` is what actually bounds the request: it
-  excerpts oversized rows - tool results get cut the hardest -, drops from the
+  excerpts oversized transcript entries (tool results get cut the
+  hardest), drops entries from the
   middle until the transcript fits `CURATION_INPUT_TOKEN_BUDGET`,
   and halves the budget for one retry if the backend rejects it
   anyway. Summary and thread-topics share it. See the topics doc's
@@ -188,8 +204,9 @@ the
 - **Long conversations re-summarise on every settle.** Each new
   terminal-assistant-message past `last_summarised_msg_id` reopens
   the claim. The new summary overwrites the old; no diff-only
-  mechanism. Acceptable because summarisation is cheap fast-tier
-  text and most threads settle a handful of times total.
+  mechanism. Acceptable because summarisation is a cheap call on
+  the fast model tier, and most threads settle a handful of times
+total.
 - **The model id is hardcoded in the agent module.**
   `SUMMARY_MODEL = 'z-ai-glm-5-3-flash'` mirrors
   `agentModel('summary')` in `src/lib/models/index.ts`. Change both
@@ -198,7 +215,9 @@ the
 ## Where to go next
 
 - `./embeddings.md` - the backfill that embeds memories, recipes,
-  wiki, samskara substrate, follow-ups, and thread transcript chunks.
+  wiki, samskara substrate (the raw per-turn observations
+  samskara forms instincts from), follow-ups, and thread
+  transcript chunks.
 - `./conversation-recall.md` - the primary consumer of summaries.
 - `./memory.md` - reflection, the memory-write counterpart; same
   per-row claim-RPC pattern on `threads`, same tail + sweep

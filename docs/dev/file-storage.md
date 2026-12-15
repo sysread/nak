@@ -11,13 +11,15 @@ This is the overview; each feature doc covers its own specifics:
 
 ## Why buckets, not base64
 
-All three byte stores were originally base64 in a `text` column. That
-bloated rows and backups (a 10 MB PDF is ~13 MB of base64, replicated
+Two of the byte stores - attachments and recipe images - were
+originally base64 in a `text` column. That
+bloated rows and backups (a 10 MB PDF is ~13 MB of base64,
+replicated
 into every backup) and dragged the bytes into memory on every read.
-The Library shipped on a bucket from the start; attachments and recipe
-images were migrated onto the same pattern. The win: lighter reads,
+The Library shipped on a bucket from the start; attachments and
+recipe images were migrated onto the same pattern. The win: lighter reads,
 smaller backups, and the model's vision input can fetch an image URL
-directly instead of us inlining megabytes of base64 per turn.
+directly instead of inlining megabytes of base64 per turn.
 
 ## The buckets
 
@@ -37,16 +39,19 @@ buckets is pinned by `tests/schema-storage-policies.test.ts`.
 | Bucket | Holds | Object key | Lifecycle |
 | --- | --- | --- | --- |
 | `documents` | Library uploads | `<user_id>/<document_id>/<filename>` | persistent |
-| `attachments` | chat message files + generated images | `<user_id>/<attachment_id>/<filename>` | persistent; deleted by the user (Artifacts tab) or reclaimed when orphaned |
+| `attachments` | chat message files + generated images | `<user_id>/<attachment_id>/<filename>` | persistent; deleted by the user (from the Artifacts tab, the app's file manager) or reclaimed when orphaned |
 | `attachments` | rasterized PDF pages | `<user_id>/<attachment_id>/pages/<nnnn>.jpg` | deleted with their attachment; reclaimed when orphaned |
 | `recipe-images` | cookbook photos | `<user_id>/<sha256>` (content-addressed) | persistent; reclaimed when orphaned |
 | `grocery-item-images` | grocery product photos | `<user_id>/<sha256>` (content-addressed) | persistent; reclaimed when orphaned |
-| `wiki-record-files` | files attached to wiki records | `<user_id>/<file_id>/<filename>` | persistent; reclaimed when orphaned |
+| `wiki-record-files` | files the model or user attaches to wiki-record entries (the wiki feature's dated logs) | `<user_id>/<file_id>/<filename>` | persistent; reclaimed when orphaned |
 
 The key's top folder is always `<user_id>` - that's what the RLS policy
-keys on. `recipe-images` is content-addressed (the sha256, which is also
-the table's per-user dedup key), so the same image always maps to the
-same object; the others use the row id so re-uploads get distinct keys.
+keys on. `recipe-images` is content-addressed (keyed on the file's sha256,
+which is also the `recipe_images` table's per-user dedup key), so
+the same image always maps to the
+same object. `grocery-item-images` shares that content-addressed
+scheme. The non-content-addressed bucket (`attachments`) uses the
+row id, so re-uploads get distinct keys.
 
 ## Conventions
 
@@ -54,14 +59,16 @@ same object; the others use the row id so re-uploads get distinct keys.
   to the bucket and stores the returned key in the row's `storage_path`
   (attachments mint the id client-side so upload + insert reference one
   key in a single pass; recipe images compute the key from the sha).
-  Row tables never store bytes.
+  The row tables (the Postgres tables holding metadata rows) never
+  store bytes.
 - **Read = signed URL, never bytes.** List queries project `storage_path`
   (not bytes), and the consumer mints a short-lived signed URL on demand
   (`createSignedUrl(s)`), batched where a view shows many files. The UI
   renders `<img src={signedUrl}>` / download anchors from it; the chat
   model's vision input is handed a signed URL and Venice fetches it
-  server-side (its `image_url.url` accepts a public URL, which a signed
-  URL is for its TTL). TTLs are generous (hours) so an open view keeps
+  server-side (its `image_url.url` accepts a public URL, and a
+  signed URL counts as one until its TTL expires). TTLs are
+  generous (hours) so an open view keeps
   rendering; a long-open view re-resolves on reload.
 - **Liveness keys on `storage_path`.** A non-null `storage_path` means
   the object is present; null means deleted/reclaimed. `extracted_text`
@@ -91,14 +98,19 @@ and deployed via its own line in `.github/workflows/deploy.yml`.
   `list_orphan_attachment_objects` (a `storage.objects` anti-join over the
   live `storage_path`s, with an age grace window so an in-flight upload's
   object isn't mistaken for an orphan). Thread deletion leans on this
-  sweep as its PRIMARY reclaimer: deleting a conversation hides the
-  thread, the hourly fork GC cascades the rows away (see
-  [`./forking.md`](./forking.md)), and the objects orphan until this
-  sweep runs. Delete-from-here and the Artifacts-tab per-file delete
+  sweep as its PRIMARY reclaimer: deleting a conversation marks the
+  thread hidden (a soft delete - the row stays), the hourly fork
+  GC (see
+  [`./forking.md`](./forking.md)) then cascades the rows away, and
+  the objects orphan until this
+  sweep runs. Delete-from-here (the chat gesture that deletes a
+  message and everything after it) and the Artifacts-tab per-file
+  delete
   still remove their objects inline, with this sweep as the backstop
   for a failed remove or any pre-existing backlog. (There is no timed
   expiry sweep - attachments are kept until the user deletes them;
-  images are compressed at upload so they're small at the source.)
+  keeping images small at upload keeps the no-expiry storage cost
+  down.)
 
   **TWO tables claim objects in this bucket**: `message_attachments`
   (originals + generated images) and `message_attachment_pages`
@@ -107,8 +119,9 @@ and deployed via its own line in `.github/workflows/deploy.yml`.
   viewable yesterday silently stops being so. Any new table that parks
   bytes here has to be added to that RPC.
 - **`recipe-image-gc`** (every 6h): deletes `recipe_images` rows with no
-  `recipe_version_images` link AND their bucket object - both insert-side
-  and delete-side orphans. Backed by `list_orphan_recipe_images` /
+  `recipe_version_images` link AND their bucket object - covering
+  both orphan kinds (insert-side: a row whose link was never
+  created; delete-side: a row whose link was removed later). Backed by `list_orphan_recipe_images` /
   `delete_orphan_recipe_images`; the delete re-checks "still no link" to
   skip a row re-linked mid-sweep. Replaced the old in-transaction orphan
   trigger, which could only delete the row, never the object.
@@ -142,7 +155,8 @@ Non-image uploads (attachments + Library docs) are run through Venice's
 `/augment/text-parser` to populate `extracted_text`. The browser calls
 `SupabaseService.extractText(file, filename)`, which routes the
 multipart upload through the venice edge function's `/text-parser`
-route - the function holds the shared key server-side and relays the
+route - the function holds the shared Venice API key (the
+project-global key in `app_config`) server-side and relays the
 response. Orthogonal to byte storage: extraction produces the
 searchable text, the bucket holds the bytes.
 

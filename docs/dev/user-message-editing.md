@@ -20,7 +20,10 @@ hide + swap).
 ## Files
 
 - `src/lib/ui/draft-message.ts` - `findDraftMessage`, the pure
-  scan that powers the reconnection `$effect`.
+  scan that powers the draft-restoration `$effect` (when the
+  user returns to a thread that still holds an unsent draft, the
+  composer reloads it - see "Fork-and-edit draft lifecycle"
+below).
 - `src/lib/ui/completion-status.ts` - `classifyTail`
   excludes `status='draft'` from the cut-off tail check.
 - `src/lib/ui/message-blocks.ts` - `buildMessageBlocks` filters
@@ -31,8 +34,8 @@ hide + swap).
   option), `promoteDraftMessage` (the UPDATE that clears
   `status='draft'` to null).
 - `src/lib/supabase/threads.ts` - `forkThread` with
-  `markTitle: false` (same as delete-from-here and regenerate
-  edit-forks).
+  `markTitle: false` (the same choice the delete-from-here and
+  regenerate edit-forks make - see `./forking.md`).
 - `src/screens/Chat.svelte` - the `editFrom` and `forkAndEdit`
   handlers, the send-path branches (`pendingDraftId`,
   `pendingEdit`, fresh send), the reconnection `$effect`, the
@@ -94,21 +97,26 @@ regenerate use.
 message before the exchange. Instead, the edited text rides the
 `replaceUserMessageContent` field through the chat loop, the
 stream transport, and the `/stream` POST body into the venice
-edge function's orchestrator. At terminal commit, the
-`commit_assistant_message` RPC deletes the old range + inserts
-the new user message + commits the assistant reply in one
-transaction. On failure (abort, error, guard exhaustion),
-nothing was inserted - the edit is a clean no-op. The old
+edge function's orchestrator. At the terminal commit (the
+commit that ends a successful stream), the
+`commit_assistant_message` RPC deletes the old range, inserts
+the new user message, and commits the assistant reply in one
+transaction. On failure - abort, error, or the retry guards
+exhausted -
+nothing was inserted: the edit is a clean no-op. The old
 messages survive untouched.
 
 The new user message takes the OLD user message's `position`.
-The streaming assistant row was inserted when the stream
-started, so an append-at-max insert would land the replacement
+The streaming assistant row was inserted (at the max position)
+when the stream
+started, so letting the position trigger append would land the
+replacement
 after the reply it prompted - and transcript order is by
 position, so on every reload the reply would sort above the
 edited message and read as the previous turn's answer. Deleting
-the old row first frees its slot; the unique
-`(thread_id, position)` index keeps the reuse honest.
+the old row first frees its position slot for reuse; the unique
+`(thread_id, position)` index guarantees only one row can hold
+the slot.
 
 The wire needs the edited text on it so the model sees the new
 prompt. `buildEditHistoryOnWire` appends the edited text as a
@@ -135,7 +143,9 @@ is a fresh empty thread with no parent (same fallback
 `deleteFromViaFork` uses).
 
 The fork is created with `markTitle: false`, so it inherits the
-parent's title verbatim - no sigil, no ordinal. This matches
+parent's title verbatim - no fork marker sigil, no ordinal
+(the marker normally added to forked titles; see
+`./forking.md`). This matches
 delete-from-here and regenerate edit-forks: the fork replaces
 its source in the UI, so nothing downstream reads it as
 provisional.
@@ -164,7 +174,8 @@ back to the fork later and the text is still there.
    edited text, status set to null. Completion runs normally on
    the fork.
 
-After promotion, the row is a normal user message. Agents, the
+After promotion, the row is a normal user message. Background
+agents, the
 transcript resolver, and the commit RPC see a normal user
 message. No filtering needed in any reader.
 
@@ -225,7 +236,8 @@ The `send()` function in `Chat.svelte` has three branches:
   `editSupersededIds` from `persistedRowIds` of the old range,
   set `replaceUserMessageContent` to the composer text. Hand off
   to `runExchange`. The `buildHistoryOnWire` filter already
-  excludes `pendingDeleteSet` rows from the wire;
+  excludes `pendingDeleteSet` rows (the set form of the
+  `pendingDeleteIds` array) from the wire;
   `buildEditHistoryOnWire` appends the edited text as a
   synthetic user turn so the model sees the new prompt.
 - **No pending state**: existing fresh send path (insert user
@@ -265,9 +277,11 @@ Three additions to `supabase/schema.sql`:
    user message at the old one's position, and commits the reply
    anchored on the new row. Delete + insert + commit in one
    transaction, so an abort/error before the RPC fires leaves
-   nothing in the DB. A completion with empty content keeps the
-   old rows and skips the insert, matching the regenerate rule - the reply commits against the old user message and the edited
-   text is not applied.
+   nothing in the DB. An edit submitted with empty text commits
+   no new user row and keeps the old ones - the same rule the
+   regenerate path follows (see `./chat.md`) - so the reply
+   commits against the old user message and the edited text is
+   not applied.
 
 ## Contracts
 
@@ -279,7 +293,8 @@ Three additions to `supabase/schema.sql`:
 
 - **`buildHistoryOnWire` filters drafts.** The wire builder
   excludes `status='draft'` rows (alongside
-  `pendingDeleteSet` rows) so the model never sees a draft on
+  `pendingDeleteSet` rows - the set built from the
+  `pendingDeleteIds` array) so the model never sees a draft on
   the wire. On the edit path, `buildEditHistoryOnWire` appends
   the edited text as a synthetic user turn instead.
 
@@ -334,16 +349,20 @@ Three additions to `supabase/schema.sql`:
   the DB while the live view (which appends rows as their
   realtime echoes arrive) shows `[edited message, reply]`. The
   mismatch surfaces on the next reload or position-sorted
-  merge: the reply jumps above the edited message and the
-  transcript reads as two user messages in a row.
+  merge: the reply jumps above the edited message, and with the
+  next turn's user message following, the transcript can read
+  as two user messages in a row.
 
 - **The replacement row's live delivery is the realtime INSERT
   echo.** The commit RPC inserts the edited user message server-side
   and returns only the assistant row, so neither the stream callbacks
   nor the send path appends it locally. The echo also races the
-  reply's END hydration to the tail of `messages`, so on its own the
+  reply's END hydration (the append that happens when the
+  stream's END event lands the reply at the tail of `messages`),
+  so on its own the
   live order is not guaranteed. `runExchange` backstops both: after
-  the old range fades out it calls `reconcileTranscript`, which
+  the old range is removed from the view (its fade-out animation
+  notwithstanding) it calls `reconcileTranscript`, which
   re-fetches the thread and merges through the position sort, so a
   dropped echo still lands the row and the edited message sits above
   its reply without a reload. See [chat.md](./chat.md), "The

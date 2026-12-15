@@ -2,11 +2,12 @@
 
 > **Status: shipped.** Full-stack wired - settings UI, OAuth
 > flow with DCR discovery + PKCE + token exchange, per-user
-> tool-catalog caching, dynamic toolbox popup, edge-side
-> dispatch. Fastmail end-to-end verified locally 2026-07-10
+> tool-catalog caching, the toolbox catalog section injected at
+> chat time, edge-side dispatch. Fastmail end-to-end verified locally 2026-07-10
 > with 10 tools (all read-only); hosted production uses a
-> manual client_id because Fastmail rejects nak's DCR
-> redirect URI. A daily catalog-refresh sweep (Q7) keeps
+> manual client_id because Fastmail rejects Nak's automatic
+> registration redirect URI. A daily catalog-refresh sweep
+> (design question 7, resolved) keeps
 > cached tool catalogs current without user interaction, and
 > the Settings Integrations pane shows a badge + re-authorize
 > button for expired or revoked integrations (Q8). The OAuth
@@ -40,14 +41,15 @@ Non-goals established in design conversation:
 
 - **Not nak-as-MCP-server.** We are a *client* of remote MCP
   servers, not a server in our own right for now.
-- **Not a Google-foo workaround.** The product is the generic
-  framework; specific vendors are first-party integrations the
-  user pastes URLs for. If Google's Project-console UX stays
-  intolerable, no nak-side work changes that.
+- **Not a workaround for any specific vendor's shortcomings.**
+  The product is the generic framework; specific vendors are
+  first-party integrations the user pastes URLs for. If a
+  vendor's own integration UX is poor, no Nak-side work changes
+  that.
 - **Not custom-per-vendor code paths.** One generic dispatch
   path, one generic OAuth code path, one generic toolbox
-  category. Specific vendors register a `client_id` (see
-  Tiering); they do not get a code path.
+  category. Specific vendors register a `client_id` (see the tiering
+  section below); they do not get their own code path.
 
 ## The load-bearing discovery
 
@@ -67,8 +69,8 @@ chain is fully mandated:
    Registration (DCR), the client `POST /register` to
    auto-mint its own `client_id` with no user interaction.
 
-So a paste-URL runway exists - for servers whose auth server
-implements DCR AND accepts nak's redirect URI. For servers
+So a paste-URL path exists - for servers whose auth server
+implements DCR AND accepts Nak's redirect URI. For servers
 that do not, the spec names exactly two fallbacks: (a) the
 client hardcodes a per-vendor `client_id`, or (b) the client
 shows a UI letting the user paste a `client_id` they obtained
@@ -260,8 +262,8 @@ nak's own system prompt. Two distinct risks:
    compromised MCP server can use its tool `description`
    fields to attempt to direct the model to exfiltrate data
    exposed by *other* toolboxes the user has enabled. The MCP
-   spec itself warns about this. Nak's existing
-   always-on-means-no-writes discipline limits the worst case
+   spec itself warns about this. Nak's existing rule that enabled tools are read-mostly (write
+   tools exist but ask first) limits the worst case
    to *read exfiltration* via legitimate read tools, but the
    injection surface is real. Mitigation status:
    - **Shipped: results tagged as untrusted.** `dispatchMcpTool`
@@ -313,8 +315,8 @@ nak's own system prompt. Two distinct risks:
      let the user refuse.
 2. **Token storage and rotation.** Tokens live in the DB; the
    edge function reads them with the service-role client under
-   the b-strict model (filter by `userId`, name the slice
-   convention). Refresh-token rotation (see Gotchas - Fastmail
+   the b-strict model (filter every query by `userId`; the slice
+   convention is described in edge-function-auth.md). Refresh-token rotation (see Gotchas - Fastmail
    strictly rotates, OAuth 2.1 mandates it for public clients)
    means a refresh attempt that races across devices can
    revoke the whole grant; nak needs write-then-replace-per-
@@ -477,8 +479,9 @@ nak's own system prompt. Two distinct risks:
   ownership" for the browser-vs-function split this feature
   follows.
 - [`./tools.md`](./tools.md) - the existing tool-calling
-  subsystem this feature threads through; the mirror warning
-  is the most load-bearing precedent.
+  subsystem this feature threads through; its warning about
+  mirroring tool catalogs on both runtimes is the precedent
+  this feature follows.
 - [`./edge-function-auth.md`](./edge-function-auth.md) - the service-role client shape the MCP-tool dispatch and the
   token-storage routes follow.
 - [`./prompt-augmentation.md`](./prompt-augmentation.md) - the cross-feature priming contract; this feature adds NO

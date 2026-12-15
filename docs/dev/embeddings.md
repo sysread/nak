@@ -1,18 +1,28 @@
 # Embeddings
 
-The pipeline that vectorizes memories, conversation transcripts, recipes,
-wiki articles, and samskara substrate so semantic search works.
+The pipeline that turns memories, conversation transcripts,
+recipes,
+wiki articles, and samskara observations into embeddings
+(vectors describing meaning) so semantic search works.
+(Samskara is Nak's instinct-forming feature; its raw observations
+are one of the embeddable sources.)
 Backfill (turning `embedding is null` rows into vectors) runs
-server-side on a `pg_cron` schedule behind the `venice` edge
-function; the browser still embeds *search queries* synchronously at
-each call site. This doc covers both halves plus the per-row claim
-protocol the backfill drains through.
+server-side: a `pg_cron` schedule POSTs to a route on the `venice`
+edge function every minute, and the function does the work.
+The browser still triggers query embeddings synchronously at
+each call site (the call goes through the function - see Role
+below). This doc covers both halves plus the per-row claim
+protocol the backfill consumes rows through (each row is
+"claimed" - stamped with a claim holder and expiry - before the
+work starts, so two workers never embed the same row).
 
 ## Role in the app
 
 A memory that's just been written is `embedding is null`; so is a
-thread chunk the rechunk unit just rewrote, and the
-same for recipes, wiki articles, and substrate rows. A `pg_cron` job
+thread chunk the rechunk job (the conversation-recall curation
+unit that re-slices transcripts) just rewrote, and the
+same for recipes, wiki articles, and substrate rows (the raw
+per-turn observations samskara forms instincts from). A `pg_cron` job
 fires every minute, POSTs to the edge function's `/backfill`
 route, and the function acks immediately, then - detached, under
 `EdgeRuntime.waitUntil` - claims pending rows across every
@@ -29,14 +39,16 @@ fresh worker; warm inference is ~100-180ms per call. The edge
 runtime's 2s CPU-time budget per isolate caps the backfill batch at
 6 rows per invocation (see Timing below for the sizing).
 
-Downstream: `memory_search`, `conversation_search`, and the drawer
-searches run cosine-similarity against these vectors. Unembedded
+Downstream: `memory_search`, `conversation_search`, and the
+drawer searches (the search boxes in the app's drawer panels)
+run cosine-similarity against these vectors. Unembedded
 rows are covered by ILIKE fallbacks on the search side, so a just-
 written memory is never invisible - just semantically under-ranked
 until the next sweep catches up (at most ~1 minute).
 
 The other direction - embedding a *search query* to run cosine
-search - also goes through the function. `SupabaseService.embed`
+search - also runs on the function: the browser call site calls
+`venice/embed` synchronously and the function runs inference. `SupabaseService.embed`
 calls `venice/embed`, which runs the query through
 `Supabase.ai.Session('gte-small')` and returns a single vector
 synchronously. Browser callers (`memory_search`,
@@ -64,7 +76,8 @@ call site is which client handle they hold.
   composition (which columns, soft boundary, char caps) plus the
   `EMBED_SOURCES` registry mapping each source to its claim RPC,
   save RPC, and input builder. Ported from the old browser adapters;
-  kept in TS so truncation stays byte-identical to historical rows.
+  kept in TS so truncation stays character-identical (same UTF-16
+  units) to historical rows.
 - `supabase/schema.sql` - the `claim_next_pending_*` /
   `save_*_embedding_if_claimed` RPCs (now `security definer` global
   sweeps; see below), the `clear_*_embedding_on_change` triggers,
@@ -78,9 +91,12 @@ call site is which client handle they hold.
   and `service_role_key` Vault secrets and `pg_net.http_post`s to
   `/functions/v1/venice/backfill`. No-ops if the secrets are
   unseeded, so an un-provisioned project simply doesn't backfill.
-  The every-minute cadence (up from every 5) was set when the model
-  switched from Venice's bge-m3 to local gte-small inference; once
-  the re-embedding drain completes, the cadence can be relaxed.
+  The every-minute cadence (up from every 5 minutes) was set when
+  the model
+  switched from Venice's hosted bge-m3 to local gte-small
+  inference, to drain the backlog of rows needing re-embedding
+  under the new model; once that drain completes, the cadence can
+  be relaxed.
 - **`handleBackfill` in the function** - authenticates the caller
   with the shared service-role bearer check (both the legacy
   service-role JWT and the modern `sb_secret_` key; see
@@ -93,7 +109,8 @@ call site is which client handle they hold.
 - **`runBackfill(deps, opts)`** - round-robins one claim attempt per
   source per pass; embeds and saves whatever it claims; stops when a
   full pass claims nothing (queue drained), the cap or budget is
-  hit, or Venice rate-limits (back off, resume next tick).
+  hit. (Local inference has no rate limits; that stop
+  condition is vestigial from the old Venice-hosted backend.)
 
 ## Data model
 
@@ -111,7 +128,7 @@ edits, so an in-flight save can't land a stale vector. The claim TTL
 outlives a single invocation, so two overlapping ticks can't both save
 the same row.
 
-### Service-definer global sweep
+### SECURITY DEFINER global sweep
 
 The `claim_next_pending_*` / `save_*_if_claimed` RPCs are
 `security definer` and sweep **every member's** pending rows with no
@@ -128,23 +145,28 @@ role) is their only caller.
 
 The gte-small model emits 384 dims; the column is `vector(2048)` for
 forward compat. `padEmbeddingForStorage` zero-extends. Cosine
-similarity is invariant under zero-extension. The function pads (not
-the SQL) so the stored shape is consistent.
+similarity is invariant under zero-extension. The function pads
+(rather than the SQL) so one code path owns the transform and the
+stored shape is always the same.
 
 ### Timing
 
 - Cron cadence: every minute (`* * * * *`).
 - Per-invocation bounds: 6 rows or 30s, whichever first.
 - The 6-row cap is set by the edge runtime's 2s CPU-time budget per
-  isolate, and the sizing assumes a COLD isolate: a tick that spends
-  ~1s of CPU crosses the isolate's 50% retirement line, so
+  isolate, and the sizing assumes a COLD isolate: the edge
+  runtime retires (kills and rebuilds) an isolate that spends
+  more than 50% of its CPU budget, ~1s here, so
   consecutive ticks never share a warm worker and every tick pays
   the bundle parse plus the ~7s model load before the first
-  inference. At ~100-180ms of CPU per gte-small inference, 6 rows
-  fit with margin.
-- Row claim TTL: 120s. No rate-limit back-off (local inference has
-  no rate limits); a rare budget overshoot strands the unfinished
-  rows until the TTL lapses, and the next tick re-claims them.
+  inference. At the typical ~100ms of CPU per gte-small
+  inference, 6 rows fit inside the 1s line with margin (the
+  180ms worst case would not - the cap is set by the typical
+case, and a tick that overshoots is handled below).
+- Row claim TTL: 120s. No rate-limit back-off (local inference
+  has no rate limits); a rare budget overshoot strands the
+  unfinished rows until the TTL lapses, and a later tick (at
+  most 2 minutes after the overshoot) re-claims them.
 
 ## Worker-fleet coordination (retired)
 
@@ -153,8 +175,8 @@ model is gone: the browser worker fleet retired, and every
 background job coordinates through per-row claims instead (see
 [`./architecture.md`](./architecture.md), "Background-job model").
 The schema keeps only an idempotent teardown block that drops the
-`worker_leases` table and its RPCs on databases that synced the
-lease era.
+`worker_leases` table and its RPCs on databases that ever had
+the lease-era schema applied.
 
 ## Contracts
 
@@ -164,7 +186,8 @@ lease era.
 - `runBackfill(deps, opts): Promise<BackfillSummary>` - `deps`
   injects `claim(sourceIndex)`, `embed(input)`, and `save(...)`; the
   summary tallies embedded / rejected / no-embedding / errors /
-  rate-limited / duration. Never double-saves a claim; treats a
+  rate-limited / duration. Never saves a claimed row twice;
+  treats a
   `false` save as a normal skip.
 - `claim_next_pending_*(p_holder_id, p_ttl_seconds)` - returns the
   next claimed row's raw columns or no rows. `save_*_if_claimed(...)`
@@ -186,8 +209,9 @@ lease era.
   every conversation search: the transcript sliced into
   embedding-sized pieces, ranked per chunk and aggregated to threads
   by best match. Unlike every other source it is fed by a curation
-  unit (rechunk) rather than by a column trigger, because its input
-  is the thread's MESSAGES rather than any column on `threads`. See
+  unit (rechunk) rather than by a column trigger, because its
+  input is the thread's messages (the transcript text) rather
+  than any single column on `threads`. See
   `./conversation-recall.md`.
 - **Cookbook** - `recipes` is a source so the drawer's recipe search
   can rank by meaning; `clear_recipe_embedding_on_change` fires on
@@ -201,7 +225,8 @@ lease era.
   the chat, image generation, and text extraction routes.
 - **Build & deploy** - the `pg_cron`/`pg_net` block and the converted
   RPCs ship in `schema.sql`, and the `venice` function is deployed,
-  both by the deploy's `sync-supabase` job (the function via a
+  both by the deploy's `sync-supabase` job (the schema via
+  `schema.sql` apply, the function via a
   `supabase functions deploy` step). The Vault secrets that
   authenticate the cron call are seeded once by `mise run
   supabase-init`. See `./build-deploy.md`.
@@ -226,7 +251,9 @@ lease era.
   (the local stack's shape - its gateway rejects the modern key) and
   the modern `sb_secret_` service key matched against the injected
   env (the hosted project's shape). The Vault `service_role_key`
-  secret may hold either; the 2026-11 outage came from a JWT-only
+  secret may hold either; the November 2026 outage (a real
+  incident: cron backfills silently failing in production) came
+  from a JWT-only
   check meeting a vault re-seeded with the modern key.
 - **Text composition stays in TS.** Moving the per-source builders
   into the SQL claim RPCs would diverge from historical vectors: JS
@@ -251,9 +278,13 @@ lease era.
   call uses ~100-180ms of the isolate's 2s CPU-time budget. The
   6-row batch cap is sized for a cold isolate (see Timing). Past
   the budget, the isolate is killed mid-batch and the caller gets
-  HTTP 546 WORKER_RESOURCE_LIMIT - and because the backfill is the
-  project's only every-minute cron route, a per-minute 546 cadence
-  in net._http_response reads as "the cron fleet is dying" even
+  HTTP 546 WORKER_RESOURCE_LIMIT (a Supabase edge-runtime status
+  code, not a standard HTTP one) - and because the backfill is
+  the
+  project's only every-minute cron route, a per-minute run of
+  546s in the pg_net bookkeeping table (`net._http_response`,
+  where pg_net records each HTTP response) reads as "the cron
+  fleet is dying" even
   while the drain keeps landing rows.
 - **The tick acks, it does not summarize.** Nobody reads the
   `/backfill` response body (pg_net ignores it), so the drain runs
@@ -263,9 +294,12 @@ lease era.
 ## Where to go next
 
 - `./memory.md` - first consumer: memory search + the ILIKE fallback.
-- `./summaries.md` - the sibling worker that produces the
+- `./summaries.md` - the sibling worker (sibling to this
+  backfill: another cron-driven embedding-adjacent job) that
+  produces the
   `threads.summary` field search hits carry, though nothing
   embeds it any more.
 - `./conversation-recall.md` - second consumer: thread search.
-- `./architecture.md` - the worker model (still used by the agent
-  fleet) in context.
+- `./architecture.md` - the background-job model (per-row
+  claims, now that the browser worker fleet is retired) in
+  context.

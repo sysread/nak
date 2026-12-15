@@ -5,24 +5,24 @@ Recipes), fed two ways: per-ingredient checkboxes on every recipe's
 detail pane in the Cookbook, and manual adds.
 
 The domain is split into a durable **product catalog**
-(`grocery_products` - one row per variant, unique by the
-combination of `name` (the label) plus its details (`note`,
-`section_id`),
-details, living forever) and **list entries**
-(`grocery_list_entries` - membership as events: an open entry means
-"on the list now", a closed one records a purchase). The product
-rows are the section/note/photo memory; list churn only ever
-touches entries. New unfiled products can be **auto-sectioned** by a
-small-model sub-completion (see "Auto-sectioning" below).
+(`grocery_products`) and **list entries**
+(`grocery_list_entries`). A product is one variant of an item,
+unique by the combination of its `name` and its details (`note`,
+`section_id`); products live forever (they survive purchases).
+An entry is list membership as an event: an open entry means
+"on the list now", a closed one records a purchase. The product
+rows are the durable store of section, note, and photo; list
+churn only ever touches entries. New unfiled products can be
+**auto-sectioned** by a small-model sub-completion (a secondary
+LLM call; see "Auto-sectioning" below).
 
 Two surfaces, matching the other drawer tabs' split (a list in
 the drawer, content in the main panel):
-panel" split:
 
 - the **sidebar** (`GroceryList.svelte`) is the all-items browse - a
   windowed, infinite-scrolled catalog of every product variant,
-  alphabetical by name (ordered server-side so the page seams stay
-  honest), with a debounced name search plus status (All / On list /
+  alphabetical by name (ordered server-side, so pagination neither
+  skips nor duplicates rows across page seams), with a debounced name search plus status (All / On list /
   Acquired) and section filters. Rows split by provenance: standalone
   "Staples" first, recipe-sourced "Ingredients" below - and the
   Ingredients group is hidden by default behind a "Show recipe
@@ -40,8 +40,9 @@ panel" split:
   add-input with suggestions over the off-list standalone catalog
   (every same-name variant is its own suggestion with its section
   in grey; picking one revives that product; `Add "X" (Other)`
-  always leads the dropdown - it is also the new-variant path and
-  the Enter action - with `Add "X" (Auto)` beside it for unmatched
+  always leads the dropdown. Pressing Enter fires that leading
+  option, which is also how a second variant of the same name gets
+  created; `Add "X" (Auto)` sits beside it for unmatched
   names), the collapsed acquired history, the inline
   item editor (name / count / unit / note / section / photo /
   delete - name/note/section/photo save to the product, count/unit
@@ -49,24 +50,29 @@ panel" split:
   on the row lifts it - accent ring, raised shadow - then slide
   onto a section card, which highlights, and release to save its
   section; the drop path resolves the row in BOTH the on-list and
-  acquired arrays, so In-cart and history rows re-file too; the
-  section manager's reorder shows an insertion line via
-  `sectionDropEdge`), whole-card
+  acquired arrays, so rows in the In-cart card (the mid-trip
+  purchased-items card, see "Shopping trips") and in the history
+  re-file too), whole-card
   section reorder (title-bar handles, shown ONLY when "Show empty
   sections" is on - with cards hidden, a drag would silently
-  leapfrog invisible sections), and section management. Full-width,
-  which is what a phone at the store sees once the drawer closes.
+  leapfrog invisible sections), and section management (the
+  add / rename / delete / reorder mode; its reorder preview
+  shows an insertion line via `sectionDropEdge`). The panel is
+  full-width - which is what a phone at the store shows once the
+  drawer closes.
   Pointer drags work anywhere on the row via native HTML5 DnD;
   touch uses the long-press lift pattern (hold ~1s, haptic tick,
   slide, release). The editor's section
   picker remains the keyboard path. The panel row tap is a
-  purchase (an OPTIMISTIC move - see the store below - that stamps
-  the open entry's `acquired_at`); tapping the row again opens a
+  purchase: an OPTIMISTIC move (see "Refresh model" below) that
+  stamps the open entry's `acquired_at` and moves the row out of
+  the list. Tapping the row again reverses it - opens a
   fresh entry, leaving the old purchase in the log.
 
 Originally shipped from the plan at
-[`plans/grocery-list-plan.md`](./plans/grocery-list-plan.md); this doc
-owns current reality.
+[`plans/grocery-list-plan.md`](./plans/grocery-list-plan.md);
+this doc is the source of truth for the shipped behavior - the
+plan is historical.
 
 ## Files
 
@@ -101,16 +107,20 @@ owns current reality.
   labels, the row detail line (`itemDetailLine` - qty / note /
   recipe title joined for the block under an item's name, shared by
   both list surfaces), the add-input create-vs-revive decision
-  (`canCreateGroceryItem` - recipe-linked rows are ignored, so a
+  (`canCreateGroceryItem` - the search ignores recipe-linked rows
+  as matches, so a
   shared name never hides the create action), the open-entry
-  amount rule (`groceryQtyFromIngredient` - the scaling seam), the
+  amount rule (`groceryQtyFromIngredient`, the seam that reads a
+  recipe checkbox's scaled cooklang quantity), the
   acquired disclosure copy, the DnD
   next-state helpers (`sectionOrderAfterDrag` + the `sectionDropEdge`
   insertion-line decision), the shopping-trip helpers
   (`isShoppingTripActive` - a delegate of the shared session policy,
   `splitAcquiredForTrip`, `CART_IDLE_MESSAGE`, `shoppingToggleLabel`),
   the optimistic toggle moves (`applyOptimisticPurchase` /
-  `applyOptimisticRevival`, with disagreement no-op guards) plus
+  `applyOptimisticRevival` - skipped when local state already
+  disagrees with the server's, so a lost race is not double-
+  applied) plus
   `reconcilePendingToggles` and the check-slot render decision
   (`rowCheckState`), the sidebar browse
   helpers (status/section filter mapping, `splitBrowseRows`
@@ -118,14 +128,16 @@ owns current reality.
   name normalization, and the recipe-bridge helpers
   (`recipeCheckboxItemIds`, `groceryProductFromIngredient`,
   `partitionIngredientsForAdd`). Tested at
-  `tests/grocery-list.test.ts`, which also carries the JS mirror of
-  the invalidation trigger's SQL name-extraction regex.
+  `tests/grocery-list.test.ts`, which also carries the JS mirror
+  of the name-extraction regex the invalidation trigger uses (the
+  trigger is described under "The recipe bridge" below).
 - `src/lib/grocery-section-agent.ts` - the auto-sectioning
   sub-completion (see "Auto-sectioning" below): decision-state
   assembly and answer parsing as pure functions
   (`tests/grocery-section-agent.test.ts`), the `decide()` call to
   the beta decisions endpoint (model `clef-api`), and the
-  `autoFileProducts` fire-and-forget entry every add path shares.
+  `autoFileProducts` fire-and-forget entry point every add path
+  shares.
 - `src/lib/tools/grocery.schema.ts` + edge
   `supabase/functions/venice/tools/grocery.ts` - the grocery chat
   tool (see "The grocery chat tool" below). Deno op tests at
@@ -156,18 +168,23 @@ owns current reality.
   the checked-state sync effect, and the per-recipe grocery-row
   fetch. The fetch is GENERATION-GUARDED (factory in
   `src/lib/ui/cookbook-screen.ts` - start order wins, not resolve
-  order, so a slow reload can never revert a checkbox) and
-  KEEPS PRIOR ITEMS on a failed fetch; the switch effect clears the
-  snapshot synchronously on recipe change, which is what makes
-  keep-prior safe. Bridge taps carry per-name pending guards
-  (re-taps ignored, spinner via the `.cook-buy-busy` union with the
-  classifier set, checked-state reconciliation skipped while busy,
-  name leaves only after the post-write reload settles) and emit on
+  order, so a slow reload can never revert a checkbox) and KEEPS
+  the already-rendered rows in place on a failed fetch; the
+  switch effect clears that snapshot synchronously on recipe
+  change, which is what makes keep-prior safe. Bridge taps carry
+  per-name pending guards: re-taps are ignored; the checkbox
+  spins (`.cook-buy-busy` is applied when the name is in the
+  classifier's in-flight set); checked-state reconciliation is
+  skipped while busy; the pending guard releases the name only
+  after the post-write reload settles. The handler emits on
   success only - the reload staying in the handler's `finally` is
   the failed-write un-flip mechanism. "Add all" registers its own
-  names synchronously in the click's tick (a same-tick tap must
-  already see them pending - behind a microtask it double-creates),
-  then drains the in-flight single-tap writes before probing.
+  names synchronously in the click's tick (a tap in the same
+  tick must already see them pending; if registration waited a
+  microtask, the tap would double-create the product),
+  then drains the in-flight single-tap writes before the name
+  probe runs (the probe is described in "The grocery chat tool"
+below).
   Writes and reloads ride the shared 15s
   request bound (`src/lib/request-timeout.ts`).
 - `src/lib/cooklang.ts` - `RecipeHtmlOptions.ingredientCheckboxes`:
@@ -179,8 +196,9 @@ owns current reality.
   loads for both the sidebar and the panel, top-bar label) and the
   realtime relay (`subscribeToGroceryChanges` -> `emitGroceryChange`).
 - `supabase/functions/grocery-image-gc/index.ts` - the photo orphan
-  sweep; reuses the recipe sweep's table-agnostic drain driver
-  (`_shared/recipe-image-gc.ts`) with grocery RPCs/bucket injected.
+  sweep; reuses the recipe sweep's orphan-deletion drain driver
+  (`_shared/recipe-image-gc.ts`, parameterized so it works on any
+  table) with grocery RPCs and bucket injected.
 
 ## Data model
 
@@ -195,22 +213,25 @@ grocery_products / grocery_list_entries":
   unrenamable by construction, and section deletion is
   `on delete set null` (products fall back to Other). Canned starter
   sections seed lazily client-side
-  (`seedGrocerySectionsIfEmpty`) - per-user rows need an auth
-  context the sync script doesn't have. Reorder is the
+  (`seedGrocerySectionsIfEmpty`) - per-user rows need the signed-
+  in user's auth context, which the cloud sync script
+  (`scripts/sync.mjs`, service-role, no user) doesn't have. Reorder is the
   `grocery_sections_reorder` RPC: the id array must be a
   permutation of the caller's whole section set.
 - `grocery_products`: the durable catalog. `name`, `note`,
   `section_id` (null = Other or unfiled), `section_source`
-  (`'user'` / `'auto'` / null - who decided the section; a user
-  edit stamps `'user'` and nothing overwrites it, and null is what
-  the auto-sectioning agent (the classifier that files new
-  items) is allowed to fill),
+  (`'user'` / `'auto'` / null - who decided the section). A user
+  edit stamps `'user'` and nothing overwrites it. Null is the
+  only value the auto-sectioning agent (the classifier that
+  files new items) is allowed to fill,
   `recipe_id` (null = standalone; FK `on delete cascade`),
   `image_id` (nullable FK to `grocery_item_images`,
   `on delete set null`), timestamps. Owner-only row-level security
   (`Self-*`). Rows are unique by
-  label PLUS details by design - same-name standalone variants
-  coexist ("canned corn" / "fresh corn"), and recipe products are
+  label PLUS details by design: two standalone products with the
+  SAME name but different notes or sections coexist ("canned
+  corn" noted "whole kernel" vs "canned corn" noted "cream
+  style"), and recipe products are
   effectively unique per `(recipe_id, normalized name)`. Products
   are the section/note/photo memory: buying and un-planning never
   delete them.
@@ -242,7 +263,8 @@ grocery_products / grocery_list_entries":
 - One-time backfill: schema.sql carries an existence-guarded DO
   block that transforms a pre-split `grocery_items` table into
   products (same ids, `section_source = 'user'` where filed) plus
-  one entry each (open for `needed` rows, else stamped with
+  one entry each (an open entry where the old table's `needed`
+  boolean was set; otherwise an entry stamped with the row's
   `updated_at`), then drops the old table. Fresh installs no-op.
 - Realtime: products, entries, and sections are all
   `supabase_realtime` publication members with `(id, user_id)`
@@ -314,8 +336,10 @@ grocery_products / grocery_list_entries":
   destroys memory. `tests/grocery-list.test.ts` runs a JS mirror of
   the exact SQL extraction against `parseCooklang` so drift fails
   the gate. A trigger rather than client cleanup so every write
-  path (modal, server-dispatched recipes (op=save) tool, revert) is
-  covered. Bookmark / rating / title changes don't touch `cooklang`
+  path (the modal, the server-dispatched `recipes` tool's save op,
+  revert) is
+  covered. Bookmark / rating / title changes don't touch
+  `cooklang`
   and leave the list alone. Recipe DELETE is the FK cascade, not
   the trigger.
 
@@ -330,7 +354,8 @@ to end:
 
 - **Insert first, classify after.** Every add stays instant; the
   agent runs fire-and-forget and the item hops from Other into its
-  section when the call returns. Latency shapes only the hop.
+  section when the call returns. Latency affects only that hop -
+  the add itself never waits.
 - **Decision shape**: JSON state carrying the user's sections with
   up to `SECTION_EXAMPLES_PER_SECTION` example items each - standalone filed products ONLY (`listSectionExampleProducts`),
   because recipe ingredients are poor evidence without their
@@ -341,8 +366,9 @@ to end:
   answer carries the full probability distribution plus a
   confidence value, logged per filed item. No prose, no
   `response_format`/`maxTokens`/`finish_reason` guards - the chat
-  path's JSON-repair failure modes collapse into typed-answer
-  coercion.
+  path's JSON-repair failure modes do not arise here: typed-answer
+  coercion removes them (the decisions endpoint returns parsed
+  answers, not free-form JSON to repair).
 - **Fail closed.** Missing answer, unknown section name, the
   `none` pick, transport error: the product simply stays in Other,
   exactly where it would be without the agent. `autoFileProducts`
@@ -401,16 +427,17 @@ Three contracts carry the design:
   a message pointing at the recipe's checkboxes (the property stays
   declared in the schema - removing it would die in the central
   validator with a generic unrecognized-parameter error before the
-  teaching message could reach the model; the `rejectRating`
-  pattern). The name probe is standalone-only in both directions - a standalone add never revives a recipe product and vice versa
+  teaching message could reach the model - the same
+  declare-and-refuse pattern the recipes tool's `rejectRating`
+  helper uses for its rating field). The name probe is standalone-only in both directions - a standalone add never revives a recipe product and vice versa
   (the 2026-11-29 baseline showed the model drifting names and
   amounts through free-text arguments, then silently retrying
   around a rejected field). The model must also add items only
   when the user asks.
 - **The standalone name probe on add.** Multiple standalone
   matches resolve to the most recently updated row and the outcome
-  reports it; remove/update, which edit, refuse ambiguity with
-  candidates instead. Revive beats create everywhere - the learned
+  reports it. Remove and update (which edit rows) refuse
+  ambiguity, listing the candidates instead. Revive beats create everywhere - the learned
   section and purchase history stay with the product.
 
 Machine-chosen sections (the model filing an item via the
@@ -420,7 +447,9 @@ overridable by a user refiling. Items added without a section
 land in the intake bucket exactly like unclassified browser adds.
 `rename` is refused on recipe-linked products: the checkbox match
 and the invalidation trigger key on the name, a trade the UI
-editor shows the user but the model cannot see.
+editor shows the user but the model cannot see: renaming in the
+UI editor surfaces the recipe link, while the model would only
+guess.
 
 Edge writes refresh open tabs through the standard realtime relay
 (no side channel) - the tool stamps `user_id`, so the
@@ -444,15 +473,17 @@ model). The acquired-history disclosure excludes the cart rows
 while a trip is active. A trip is active only while the local
 calendar day still matches the start timestamp
 (`isShoppingTripActive`, a delegate of the shared `isSessionKeyActive`
-policy in `src/lib/ui/active-sessions.ts` - the trip has no age
-bound, unlike cooking sessions), so it expires at midnight in the
-user's timezone with no cron or cleanup write - the stale timestamp
+policy in `src/lib/ui/active-sessions.ts`). The two session kinds
+expire differently: a cooking session ends at midnight OR after
+6 hours (COOKING_SESSION_MAX_AGE_HOURS); a trip has no age
+ceiling - it ends at midnight in the
+user's timezone, with no cron or cleanup write - the stale timestamp
 just reads as inactive; a minute-tick in the panel re-evaluates so an
 open tab crosses midnight too. Idle, the In-cart card shows
 `CART_IDLE_MESSAGE`.
 
-**Legacy migration**: blobs written before the session map carried
-the trip on `settings.groceryShoppingStartedAt`. `coerceSettings`
+**Legacy migration**: settings blobs written before the session
+map existed stored the trip on `settings.groceryShoppingStartedAt`. `coerceSettings`
 seeds the map's `shopping` entry from it on first read (the map wins
 when it already carries one); the next `activeSessions` write clears
 the legacy key - the same read-side migration pattern as
@@ -466,7 +497,9 @@ moves in the store the moment it is tapped (a purchase stamps
 `acquired_at` locally, which is what routes it into In cart
 mid-trip), the write fires per-row, and when the LAST pending
 write lands, one settle-reload picks up every write at once - a
-burst of taps is one reload, not one three-query reload per tap.
+burst of taps is one reload, not one three-query reload per tap
+(the three queries: sections, the on-list page, the acquired
+history page).
 A failed write reverts the row, sets `writeError` (cleared by the
 next successful TOGGLE, not by a load - the failure path's own
 resync load would flash the message away otherwise), and resyncs.
@@ -483,7 +516,8 @@ an open Groceries tab, another device - arrive through the
 the sidebar browse window, and the Cookbook detail pane's row fetch
 all subscribe. The sidebar's own toggle/add writes also emit the
 event directly - one nudge refreshes every grocery surface, and the
-realtime echo that follows is an idempotent no-op. The Cookbook
+realtime echo that follows is a harmless idempotent refetch (it
+changes nothing). The Cookbook
 checkbox handler also emits the event directly after a SUCCESSFUL
 write so a same-client Groceries tab updates without waiting on the
 realtime
@@ -563,7 +597,8 @@ Deployed via its own line in `deploy.yml`.
   deletes the open entry only, and no op writes `acquired_at` - purchase history records only real buys, and stamping it is the
   panel row tap. The remove/update writes also carry the open-entry
   predicate (`acquired_at is null`) so a purchase racing the write
-  costs the tool its row, not the history its record.
+  means a purchase racing the write makes the tool lose the row
+  it was editing, while the purchase log keeps its record.
 - **A chat-tool section choice stamps `section_source: 'auto'`.**
   The model files items as a machine, same provenance as the
   auto-sectioning agent; the classifier only touches null-source
@@ -610,8 +645,8 @@ Deployed via its own line in `deploy.yml`.
   (cosmetic, user-deletable). The dangerous case is bigger: an
   external wipe of the sections table (QA cleanup, a manual DB
   delete) makes every realtime echo trigger a reload, and each
-  reload that observes zero sections re-seeded - 10 insert echoes
-  per seed, each fanning out to more loads, a self-sustaining
+  reload that observes zero sections re-seeds - 10 insert echoes
+  per seed (the seed writes the 10 canned starter sections), each fanning out to more loads, a self-sustaining
   reload storm (observed live in QA: 201 seed batches, 2010 rows,
   until the browser's connection pool gave out). The `seedInFlight`
   guard in `loadGroceries` collapses concurrent seeds to one, which

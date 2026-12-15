@@ -1,8 +1,10 @@
 # Wiki
 
-Flat encyclopedic articles about the user. A peer to chats and
-memories. The user authors articles directly through the Wiki drawer
-tab; two distinct background agents keep them healthy:
+The wiki is the feature holding flat encyclopedic articles about
+the user - the same reference material Memory provides as short
+facts, in long-article form. The user authors articles directly
+through the Wiki drawer tab; two distinct background agents keep
+them healthy:
 
 - The **autonomous wiki agent** runs server-side in the venice edge
   function. An hourly pg_cron sweep claims settled threads (newest
@@ -47,7 +49,7 @@ Schema (`supabase/schema.sql`):
 
 - The "User Wiki" block defines `wiki_articles`, the
   `clear_wiki_embedding_on_change` trigger, RLS policies, and the
-  `threads` extension columns (`last_wiki_processed_msg_id`,
+  the columns this feature added to `threads` (`last_wiki_processed_msg_id`,
   `wiki_claim_holder`, `wiki_claim_expires_at`, `wiki_failure_count`,
   `wiki_last_skip_at`, `wiki_last_skip_reason`,
   `wiki_skip_fallback_attempted`).
@@ -152,7 +154,8 @@ Edge function (`supabase/functions/venice/`):
   cap 3, sweep bound 3 threads/tick. Test-only invariants exported
   via `__test`.
 - `agents/_accumulator.ts` - distill-then-act support for oversized
-  transcripts (port of fnord's accumulator pattern): the pinned
+  transcripts (the accumulator pattern ported from the fnord
+prototype codebase): the pinned
   `WORKING_CONTEXT_TOKENS` budget, `transcriptFitsDirect`,
   `distillTranscript` (chunked notes accumulation w/ context-length
   backoff), `isContextLengthError`, and
@@ -326,8 +329,9 @@ Browser tools:
   inside it). There are no browser wiki tool implementations - every
   wiki tool executes in the venice function. The browser
   `conversation_search` / `memory_search` impls that remain in
-  `src/lib/tools/` belong to the memory-librarian fleet
-  (deep-sleep / rem), not to any wiki feature. The combo's schema is
+  `src/lib/tools/` belong to the memory librarian's passes
+(deep-sleep / rem - the memory feature's two consolidation
+jobs), not to any wiki feature. The combo's schema is
   kept aligned with the agent-side combo wires in `agents/wiki.ts` +
   `agents/wiki_librarian.ts` (descriptions deliberately drift; the
   chat schema omits the librarian-only `source_thread_ids` - the
@@ -469,7 +473,8 @@ UI:
   (`wiki_librarian_inflight_expires_at`, held = future expiry), watched
   via `wikiLibrarianLease` (`src/lib/agents/inflight-lease.svelte.ts`) - a realtime subscription on the `profiles` row plus an initial read and
   a TTL timer. Started in `Chat.svelte` with the session; read by the
-  top-bar sparkle button (disabled while held) and the panel ("a run is
+  top-bar sparkle button (which stays enabled while a run is in
+flight) and the panel ("a run is
   in progress" low-fidelity spinner when a run THIS strip didn't start
   is active - an `<AsciiSpinner>`, the same cue the step list's
   in-flight row and its trailing "Working" tail row carry; see
@@ -814,7 +819,8 @@ These are independent of the memory-reflection
 pointers. All three agents can run concurrently against the same
 thread.
 
-`wiki_records` (the dated journey layer):
+`wiki_records` (the dated event log: the records are what
+happened over time, the article body is the current state):
 
 - `id uuid pk`, `user_id uuid not null references auth.users on
   delete cascade`.
@@ -1122,7 +1128,7 @@ conservative `WORKING_CONTEXT_TOKENS` (96k) in
 window is **distilled before the tool loop**: the accumulator
 renders the slice to text (tool traffic excerpted), chunks it, and
 folds each chunk into an accumulated notes buffer via one completion
-per chunk - fnord's accumulator pattern - then the normal tool loop
+per chunk - the fnord accumulator pattern again - then the normal tool loop
 runs once over the notes instead of the raw transcript, so all
 writes still happen with the full toolbox and dedup discipline
 (chunk passes are read-only by design). A context-length 400 from a
@@ -1409,7 +1415,7 @@ mental model (wiki editing covers articles and records alike).
   act), never touches article bodies or memory, and never links in
   reverse (`record_link_delete` is the librarian's). Asserted in
   `supabase/functions/tests/wiki_records.test.ts`.
-- The article worker and the librarian both get the full record-
+- The wiki agent and the librarian both get the full record-
   management set: `record_list` + `record_create` + `record_update` +
   `record_delete` + `record_link_create`. Both prompts encode the
   body/records separation: the article BODY is the current state,
@@ -1654,7 +1660,8 @@ mental model (wiki editing covers articles and records alike).
   should land with seam-driven coverage, not live verification.
 - **Build agent toolboxes from the registered tool ports; never
   inline private copies.** The librarian's write tools are the
-  registered the wiki save tool / the wiki delete tool executes wrapped via
+  the registered wiki save tool / wiki delete tool are each
+  wrapped via
   `asAgentToolNoThread`. An inlined copy drifts silently: an earlier
   inlined pair carried validation caps of 300 title / 50000 content
   chars while the real tools enforce 200 / 16000, so the same write
@@ -1788,7 +1795,7 @@ mental model (wiki editing covers articles and records alike).
   rounds anchors at the last plain reply - the tail is invisible to
   the wiki agents until a later normal reply lands. By design
   (tool-call rounds without closing text carry little), but it fools
-  eligibility replicas: an audit that picks "newest assistant
+  eligibility reimplementations: an audit that picks "newest assistant
   message" will see phantom backlog that the real predicate
   correctly excludes.
 - **Cron run history detaches on every deploy.** The schema sync
@@ -1806,9 +1813,9 @@ mental model (wiki editing covers articles and records alike).
   is acceptable, so don't build anything on its completeness - pointer state on `threads` remains the source of truth for
   what was processed.
 - **Favorited articles are locked from agent edits.** The
-  `wiki_articles.favorite` flag (which also drives offline caching)
+  `wiki_articles.favorite` column (which also drives offline caching)
   doubles as an agent-edit lock. When `favorite` is true, the
-  the wiki save tool and the wiki delete tool tools refuse the call with a
+  the wiki save and delete tools refuse the call with a
   clear error, and `runWikiManualUpdate` returns `kind:'error'`
   before the agent even runs. This blocks all three agent paths
   (autonomous sweep, librarian, manual per-article update) from

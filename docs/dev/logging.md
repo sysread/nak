@@ -7,8 +7,8 @@ that feeds an in-app log drawer and, for the actionable levels
 (info and above),
 also writes to the browser console. `trace` and `debug` are
 drawer-only - they don't mirror to the console at all, because
-the per-cycle pipeline breadcrumbs that ride those tiers were
-drowning devtools even with Verbose off. `info` / `warn` /
+the per-cycle pipeline breadcrumbs that ride those tiers
+flooded the browser console even at its default filter level. `info` / `warn` /
 `error` still mirror through `console.log` / `console.warn` /
 `console.error`. No call site in `src/` talks to `console.*`
 directly - the one exception is `logger.svelte.ts` itself, which
@@ -16,16 +16,17 @@ is allowlisted in `eslint.config.js`.
 
 ## Level guidance
 
-- `trace` - per-rotation breadcrumbs that fire whether or not a
-  pipeline found work to do ("probe found nothing", "no coherent
-  cluster"). The edge agent fleets produce several of these per
-  trigger. They sit below `debug` and the drawer
+- `trace` - per-rotation breadcrumbs (a rotation is one pass of
+  the cron schedule) that fire whether or not a pipeline found
+  work to do ("probe found nothing", "no coherent cluster"). The
+  edge agent fleets produce several of these per cron fire. They sit below `debug` and the drawer
   filters them out at the default tier.
 - `debug` - decisions worth keeping visible whenever the drawer is
-  at its default tier. Phase actually claimed a row, agent returned a
-  result, save was rejected.
+  at its default tier. Examples: a phase claimed a row, an agent
+  returned a result, a save was rejected.
 - `info` - one-shot lifecycle events worth seeing at a quieter tier:
-  a new samskara minted, a compound summary saved, a tool
+  a new samskara record created (samskara is Nak's
+  instinct-forming feature), a compound summary saved, a tool
   dispatched.
 - `warn` / `error` - actionable problems. Routed through
   `console.warn` / `console.error`.
@@ -49,7 +50,7 @@ Two jobs, one module:
    exposes an `entries` array read by `LogsDrawer.svelte`. The
    drawer sits on the right edge of the Chat screen (same side
    as `ExtractedTextDrawer`; in practice only one of the two is
-   open at a time, so simultaneous-stack layout is tolerated but
+   open at a time, so having both open at once is tolerated but
    not optimized for) and renders the buffer with level
    filtering, source-tag filtering, substring search, and a
    clear button. The source-tag dropdown is built dynamically
@@ -107,23 +108,26 @@ Pick a short, stable source tag. Existing tags:
 - `update` - service-worker update lifecycle
 - `reflection`, `wiki`, `wiki-librarian`, `rem`, `deep-sleep`,
   `bias` - the reflection agent, the autonomous wiki agent, the
-  wiki librarian, the two memory-librarian passes, and the bias
-  pipeline (analyze + aggregate), which run in the venice edge
-  function and reach the drawer over the Broadcast log channel
-  (see "Edge-to-main relay"). The bias-profile turn-entry render
-  (`applyBiasPriming` in the venice function's priming stage) is
-  edge-side too, so the whole feature groups under one drawer
-  filter
+  wiki librarian, the memory librarian's two passes (`rem` and
+  `deep-sleep`), and the bias pipeline (analyze + aggregate),
+  which run in the venice edge function and reach the drawer over
+  the Broadcast log channel (see "Edge-to-main relay"). The
+  bias-profile priming render at turn entry (`applyBiasPriming`
+  in the venice function's priming stage) is edge-side too, so
+  the whole feature groups under one drawer filter
 - `auto-title`, `topics`, `summary`, `memory-topics`,
-  `recipe-topics` - the five curation units (also edge-side, in the
-  venice function), driven by the chat-turn tail and the hourly
-  curation sweep; one source per unit so the drawer can isolate a
+  `recipe-topics` - five of the six curation units (also edge-side,
+  in the
+  venice function; the sixth, rechunk, has its own `rechunk`
+  source), driven by the chat-turn tail (the work that
+  runs right after a chat turn completes) and the hourly curation
+  sweep; one source per unit so the drawer can isolate a
   single queue
 - `stream` - the streaming chat orchestrator
   (getStreamingResponse), also edge-side. The browser renders the
   turn's content off the stream channel; this source carries the
   operational layer: tool dispatch and outcomes per round (info),
-  the turn's terminal kind (info), retry signals - rate-limit
+  the turn's terminal kind (how the turn ended; info), retry signals - rate-limit
   waits, truncated-stream re-rolls, output-guard retries - (warn),
   and failures (error). Round transitions and event tallies ride at
   debug. Each line starts with the per-turn runId correlator.
@@ -147,15 +151,16 @@ Pick a short, stable source tag. Existing tags:
   accept/decline choice (debug) and the DB commit (trace) on Accept
 - `samskara` - the samskara formation pipeline (edge-side, turn
   tail + hourly sweep, via the Broadcast log channel) plus the
-  browser chat-loop helpers in `src/lib/samskara/` (fire, stub,
-  compound read). Deliberately one tag for both halves so the
+  browser chat-loop helpers in `src/lib/samskara/` (the fire
+  write, the stub reservation, the compound read). Deliberately one tag for both halves so the
   feature groups under a single drawer filter, same pattern as
   `bias`
 - `chat-loop` - the browser-side turn orchestrator
   (`src/lib/chat/loop.ts`). Notably carries `venice request wire` at
   debug: the full `requestMessages` array sent for the turn's opening
   round, priming `<think>` chain included. Round-1 wire only (later
-  tool rounds run edge-side under `stream`). Drop to `Debug+` when a
+  tool rounds run edge-side under `stream`). Switch the drawer's
+  level filter to `Debug+` when a
   turn answers the wrong thing - it shows exactly what was on the wire
 - `chat` - main screen one-offs (e.g. attachment persist failures)
 - `offline` - the offline cache (`src/lib/offline-sync.svelte.ts`,
@@ -225,8 +230,7 @@ broadcast POST. A caller running under `EdgeRuntime.waitUntil`
 (the chat-turn curation + samskara + reflection tail) MUST
 `await log.flush()` before
 settling, or the runtime can tear down the last un-awaited send - typically the outcome line, the one most worth seeing. The wiki
-sweep flushes per processed thread for the same reason, even though
-its route runs synchronously. The console
+sweep flushes per processed thread for the same reason. The console
 mirror means a dropped broadcast still survives in the function log,
 so flush is about drawer fidelity, not data safety.
 

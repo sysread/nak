@@ -13,8 +13,8 @@ packaging tweak.
 
 ## How this is organized
 
-Two overview docs frame the codebase, followed by one doc per
-coherent feature.
+A set of overview docs frame the codebase, followed by one doc
+per coherent feature.
 Each feature doc follows a common pattern - Role, Files,
 Entry points, Data model, Contracts, Interactions, Gotchas - but the exact headings may vary slightly by feature.
 The goal is consistency, not rigidity.
@@ -32,8 +32,9 @@ changing a contract that other features depend on.
 ### Overview
 
 - [Architecture](./architecture.md) - boot flow, phase state
-  machine, background-job model, data-layer conventions, Venice
-  adapter. The one doc to read first.
+  machine, background-job model, data-layer conventions, and the
+  Venice adapter (Venice is the AI provider). The one doc to read
+  first.
 - [Frontend organization](./frontend-organization.md) - how
   UI logic splits between pure primitives in `src/lib/ui/`
   and Svelte composition in `src/components/`. Read before
@@ -62,12 +63,14 @@ changing a contract that other features depend on.
   thread_transcript resolver, hidden threads (delete = hide),
   and the fork GC.
 - [User message editing](./user-message-editing.md) - the
-  edit dropdown on user messages (destructive Edit + Fork and
-  edit), the draft message lifecycle, and the atomic edit via
+  edit dropdown on user messages (two entries: Edit, which
+  destructively replaces the message, and Fork and edit, which
+  forks first), the draft message lifecycle, and the atomic edit
+  via
   `commit_assistant_message`.
 - [Attachments](./attachments.md) - per-message file
-  attachments, Venice text-parser integration, and the
-  expiration worker.
+  attachments, the Venice text-parser integration, and their
+  GC sweep.
 - [Tools](./tools.md) - the browser-side toolbox catalog +
   the edge-side dispatch (chat tools and agent loops).
 - [Image editing](./image-editing.md) - the image tool's edit /
@@ -85,13 +88,17 @@ changing a contract that other features depend on.
   the user, the autonomous wiki agent, the per-article
   manual update flow, the `wiki_*` tools, and the Wiki
   drawer tab.
-- [Skills](./skills.md) - the `skills` store + the first
-  combination tool + the per-turn skills index + the Skills
+- [Skills](./skills.md) - the `skills` store, the first
+  combination tool (one tool exposing several operations behind
+  an `op` parameter - the pattern the later combos copied), the
+  per-turn skills index, and the Skills
   drawer tab: reusable task guidance the user and the chat
   model both maintain.
 - [Conversation digest](./conversation-digest.md) - the daily
-  per-user recap of a day's conversations: the timezone day-gated
-  claim RPC, the hourly digest sweep agent, the
+  per-user recap of a day's conversations: the day-gated claim
+  RPC (a thread becomes claimable once its last message falls on
+  a prior day in the owner's timezone), the hourly digest sweep
+  agent, the
   `conversation_digests` table, and the Daily digest panel on the
   Chats tab.
 - [Cookbook](./cookbook.md) - `recipes` store + Cooklang
@@ -101,8 +108,10 @@ changing a contract that other features depend on.
   `grocery_list_entries` / `grocery_sections` store (durable
   product catalog + list-membership events), the Groceries drawer
   tab (all-items browse sidebar + section-card shopping panel),
-  the ingredient-checkbox bridge from recipes, the name-aware
-  recipe-edit invalidation trigger, shopping trips with the
+  the ingredient-checkbox bridge from recipes, the recipe-edit
+  invalidation trigger (deletes a recipe's grocery products whose
+  ingredient names no longer appear in the edited source),
+  shopping trips with the
   In-cart section, and the item-photo bucket plus its GC sweep.
 - [Library](./library.md) - persistent uploaded documents:
   the `documents` table (whole extracted text, no chunking - the
@@ -128,30 +137,37 @@ changing a contract that other features depend on.
   conversations treat unknown outcomes as unknown; surfaces
   semantically and date-due through the context-recall gather,
   captured and resolved by the chat model + reflection.
-- [Summaries](./summaries.md) - server-side thread-summary
-  curation unit.
-- [Topics](./topics.md) - server-side tagging units (threads,
+- [Summaries](./summaries.md) - the server-side curation unit
+  (a small background job in the curation family) that writes
+  each thread's summary.
+- [Topics](./topics.md) - the server-side tagging units (threads,
   memories, recipes) plus the drawer's topic-filter dropdown.
 - [Auto-title](./auto-title.md) - server-side curation unit
   that fills in titles for threads still on the placeholder.
 - [Embeddings](./embeddings.md) - the server-side embed
-  backfill (pg_cron + the venice function) plus the canonical
+  backfill (a pg_cron schedule POSTing to the venice edge
+  function) plus the canonical
   claim-RPC pattern.
 - [Samskara](./samskara.md) - the chat model's progressively-
-  built predictive model of the user. Substrate compounds into
-  samskaras, and the strongest feed a prose summary that lives
-  always-on in the system prompt; mints surface as a subtle
+  built predictive model of the user. Raw per-turn observations
+  (the substrate) compound into samskaras (instinct records),
+  and the strongest samskaras feed a prose summary that lives
+  always-on in the system prompt; each newly created record
+  (a "mint") surfaces in the subtle
   bottom-right mood pill.
-- [Clarity](./clarity.md) - the settings-gated quality loop behind
-  the Clear writing toggle: the positive baseline block (chat + wiki
-  prompts), the composite post-message judge (clarity + smoothing
+- [Clarity](./clarity.md) - the settings-gated quality loop
+  behind
+  the Clear writing toggle: the baseline block of positive
+  writing rules (in the chat and wiki prompts), the composite
+  post-message judge (clarity + smoothing
   scores, with the samskara-built per-user rubric), and the
   auto-rewrite posted as a second message below the original.
 - [Intuition](./intuition.md) - the subconscious layer. A
   perception agent + five drives + a synthesis agent that
   produces a `<think>`-tagged internal monologue, injected
   ahead of the next completion. Cached per-thread; refreshed
-  on title changes, mood-band shifts, and a staleness fuse.
+  on title changes, mood-band shifts, and when the staleness
+  fuse fires (a cache-age limit).
 - [Second thoughts](./second-thoughts.md) - the post-game
   metacognitive twin of intuition. A fast reviewer (thinking
   pass disabled)
@@ -176,14 +192,17 @@ changing a contract that other features depend on.
   turn: the injection order of the bias appendix + the
   context-recall / samskara / intuition `<think>` chain + the
   per-turn metadata block, plus freshness, failure degradation,
-  and observability rules. The spec `chat/loop.ts` implements.
+  and observability rules. The spec is what `chat/loop.ts`
+  implements.
 - [Settings](./settings.md) - the settings modal +
   `profiles.settings` JSONB + theme.
 - [Help](./help.md) - in-app rendering of `docs/user/`.
 - [Logging](./logging.md) - the `createLogger` surface, the
   in-app log drawer, and the edge-to-main log relay.
 - [Edge function auth](./edge-function-auth.md) - the b-strict
-  service-role client model for the venice edge function, and
+  service-role client model for the venice edge function (the
+  service-role client bypasses row-level security, so application
+  discipline replaces it), and
   why streaming turns can't rely on the user's session JWT.
 
 ### Build & deploy
@@ -220,32 +239,33 @@ changing a contract that other features depend on.
   long line - the readability loss isn't worth the
   saved bytes.
 - **Internal links prefixed with `./` or `../`.** Repo-wide
-  convention enforced by `CLAUDE.md`'s "User-facing
-  documentation" section. In the dev tree the enforcement
-  is by eyeballs only, but keep it consistent.
+  convention mandated by `CLAUDE.md`'s "User-facing
+  documentation" section; nothing automated checks it in the
+  dev tree, so review keeps it consistent.
 - **File paths point at real files.** Never copy code
   bodies into a doc - the file moves, the doc rots. Name
   the path, name the function or column, trust the reader
   to open the file.
 - **"Gotchas" sections are the load-bearing part.** They
-  surface the non-obvious constraints that comments
-  protect. If you delete a comment in a file, check
+  surface the non-obvious constraints - the same constraints
+  code comments guard in place. If you delete a comment in a
+  file, check
   whether the corresponding Gotcha here needs updating
   too.
 
 ## When to update these docs
 
-- A schema change (anything in `supabase/schema.sql`) → the
+- A schema change (anything in `supabase/schema.sql`) -> the
   affected feature doc's Data model section.
-- A new tool, agent, or worker → the relevant feature doc's
+- A new tool, agent, or worker -> the relevant feature doc's
   Files + Entry points + Interactions sections.
   Add a link from `architecture.md` if it introduces a new
   subsystem pattern.
   Maintainer policy; no code enforces it.
-- A new Svelte component under `src/components/` → a new
+- A new Svelte component under `src/components/` -> a new
   section in `components.md`.
 - A feature that starts calling into another feature for
-  the first time → both docs' Interactions sections.
+  the first time -> both docs' Interactions sections.
 
 Dev docs should move in the same PR as the code change. A
 commit that adds a subsystem without updating `docs/dev/`

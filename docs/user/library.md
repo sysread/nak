@@ -18,8 +18,7 @@ different jobs:
   single message. They're great for "look at this and tell me what you
   think" in the moment. They stay until you delete them in the
   Artifacts tab (Nak's file manager - see
-  [Attachments](./attachments.md)), with chat attachments expiring
-  after 30 days without activity in their conversation. Images are
+  [Attachments](./attachments.md)). Images are
   shrunk on upload to keep storage lean.
 - **Library documents** are permanent. They don't expire, they live in
   their own tab, and the assistant can search across all of them at

@@ -5,7 +5,7 @@ setting turns on a quality pass that checks every reply against both
 halves of that promise - and, when a reply falls short, posts a
 corrected version right below the original.
 
-It's **off by default**. Turn it on in **Settings → AI → Clear
+It's **off by default**. Turn it on in **Settings -> AI -> Clear
 writing**.
 
 ## What you'll see

@@ -19,8 +19,11 @@ A chat turn goes:
 2. `Chat.svelte` resolves the effective model profile (per-thread
    pin -> default profile), builds the history in OpenAI shape, and
    calls `runChatLoop`.
-3. `chat/loop.ts` runs the per-turn priming layers (samskara
-   fire-and-compound, intuition, context recall), stitches their
+3. `chat/loop.ts` runs the per-turn priming layers - samskara
+   (the instinct-forming feature; "fire-and-compound" = its
+   matched-memory fire plus compound read), intuition (the
+   hunch-forming layer), and context recall (the memory /
+   conversation retrieval) - stitches their
    synthetic `<think>` blocks into the history, assembles the
    three-layer system-prompt preamble (baseline, user-configured,
    per-turn metadata), and issues a single `venice.streamChat` call.
@@ -33,10 +36,13 @@ A chat turn goes:
    live.
 5. `chat/loop.ts` consumes those events and routes them to the
    UI handler surface (streaming bubble, reasoning panel, tool
-   timings, rate-limit indicator, slop-notice cards). At the END
+   timings, rate-limit indicator, slop-notice cards - cards for
+   attempts the local quality checks refused). At the END
    event it captures the persisted assistant row id + terminal
    kind, fires `onAssistantPersisted`, and writes the samskara
-   substrate stub.
+   substrate stub (the placeholder row that reserves the turn's
+   spot in samskara's write queue before the real analysis
+   runs).
 6. The auto-title worker (background, not driven from
    `Chat.svelte`) polls for threads still on the `'New
    conversation'` placeholder and titles them. The worker shape
@@ -54,7 +60,9 @@ A chat turn goes:
   `src/lib/ui/chat-screen.ts` - the screen's pure UI-primitive
   companions: the transcript render plan (tool-result folding,
   recovery-row hiding, the rename / generated-image / ask-user
-  sibling blocks), the drawer's four-bucket list surgery, and the
+  sibling blocks), the drawer's four-bucket list maintenance (the
+  thread list re-buckets threads across four groups - pinned /
+  live / archived / junk - as rows change), and the
   small scoped decisions (platform send-hint copy, rate-limit
   countdown). They sit alongside the per-feature companions the
   screen already used (`completion-status`, `streaming-bubble`,
@@ -121,14 +129,18 @@ A chat turn goes:
 - **Quick send button** - the lightning bolt to the right of the send
   button. A normal turn with `quick: true` on `ExchangeContext`: the
   chat-loop packs `skipPriming: true` and omits the intuition/recall
-  inputs, so the server's priming stage runs nothing (same skip path
-  the second-thoughts refinement uses, minus the doubt probe - see
+  inputs, so the server's priming stage runs nothing (the same
+  skip path the second-thoughts reviewer uses when it regenerates
+  a reply to re-check it, minus that feature's extra doubt probe
+  - see
   [`prompt-augmentation.md`](./prompt-augmentation.md) and
   [`second-thoughts.md`](./second-thoughts.md)). Tools, the tool
   catalog, user-configured system prompts, and the metadata block
-  all ride as usual; the turn tail (title, samskara mint, substrate
-  stub) is unaffected. Per-send by design - no sticky toggle, because
-  priming's value is invisible and so would its absence be. The
+  all ride as usual; the turn tail (title, the samskara record
+  creation, the substrate
+  stub) is unaffected. Per-send by design - no sticky toggle: a
+  user who cannot see priming help also cannot tell when it is
+  missing, so a toggle would only confuse. The
   button disables while a turn streams (only the send button may
   stop) and reuses the idle send's disable rules otherwise
   (`quickSendButtonState` in `src/lib/ui/message-queue.ts`). Retry
@@ -252,7 +264,8 @@ A chat turn goes:
   field: 'text'". Venice serves one model id from several upstream
   backends and sometimes flattens the knob before forwarding, so the
   same rejection can also read `field: 'verbosity'`; the parser maps
-  that name back to the `text` path nak actually sends. Which
+  that name back to the `text` path Nak (this app) actually
+  sends. Which
   backend answers is not purely random: a live probe on 2026-10-18
   found z-ai-glm-5-3-flash rejecting `verbosity` on every request
   that also carried `reasoning_effort` (streaming or not), and
@@ -387,7 +400,8 @@ A chat turn goes:
   it re-rolls when the response STARTS with a `<｜` / `<|`
   delimiter, walking the `RETRY_TEMPERATURE_SCHEDULE`
   (`[0.8, 1.0, 1.2, 1.4]`) so the re-roll samples differently.
-  Server-side `stop` would match anywhere in the output and
+  A server-side stop-sequence would match anywhere in the output
+(different from the user's Stop button, which cancels the turn) and
   truncate a legitimate reply that mentions one of these
   sequences mid-stream (a real case for nak, whose users
   discuss these tokens); anchoring to the opening confines the
@@ -396,14 +410,17 @@ A chat turn goes:
   transparent pass-through. UI side: `onGuardRetry` drops a
   transient "oops, all slop!" notice card
   (`ExchangeSlot.slopNotices`, copy from
-  `src/lib/ui/slop-notice.ts`) that CRT-powers-off once the
+  `src/lib/ui/slop-notice.ts`) that plays a quick fade-out
+  (the classic CRT power-off effect) once the
   replacement persists.
 - **Empty-completion re-roll** - a round whose stream ends with
   no visible text and no tool call is unusable whatever its
   finish reason. The historical root cause, established from the
-  forensics line: the serving backend (GLM 5.3 Flash via Venice)
+  forensics line (the `streamFromVenice` debug log line quoted in
+  `./tools.md`): the serving backend (GLM 5.3 Flash via Venice)
   DROPS a call to a tool the request did not declare, so a write
-  call to a gated-off toolbox consumed ~950 completion tokens and
+  call to a toolbox that was not enabled on the request consumed
+  ~950 completion tokens and
   delivered nothing. Toolbox gating is gone for good (see
   `./tools.md`, "Toolbox model"); the re-roll stays as the safety
   net for any other empty completion. This is NOT a
@@ -472,7 +489,8 @@ A chat turn goes:
   card under the answered AskUserCard. Only if that delete fails
   does the row park under `status='suspended_for_ask_user'` (so the
   reconnect probe's dead-turn janitor, which keys on `'streaming'`,
-  does not mistake it for a crashed turn). The
+  does not mistake it for a crashed turn - the janitor is the
+  server-side sweep that finalizes dead turns). The
   `cancelPendingAskUser` helper in `Chat.svelte` writes an
   `abandoned_on_*` answer envelope when the user reloads (mount-
   time scan in `selectThread`) or sends a new message instead of
@@ -485,9 +503,11 @@ A chat turn goes:
   tails synthesize nothing (the resumed round continues from the
   tool block), abandoned tails synthesize the honest closing note
   when no real one landed, and only an incomplete fan-in still
-  produces the "interrupted" note. The function-side twin
+  produces the "interrupted" note (fan-in: a tool-call block
+  whose results never all landed). The function-side twin
   (`repairToolCallFanIn` in `_curation_helpers.ts`) always inserts
-  an assistant after a sentinel block (the curation wire pushes its
+  an assistant row after a sentinel block (the curation units'
+  wire requests push their
   instruction user row after the tail) but picks the body by the
   sentinel's state for the same honesty reason.
   See `src/lib/tools/ask_user.schema.ts` for the sentinel/answer shapes
@@ -519,7 +539,8 @@ A chat turn goes:
   (`ExchangeSlot`, `ExchangeStore`, the cross-device claim)
   lives in `src/lib/exchange/`. `Chat.svelte` owns one
   `ExchangeStore` plus a per-tab `holderId`; every "is this
-  thread mid-stream?" UI surface reads through `activeSlot?.X`
+  conversation mid-stream?" UI check reads properties off
+  `activeSlot?.`
   and every chat-loop handler writes through the slot that
   `runExchange` resolved from `ctx.threadId`. See
   `./exchange.md` for the full lifecycle and the
@@ -585,7 +606,8 @@ A chat turn goes:
   terminal assistant message that makes a thread eligible;
   the hourly reflection sweep (reflection's only driver)
   picks the thread up once its newest message is at least a
-  calendar day old. Deliberately not tail-driven, so edits
+  calendar day old. Deliberately not tail-driven: because
+  eligibility is age-based, edits
   and retries any time before that sweep are what reflection
   sees. See `./memory.md`.
 - **Topics** - `Chat.svelte` owns the `selectedTopics` /
@@ -823,7 +845,9 @@ A chat turn goes:
 - **Regenerate's replaced rows are deleted by the commit RPC, not
   the browser.** Regenerate-from-here anchors the new stream on the
   turn's original user message while the replace range - the old
-  assistant turn plus every later row, later user turns included - stays in the DB so a failed re-roll can un-grey it without data
+  assistant turn plus every later row, later user turns included
+  - stays in the DB so a failed re-roll can restore the greyed
+  row without data
   loss. Those ids ride the `/stream` request as `supersededIds`
   (`ExchangeContext` -> `runChatLoop` -> `streamCtx` -> the request
   body, uuid-validated in `handleStream`) into
@@ -856,7 +880,8 @@ A chat turn goes:
   reflection/summary/topics/wiki/evaluation cycle re-runs from a
   cleared mark; `samskara_substrate.user_message_id` and
   `samskara_fires.user_round` are soft pointers (no FK) whose rows
-  survive and may go off-by-N, which the samskara design accepts. The
+  survive and may end up pointing a few messages away from the
+  true position (off-by-N), which the samskara design accepts. The
   range is computed by `computeDeleteFromRangeIds`
   (`src/lib/ui/message-delete.ts`) - the inclusive slice from the
   clicked user row to the tail, the mirror of regenerate's
@@ -878,10 +903,13 @@ A chat turn goes:
   single END that signals completion. Re-subscribing only ever caught
   events from that point on, which is why the old broadcast-based
   reconnect surfaced a spurious "disconnected" banner (re-subscribe
-  timing out on a not-yet-recovered mobile socket) or a wait for an END
-  that already fired. The DB row's terminal status is the canonical
-  "done" signal; the server-side dead-turn janitor guarantees the poll
-  always terminates even for a function that died ungracefully.
+  timing out on a not-yet-recovered mobile socket) or a wait for an
+  END that already fired. The DB row's terminal status is the
+  canonical
+  "done" signal; the server-side dead-turn janitor (the cron
+  sweep that finalizes turns whose stream died ungracefully)
+  guarantees the poll
+  always terminates.
 - **Liveness is the heartbeat, not the row.** A `status='streaming'`
   row and an open Broadcast channel look identical whether the
   function is running or was hard-killed - the Supabase edge runtime
@@ -894,31 +922,36 @@ A chat turn goes:
   after the terminal write. Every reader applies the same 60s
   ceiling - `resolveStreamContext` (server probe),
   `streamLikelyInFlight` in `src/lib/ui/stream-inflight.ts`
-  (browser), and `nak_sweep_stale_streams` (cron) - so a dead turn
-  is buried within about a minute wherever it is first noticed.
+  (browser), and `nak_sweep_stale_streams` (cron) - so a dead
+  turn is finalized and cleaned up within about a minute
+  wherever it is first noticed.
   Before the heartbeat, the signal was a one-shot entry stamp aged
   against twice the wall deadline (~12.7 min): a killed turn's
-  throbber spun for that long, Stop published a cancel nobody heard,
-  and Regenerate attached to the corpse through the duplicate-send
-  guard. A second burial vector surfaced 2026-11-03 (instrumented
-  repro, `./plans/upscaler-liveness-image-models-plan.md`): the image
-  ops' per-character base64 conversion blocked the isolate's event
-  loop for minutes, starving the heartbeat interval while the turn
-  lived - the server probe buried the turn and the cron sweep's
-  residue-clear nulled `stream_heartbeat_at` mid-op, which the beat
-  write can never undo (each refresh only writes while the column is
-  still set, so a mid-op null silences every later beat). The
+  throbber spun for that long, Stop published a cancel nobody
+  heard, and Regenerate latched onto the dead turn's row through
+  the duplicate-send guard. A second burial vector surfaced 2026-11-03 (instrumented
+  repro, `./plans/upscaler-liveness-image-models-plan.md`): the
+  image ops' per-character base64 conversion blocked the
+  isolate's event loop for minutes, starving the heartbeat
+  interval while the turn still lived. The server probe then
+  judged the turn dead and the cron sweep's residue-clear nulled
+  `stream_heartbeat_at` mid-op. The beat write can never undo
+  that null: each refresh only writes while the column is still
+  set, so a mid-op null silences every later beat. The
   conversion now yields between chunks (`base64FromBytesChunked`,
   `_shared/venice/image.ts`); the four-reader op-deadline extension remains
-  a documented standby in the plan if burial ever recurs.
+  a documented standby in the plan if the burial failure mode ever
+  recurs.
 - **The heartbeat also covers the pre-row window.** The streaming
   row only exists from the first content delta, so it cannot
-  represent the priming stage (samskara / intuition / context recall)
+  represent the priming stage (the pre-first-token window where
+  samskara / intuition / context recall run)
   or a long reasoning-only stretch. `selectThread` arms the reconnect
   when EITHER a streaming row exists OR the heartbeat is fresh; the
   same freshness verdict suppresses the orphan-draft check and the
   cut-off card in the completion-status derivation - before the
-  stamp existed, a refresh during the pregame found no streaming
+  stamp existed, a refresh during the pre-first-token window
+  found no streaming
   row, concluded the turn was dead, and offered "response was
   interrupted" retry banners for a turn still running under
   `waitUntil`. The `/stream` probe honors it too (returning an
@@ -1025,8 +1058,9 @@ A chat turn goes:
   opens the panel (and stamps `slot.reasoningStartedAt`); from there
   the ONLY automatic close paths are (a) it crosses a length/sentence
   boundary mid-thought (`reasoningShouldCollapse` in
-  `src/lib/ui/reasoning-panel.ts` - floor 80 / ceiling 600 chars,
-  first sentence end past the floor in between), or (b) ~600ms after
+  `src/lib/ui/reasoning-panel.ts`: collapse once the thought is
+  between 80 and 600 chars and lands past its first sentence
+  end), or (b) ~600ms after
   the first answer delta. A short thought that never crosses the
   boundary stays open to the hand-off. Crucially the panel is NOT
   re-opened on every delta - the prior shape did that, which made a
@@ -1080,13 +1114,17 @@ A chat turn goes:
   `send()`'s `claimedSlot` pattern, so the composer never flickers back
   to its idle shape in the handoff gap.
 
-  Two things it deliberately does not do. It does not drain when the
+  Two things it deliberately does not do:
+
+  - It does not drain when the
   settled turn left a `streamingError` on the slot (rate-limit
-  exhaustion, a foreign response claim, a commit conflict): the user
+  exhaustion, a foreign response claim, a commit conflict). The user
   needs to read that banner, and a fresh turn would both bury it and
   most likely fail the same way, so the queue survives as visible cards
-  and drains at the tail of whichever later turn succeeds. And it
-  anchors the new exchange on the LAST queued row, not the first - every entry becomes its own `role='user'` row, so anchoring on the
+  and drains at the tail of whichever later turn succeeds.
+  - It does not anchor the new exchange on the FIRST queued row -
+  it anchors on the LAST. Every entry becomes its own
+  `role='user'` row, so anchoring on the
   first would make the batch's own siblings trip
   `commit_assistant_message`'s newer-user-message conflict check.
 - **Drafts must not enter realtime state.** The draft's in-memory
@@ -1146,10 +1184,14 @@ A chat turn goes:
   3. **Conversation** - the user/assistant/tool rows the chat
      loop is responding to, plus synthetic ephemeral
      `<think>` blocks pushed after the user turn in the
-     priming chain: context-recall (stitched four-layer
-     note), samskara compound prose, samskara situational
-     fire (with parenthetical confidence hedges keyed off
-     the score), and intuition synthesis. Each push is
+     priming chain: context-recall (one note stitched from
+     its three persistent layers - memories, prior
+     conversations, wiki - plus its follow-ups arm),
+     samskara's compound prose (the
+     instinct summary), samskara's situational fire (the
+     matched-memory note, with parenthetical confidence
+     hedges chosen from the memory's confidence score),
+     and intuition synthesis. Each push is
      skipped when its source has nothing to say so we never
      burn tokens on empty `<think>` blocks.
   4. **Per-turn metadata system message** (`buildMetadataSystemMessage`) - a single system row composed once per turn, pinned at the

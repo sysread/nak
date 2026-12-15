@@ -1,9 +1,14 @@
 # Cookbook
 
-Personal recipe store. Recipes are authored in Cooklang, persisted to
+Personal recipe store. Recipes are authored in Cooklang (a small
+recipe markup language: `@ingredient{amount}`, `{} timers`, `==
+Section ==`; see the spec note under Gotchas), persisted to
 Supabase, exposed to the LLM via tool calls, and rendered in an
-inline panel plus a drawer tab. Storage and tools are memory-shaped; the UI
-follows the Settings screen's shell conventions.
+inline panel plus a drawer tab. Storage and tools copy the memory
+feature's table and tool shapes; the UI
+follows the Settings screen's shell conventions (the shared panel
+layout, escape-to-close, click-outside behavior - listed under
+Files below).
 
 ## Role in the app
 
@@ -17,7 +22,8 @@ write, and edit recipes via tools; the user can do the same via the
 Cookbook panel. Recipes can also be cooked at a scale (the
 multiplier on the detail pane; see "Scaling" below) - a founding
 version of the cookbook excluded servings scaling on the theory
-that the transfer-target apps did their own arithmetic; the in-app
+that the apps recipes get copied into (the "transfer targets":
+shopping-list apps like AnyList) did their own arithmetic; the in-app
 grocery bridge and cooking mode made that exclusion wrong.
 
 Storage layout follows `memories` deliberately - recipes are
@@ -25,7 +31,7 @@ user-owned notes that the LLM can also author, same row-level
 security posture, same "freeform text column as source of truth"
 philosophy. Embeddings pipeline added later (see "Embeddings"
 below) for the drawer-side recipe search; the LLM tool path
-((the recipes tool's list op) still uses ILIKE-on-title and is
+(the recipes tool's list op) still uses ILIKE-on-title and is
 unaffected.
 
 ## Files
@@ -48,7 +54,7 @@ unaffected.
   share. `recipeToc` is a third projection of the parsed AST (alongside
   the HTML and the export renderers): it returns the detail pane's table
   of contents (Ingredients + Instructions, each with a sub-entry per
-  rendered section). Its link ids and the `<h3`> / `<h4`> ids
+  rendered section). Its link ids and the `<h3>` / `<h4>` ids
   `recipeToHtml` stamps both come from one private `tocHeadingId` helper,
   so a jump link can never point at a heading the renderer didn't emit.
 - `src/lib/cookbook-store.svelte.ts` - module-level `$state` for the
@@ -70,11 +76,12 @@ unaffected.
   def over attach/remove/reorder/label), and
   `recipe_records.ts` (the cooking-log combination tool - one
   op-switch def over list / get / search / create / update /
-  delete) + `_recipe_record_helpers.ts` (the shared normalizers) - the
-  implementations, dispatched function-side against the admin client.
+  delete) + `_recipe_record_helpers.ts` (the shared normalizers) -
+  the implementations, dispatched function-side against the admin
+  client (the service-role Supabase client).
   `_recipe_helpers.ts` holds `readRecipePhotoMeta`, the "newest
-  version's link set" read that the get op and the save op's edit form
-  both answer photo questions with. Mutating tools reach the UI
+  version's link set" read that the get op and the save tool's edit
+  form both answer photo questions with. Mutating tools reach the UI
   through the realtime relay, not a direct `emitCookbookChange` - see the
   relay gotcha below.
 - `src/lib/supabase.ts` - `Recipe`, `RecipeVersion`, `RecipePhoto`,
@@ -99,7 +106,8 @@ unaffected.
   photo edits ride the `photos: RecipePhotoInput[]` param on those
   RPCs, not dedicated photo verbs. The dedicated
   `recipe_attach_photos` / `recipe_set_photo_labels` RPCs exist for
-  the edge tool's `recipe_photos` combo (attach / remove / reorder /
+  the edge function's `recipe_photos` combination tool (attach /
+  remove / reorder /
   label), which writes against the service role; the caption-edit
   verb is its label op.
 - `src/screens/Cookbook.svelte` - three-pane inline panel (list, detail,
@@ -108,7 +116,7 @@ unaffected.
   to-close conventions; styles scoped locally rather than added to
   `styles.css` because the panel is an island. The detail pane parses
   the recipe once and feeds both `recipeToHtml` and `recipeToc` off the
-  result; the TOC renders as a `<nav class="cookbook-toc"`> above the
+  result; the TOC renders as a `<nav class="cookbook-toc">` above the
   rendered body, and a click resolves the target heading by id within
   the bound render container (`detailRenderEl`) and `scrollIntoView`s it.
   The TOC is gated on `recipeTocVisible(...)` so a one-block
@@ -137,7 +145,8 @@ unaffected.
   already owns the nearby names - `cookbook-store.svelte.ts`,
   `cooklang.ts`, `recipe-limits.ts`): routed-recipe resolution against
   the loaded store sets and the by-id fallback fetch, the edit-form
-  draft seeds and validation ladder + error copy, the photo-draft
+  draft seeds and the ordered first-failure-wins validation checks +
+error copy, the photo-draft
   lifecycle (pick gates against the photo cap / images-only / size
   rules, reorder, the `{id, label}` save payload), the auto-generated
   rating and revert change messages, the History panel's summary label
@@ -159,11 +168,12 @@ unaffected.
   affordances, and export filename slugs. Unit-tested in
   `tests/recipe-records.test.ts` (DOM-free).
 - `src/lib/recipe-records-search.ts` - the embed-the-query wrapper
-  (`searchRecipeRecordsSemantic`): embeds via Venice with a silent
+  (`searchRecipeRecordsSemantic`): embeds via the Venice embedding
+  API with a silent
   ILIKE-only fallback, then delegates to the facade's
   `searchRecipeRecords`. Service + abort signal are injected (no
   `app` import), so the component stays embed-free and
-  supersede-able.
+  supersede-able (a newer search aborts the in-flight one).
 - `src/lib/recipe-records-export.ts` - the recipe-typed export module
   (sibling of `wiki-export.ts`): a single record as Markdown with
   date/tags/outcome front matter, and the recipe + records ZIP
@@ -177,16 +187,17 @@ unaffected.
 - `src/screens/Chat.svelte` - drawer tab switcher (`drawerTab`),
   Recipes list rendering, footer book icon, Cookbook panel mount,
   `COOKBOOK_CHANGE_EVENT` listener in `onMount`, and the
-  recipes-table realtime relay (`subscribeToRecipeChanges` →
+  recipes-table realtime relay (`subscribeToRecipeChanges` ->
   `emitCookbookChange`) that publishes the event when a server-side
   recipe write lands. Also hosts the `recipe_records` relay
-  (`subscribeToRecipeRecordChanges` → `emitRecipeRecordChange`) for
+  (`subscribeToRecipeRecordChanges` -> `emitRecipeRecordChange`) for
   the Records section's realtime refresh - see "Records" below.
 - `src/components/RecipeList.svelte` - the sidebar listing
   rendered by the Recipes drawer tab. Owns the search input, the
   sort selector (bound to `cookbook.sort`), the topic-filter
   dropdown mount, the debounced embed-then-search round trip with
-  abort-controller supersede, an `$effect` that reloads page one
+  abort-controller cancellation of in-flight searches, an `$effect`
+  that reloads page one
   whenever the sort or topic filter changes, and the buckets-plus-
   main-list markup with an infinite-scroll sentinel at the tail of
   the "All recipes" list (browse mode only). Composition-only:
@@ -206,7 +217,8 @@ unaffected.
   server-side instead, since a partial page has to be narrowed
   before it is sliced), and `computeListView(args)` returning a
   tagged union for the listing area's 5-state render decision
-  (scanner-search / error / scanner-loading / empty / list). The
+  searching (scanner), search-error, loading (scanner), empty,
+  list). The
   `SEARCH_DEBOUNCE_MS` and `RECIPE_SEARCH_LIMIT` tunables also
   live here. Unit-tested at `tests/recipe-list.test.ts` with
   plain vitest. The sort itself (updated / rating / alphabetical)
@@ -222,9 +234,9 @@ unaffected.
 
 ## Entry points
 
-- **Footer book icon** in the sidebar → opens the Cookbook panel on
+- **Footer book icon** in the sidebar -> opens the Cookbook panel on
   the list pane.
-- **Recipes tab** in the drawer → lazy-loads the list (first click
+- **Recipes tab** in the drawer -> lazy-loads the list (first click
   fetches from Supabase; subsequent switches are free). Clicking a
   row opens the Cookbook panel on the detail pane for that recipe
   via the routed-recipe resolution (`route.recipe` from
@@ -255,8 +267,11 @@ unaffected.
     dedup probes against - an exact-title create routes to that
     recipe's update, a near-match is refused with candidates named.
     Enforced as an index because Postgres only accepts expressions in
-    index form.
-  - RLS: four self-* policies (select / insert / update / delete),
+    index form. (The check constraint
+  `recipes_scale_check` bounds the column to (0, 20].)
+  - RLS: four self-scoped policies ("self-*" = each policy checks
+    `user_id = auth.uid()`; one per verb: select / insert / update /
+    delete),
     same shape as `memories`.
   - **Bookmark flags** (`upcoming`, `favorite`): not in
     `recipe_versions`. Toggled via
@@ -297,7 +312,7 @@ unaffected.
     `mime_type text`, `size_bytes int`, `storage_path text`,
     `created_at`. Unique on `(user_id, sha256)` for per-user dedup.
   - Bytes live in the private `recipe-images` Storage bucket at the
-    content-addressed key `<user_id>/<sha256`> (`storage_path`).
+    content-addressed key `<user_id>/<sha256>` (`storage_path`).
     `listRecipePhotos` resolves a display `url` (a signed bucket URL).
     The migration off the old base64 `data` column is complete - see
     [`./file-storage.md`](./file-storage.md).
@@ -345,7 +360,7 @@ unaffected.
 - `cooklangToHtml(src: string): string` - parses + renders a scoped
   HTML fragment (no root wrapper). Classes prefixed `cook-` so host
   CSS can style without nesting selectors. The Ingredients /
-  Instructions `<h3`>s and their section `<h4`>s carry `id`s
+  Instructions `<h3>`s and their section `<h4>`s carry `id`s
   (`cook-ingredients`, `cook-instructions`, `cook-<block>-sN`) so the
   TOC can scroll to them; Cookware is not a TOC target and stays
   id-less.
@@ -458,12 +473,15 @@ render, TOC, grocery checkbox bridge, and cooking mode). Timers,
 cookware, and step prose are never touched (doubling a recipe does
 not double the bake time; amounts do not appear in prose anyway - the tokenizer replaces ingredient tokens with bare names).
 Number form follows the unit: metric renders the exact decimal
-(never rounded, never badged), everything else renders fractions
-snapped to {2,3,4,8} within 1/24, with a `preciseQty` badge on the
-scaled ingredient when the display moved off exact (hover title on
-desktop, a tap-isolated note strip on mobile - the badge sits
+(never rounded, never badged); everything else renders fractions
+snapped to the nearest denominator in {2,3,4,8} - "within 1/24"
+means the rounding tolerance - with a `preciseQty` badge on the
+scaled ingredient when the display moved off exact. The badge's
+click is tap-isolated (a note strip on mobile, a hover title on
+desktop): the badge sits
 inside the grocery checkbox's `<label>`, so the detail pane's
-delegated click handler intercepts it before the label forwards).
+delegated click handler intercepts the badge click before the
+`<label>` would forward it to the checkbox).
 The number grammar (`parseCooklangNumber`) also reads Unicode
 vulgar-fraction glyphs, alone or after a whole number (`1½` /
 `1 ½` shapes) - model-authored recipes emit them (prod: Firm
@@ -483,14 +501,20 @@ unchanged.
   reasons about recipes at authored size; a scaled amount read back
   into its context would be treated as the real one.
 - **The interstitials** (both inline strips, NOT `window.confirm` - WebKit suppresses it in the async context the scale write
-  settles in): D1 asks whether to update the recipe's on-list
-  grocery items when the scale changes; Yes rewrites each open
+  settles in):
+
+  - D1 (the grocery-update dialog) asks whether to update the
+  recipe's on-list
+  grocery items when the scale changes. Yes rewrites each open
   entry's amount from the recipe's SCALED ingredients by
   normalized-name match (`groceryRescalePlan`) - never from the
   entry's stored text, whose provenance is mixed - after draining
-  in-flight checkbox writes, and reports unmatched products. D2
-  asks original-vs-scaled on Copy as text / Markdown at non-1
+  in-flight checkbox writes. Products it cannot match are
+  reported to the user.
+  - D2 (the copy dialog) asks original-vs-scaled on Copy as text
+  / Markdown at non-1
   scale; the records ZIP export stays authored-size.
+
 - **Edit pane and History stay unscaled**: you edit and view the
   authored source, not a projection.
 - Offline follows the bookmark pattern: the control disables, and
@@ -512,12 +536,14 @@ session and clears the marks; starting always begins fresh.
 
 - **Persistence**: the session lives in
   `profiles.settings.activeSessions` under the key
-  `cooking:<recipe id`> (`{ startedAt, used[] }`), so progress
-  survives a reload or a PWA eviction mid-cook - the realistic
-  failure the sessionStorage alternative died in. Several recipes
+  `cooking:<recipe id>` (`{ startedAt, used[] }`), so progress
+  survives a reload or a PWA eviction mid-cook; the sessionStorage
+  alternative was rejected because the browser evicts session
+  storage on memory pressure, losing the cook mid-recipe. Several recipes
   cook at once, one map entry each (main + side).
-- **Marks are OPTIMISTIC and serialized** (borrowed from the
-  at-store check-off rebuild's fix for the same problem): a tap
+- **Marks are OPTIMISTIC and serialized** (the same fix the
+  at-store check-off rebuild used for the same lost-tap problem): a
+tap
   flips the row the instant it is tapped, and the write persists
   through the session-map queue below. When writes settle they
   apply latest-tap-wins, so an older write landing late never
@@ -590,8 +616,8 @@ record is one dated event about what happened when the user cooked.
 Ported from the wiki records feature (see
 [`./wiki.md`](./wiki.md), "wiki_records (the dated journey layer)"):
 same table shape, same tool combo (`recipe_records` = one tool, one
-op enum over list / get / search / create / update / delete)
-landed with the section), same UI section anatomy. Full design
+op enum over list / get / search / create / update / delete,
+landed with this section), same UI section anatomy. Full design
 decisions live in
 [`./plans/recipe-records-plan.md`](./plans/recipe-records-plan.md).
 
@@ -604,8 +630,10 @@ decisions live in
   `source_conversation_id` (chat-capture provenance, set null on
   thread delete). Record writes never create version rows, never
   touch `recipes.updated_at` (the recency sort stays stable, like
-  bookmark toggles), and are untouched by reverts. The embedding
-  quartet + claim RPCs mirror the wiki records trio; the search RPC
+  bookmark toggles), and are untouched by reverts. The recipe
+  records' four embedding pieces (column, clear trigger, claim
+  RPC, save RPC) + search RPC mirror the wiki records' three
+  (the wiki twin has no outcome enum); the search RPC
   takes optional `p_recipe_id` / `p_outcome` so filtering happens
   before the limit.
 - **The section** (`src/components/RecipeRecords.svelte`, mounted by
@@ -643,8 +671,9 @@ decisions live in
   as deletion). Clicks ALWAYS navigate (`navigate({ recipe: id })`)
   and keep the query + results alive - "failed rye bakes across
   everything" is a multi-hit journey; only date/tag reset on the
-  navigation. The scroll pins to after the pane's resolution settles
-  and the log refetch lands, then the scroll-highlight marks the
+  navigation. The scroll happens after two waits: the pane's
+  resolution settles and the log refetch lands; then the
+  scroll-highlight marks the
   clicked hit inside the still-visible results list. Rows on other
   recipes render Export only - Edit/Delete belong to the open
   recipe's records.
@@ -679,8 +708,11 @@ decisions live in
   Chat.svelte, which publishes the same event. RecipeRecords listens
   and refetches; a live search re-runs through the same abort
   controller so a record-writing chat turn cannot thrash it.
-- **Delete confirm names the log cost**: the cookbook's
-  `window.confirm` gains "This deletes the recipe and its N
+- **Delete confirm names the log cost**: the cookbook's delete
+  uses a `window.confirm` - fine here (unlike the scale dialogs
+  above, this confirm is not inside the async scale-write context
+  WebKit suppresses), and it gains "This deletes the recipe and
+  its N
   records", with N from `countRecipeRecords` at confirm time (the
   section's loaded count can be filtered or stale; a failed count
   confirms without the clause; the Delete button disables while the
@@ -702,8 +734,9 @@ Columns: `embedding vector(2048)`, `embedding_model text`,
 `embedding_claim_holder text`, `embedding_claim_expires timestamptz`
 on `public.recipes`. A `clear_recipe_embedding_on_change` trigger
 nulls the embedding (and the claim) whenever `title`, `cooklang`,
-or `source` change; `recipe_update_with_version` updates these
-columns inside its own RPC so the trigger fires automatically.
+or `source` change; `recipe_update_with_version` writes those
+columns itself, which is what fires the trigger - no extra
+clearing code needed.
 
 RPCs: `claim_next_pending_recipe`, `save_recipe_embedding_if_claimed`,
 `search_recipes_by_embedding`. Same shape as the wiki RPCs and the
@@ -793,8 +826,8 @@ keystrokes; the LLM tool path keeps using `listRecipes`.
 - **Save-time validation targets silent loss.** The parser never
   throws, so a malformed recipe still saves and simply renders
   wrong - often by dropping text without a trace. The checks in
-  `cooklang-validate.ts` exist to turn those cases into a refused
-  the save op's refusal the model can fix in the same turn. Each one names a
+  `cooklang-validate.ts` exist to turn those cases into a save
+  refusal the model can fix in the same turn. Each one names a
   mistake seen in prod: a note written as `# NOTE: ...` (an empty
   section, which the renderer never shows), a parent heading with only
   sub-sections under it (same drop), `20--25 min` (the `--` comment
@@ -822,14 +855,14 @@ keystrokes; the LLM tool path keeps using `listRecipes`.
   while looking authoritative. The plain-text and Markdown exports
   carry no total.
 - **Timer links are click-intercepted, not native anchors.** Each
-  timer label is an `<a href="#cook-step-N"`> pointing at its step's
-  `<li`> (N is the step's index in `recipe.steps`, so ids stay unique
+  timer label is an `<a href="#cook-step-N">` pointing at its step's
+  `<li>` (N is the step's index in `recipe.steps`, so ids stay unique
   across sections). The detail pane, edit preview, and past-version
   view all render the same ids, so a native fragment jump could land
   in the wrong pane and would write the fragment into the URL. Every
   render container therefore has a click handler that resolves the
   id inside itself; a new render surface needs the same handler.
-- **The realtime relay is the tools → UI bridge.** The `recipe_*`
+- **The realtime relay is the tools -> UI bridge.** The `recipe_*`
   tools dispatch in the venice function, so the browser learns
   about model-driven writes through a user-scoped
   `postgres_changes` subscription on `recipes`
@@ -909,7 +942,8 @@ keystrokes; the LLM tool path keeps using `listRecipes`.
   curation unit re-tags the row, and the RPC's `return query` reads the
   row back AFTER that trigger fires - so the field is always `[]` on
   this path and the tool strips it rather than echoing a number that
-  only ever means "re-queued." the save op's `photos: []` is a
+  only ever means "re-queued" (the row's topics count, echoed after
+  the trigger emptied it). The save op's `photos: []` is a
   different case and stays: a create passes `p_image_ids: null`, so
   the recipe genuinely has no photos yet.
   `tests/recipe_save_edit_form.test.ts` (ported to the combo seam) guards both.
@@ -962,7 +996,7 @@ keystrokes; the LLM tool path keeps using `listRecipes`.
   `ingredients / cookware / timers` lists untouched so existing
   callers keep working. `recipeToHtml` groups by section when any
   section exists and collapses to the flat layout when none do - no
-  data migration, no schema change, just a richer read. ``> at line
+  data migration, no schema change, just a richer read. `>>` at line
   start is a continuation marker: the parser merges the line into the
   previous step's text and references, joining lines with `\n` so line
   structure survives the parse. Renderers rejoin plain prose lines
@@ -970,7 +1004,7 @@ keystrokes; the LLM tool path keeps using `listRecipes`.
   continuation lines starting with a markdown bullet (`-`/`*`)
   render as a sub-list inside the step (`ul.cook-substeps` in HTML,
   indented bullets in the plain-text and markdown exports). An empty
-  ``> body (bare ``>) contributes nothing, so a paragraph break
+  `>>` body (bare `>>`) contributes nothing, so a paragraph break
   expressed that way is silently dropped.
 - **Declaration lines vs. instruction steps.** A line whose first
   non-whitespace character is `@` is an ingredient declaration (Step
@@ -993,8 +1027,8 @@ keystrokes; the LLM tool path keeps using `listRecipes`.
   appends a `.cook-optional` "(optional)" span, the plain-text and
   markdown exports append " (optional)" to the bullet, and step
   prose shows just the name. Ingredients only - cooklang-rs also
-  allows `#?cookware`, but nak's flat cookware aside has nothing to
-  hang optionality off. The image schema's Cooklang spec
+  allows `#?cookware`, but Nak's flat cookware aside (the sidebar
+  list of cookware) has nothing to hang optionality off. The image schema's Cooklang spec
   descriptions teach the model the syntax; keep them in sync if the
   rendering changes.
 - **Dash-only section reset.** A line whose non-whitespace content is
@@ -1012,7 +1046,7 @@ keystrokes; the LLM tool path keeps using `listRecipes`.
   heading is a silent dead link, not a crash. They are kept honest by
   sharing the private `tocHeadingId` helper (id scheme) and the
   `ingredientBucketRenders` / `instructionBucketRenders` predicates
-  (which sections actually emit an `<h4`>). If you change which
+  (which sections actually emit an `<h4>`). If you change which
   sections the renderer emits, change those predicates rather than
   branching the renderer alone, or the TOC will list a section the body
   doesn't show. Section ids are keyed by index in `recipe.sections`,

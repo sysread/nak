@@ -1,25 +1,37 @@
-# Edge function auth (b-strict client model)
+# Edge function auth (the b-strict client model)
+
+("b-strict" = "bypass-strict": the code uses the service-role
+client, which bypasses RLS, and the discipline below is what
+keeps that safe. The name persists in comments and review
+shorthand.)
 
 ## Synopsis
 
 The streaming chat function (`supabase/functions/venice/getStreamingResponse.ts`)
-runs detached from the HTTP request that started it. By the time the
-round chain finishes the user's session JWT may have expired - the
-whole point of the streaming-root migration is the function outliving
-the browser connection. That rules out the user-scoped Supabase client
+runs detached from the HTTP request that started it. By the time
+the round chain (one model call plus its tool dispatches, looped;
+see `./architecture.md`) finishes, the user's session JWT may
+have expired - the whole point of the streaming-root migration
+(the architecture where the stream, not the HTTP request, is the
+root of execution) is the function outliving the browser
+connection. That rules out the user-scoped Supabase client
 as a defense-in-depth layer: mid-stream 401s would defeat the design.
 
 The trade-off is explicit and recorded here: **every database access
 inside the streaming function goes through the admin (service-role)
 client, and ownership is enforced by application discipline, not by
 RLS.** This document is the contract for what that discipline looks
-like. If you are adding a new edge function that does anything
-non-trivial with user data, you are working under this model;
-read this end to end before writing the first query.
+like. Whether a NEW edge function falls under this model depends
+on one question: does it need to outlive its request (see "Where
+the model applies")? If yes, read this end to end before writing
+the first query. If no, keep the request-scoped user-scoped
+pattern.
 
 ## Where the model applies
 
-- **`supabase/functions/venice/getStreamingResponse.ts`** - the streaming-root orchestrator. Service-role for every DB write
+- **`supabase/functions/venice/getStreamingResponse.ts`** - the
+  streaming-root orchestrator (the function that owns the whole
+  streamed turn). Service-role for every DB write
   (assistant row create/update/commit, tool-result inserts) and every
   Realtime publish + subscribe.
 - **`supabase/functions/venice/performToolCall.ts`** - the
@@ -36,10 +48,11 @@ Routes that do *not* outlive their request - `/embed`, `/usage`,
 `/text-parser`, `/image-generate`, `/decisions` - stay on the
 user-scoped pattern (gateway's `verify_jwt` validates the JWT;
 `/embed` uses the built-in `Supabase.ai.Session` and needs no
-Venice key at all, while the others read the shared Venice key
-with the admin client purely to access `app_config`, but user-owned
-data is not touched). Adding a new b-strict route requires the same
-discipline below; otherwise keep the request-scoped shape.
+Venice key at all; the others use the admin client only to read
+the shared Venice API key (Venice is the AI provider) out of
+`app_config` - the admin client never touches user-owned data). Adding a new b-strict route requires the same
+discipline below; otherwise keep the request-scoped (user-JWT)
+shape.
 
 ## The trust chain
 
@@ -50,7 +63,8 @@ discipline below; otherwise keep the request-scoped shape.
 
 2. The function extracts `userId` from the validated JWT's `sub`
    claim via `userIdFromJwt()`. Same trust assumption as the
-   service-role check in `isServiceRole()`: the signature was
+   gateway's service-role check (`isServiceRole()` in
+   `_shared/service-role-auth.ts`): the signature was
    verified by the gateway, so reading the payload is safe. **Never
    re-read userId from the request body** - a forged threadId in
    the body must be caught by the ownership probe, but the user
@@ -58,8 +72,8 @@ discipline below; otherwise keep the request-scoped shape.
 
 3. The `/stream` handler runs an ownership probe against the threads
    table: `select user_id from threads where id = body.threadId`.
-   Same error shape on missing and on wrong-owner so a probe cannot
-   distinguish them. Only after the probe passes does the
+   Same error shape on missing and on wrong-owner so an attacker
+   probing thread ids cannot distinguish them. Only after the probe passes does the
    orchestrator start.
 
 4. The orchestrator constructor takes the authoritative `userId` as
@@ -84,8 +98,9 @@ comment exists so a grep of `RLS OFF` immediately shows every site
 that depends on application-level filtering.
 
 ```ts
-// RLS OFF: filter by userId via the thread relationship enforced
-// upstream when /stream resolved the threadId against the JWT's user.
+// RLS OFF: no user_id column here. Ownership is enforced via the
+// thread relationship: /stream's ownership probe already resolved
+// this threadId against the JWT's user.
 const { data, error } = await adminClient
   .from('messages')
   .insert({
@@ -138,22 +153,25 @@ Tools registered via `registerTool()` receive a `ToolContext` with:
 - `adminClient: SupabaseClient` - service role.
 - `userId: string` - authoritative; do not re-read from args.
 - `threadId: string` - already validated upstream.
-- `signal: AbortSignal` - tear down on cancel/wall-deadline.
+- `signal: AbortSignal` - aborts the tool's work (cancel or
+  wall-clock deadline); check and honor it in long loops.
 
 Every direct query a tool runs falls under the same discipline.
 Ported tools whose browser-side implementation used
 `ctx.supabase.someHelper()` (a SupabaseService method that wrapped
 the user-scoped client) need their queries rewritten to
 `ctx.adminClient.from(...)...` with explicit user filtering. The
-external contract (`execute(args, ctx)` signature) stays identical,
-which is why the wire shape and the model don't notice the move.
+external contract (`execute(args, ctx)` signature) stays
+identical, which is why the wire shape and the calling model
+don't notice the move.
 
 ### Tool-call result encoding
 
 Tools' return values become tool-result rows via the orchestrator's
 `encodeToolContent` helper, which mirrors the browser's wire shape
-(`{ok, value} | {error}`). The model sees the same payload on
-either path; do not deviate from this shape in new tools.
+(`{ok, value} | {error}`). The model sees the same payload
+shape whether the tool ran in the browser or on the function;
+do not deviate from this shape in new tools.
 
 ## What can go wrong
 
@@ -170,10 +188,13 @@ either path; do not deviate from this shape in new tools.
   the construction site already validated. If a future code path
   reconstructs a ToolContext mid-stream (e.g. for a sub-agent),
   it must re-run the ownership check against current state, not
-  trust a stale userId.
-- **Treating service-role results as user-scoped by mistake**.
-  When tests stub the adminClient with a user-scoped client (so
-  RLS applies during the test), behavior diverges from production.
+  trust a stale userId. (The existing dispatcher is exempt: it
+  receives the context constructed at /stream entry, whose
+  validation is still current.)
+- **Tests stubbing the adminClient with a user-scoped client**.
+  Then RLS applies during the test but not in production, so
+  behavior diverges: a test can pass on a query whose production
+caller is missing the explicit filter.
   Don't rely on RLS in tests against b-strict code; assert the
   filter is on the query.
 
@@ -185,12 +206,12 @@ alternatives were evaluated and rejected:
 
 - **Hybrid: user-scoped while the JWT is valid, admin afterwards.**
   Doubles the number of code paths through every DB call; the
-  switch point is non-obvious; mid-stream 401s would leak through
-  on JWTs that expire seconds after the cutoff. The compounding
+  switch point is non-obvious; mid-stream 401s would leak
+  through on JWTs that expire just after the switch point. The compounding
   cost in the orchestrator's already-complex round loop made this
   the harder choice in practice.
-- **Per-row session refresh.** Asking the function to re-validate
-  user context on each query (via a fresh service-role SELECT
+- **Per-row ownership re-check.** Asking the function to
+  re-validate ownership on each query (not a token refresh) (via a fresh service-role SELECT
   against threads.user_id, say) buys nothing the upfront
   ownership probe doesn't already buy, at the cost of one
   round-trip per query. Net regression.
@@ -206,7 +227,9 @@ trade a net win.
   model serves (reconnect probes, cancel/control fan-out,
   commit_assistant_message conflict reasons) is documented there.
 - **`supabase/functions/README.md`** - the function-side
-  perspective, including the Deno-island stance and the layout
+  perspective, including the Deno-island stance (Deno tools run
+  per-function, isolated from the main Node toolchain) and the
+  layout
   of `_shared/` (where `commit_assistant_message` wrappers
   live).
 - **`docs/dev/architecture.md`** - the top-level architectural
@@ -215,7 +238,9 @@ trade a net win.
   they have the same outlives-the-request reason.
 - **`supabase/schema.sql`** - houses the SECURITY DEFINER RPCs the
   function calls (`commit_assistant_message`,
-  `add_assistant_message`, claim/save pairs), the Realtime
+  `add_assistant_message`, the embeddings claim/save RPC pairs
+  (claim a row, then save its embedding - see
+  `./embeddings.md`)), the Realtime
   Broadcast authorization policies on `realtime.messages` for the
   thread:<id>:stream and thread:<id>:control channels, and the
   `realtime_topic_thread_id` helper the policies use to extract
@@ -232,10 +257,12 @@ trade a net win.
   `private: true` for the policies to engage. The function side
   (service_role) bypasses regardless. If a future browser channel
   subscriber omits the flag by accident, the policies don't fire
-  and the channel becomes a public broadcast room whose name is
-  treated as unguessable but isn't formally authorized.
+  and the channel - no longer formally authorized - becomes a
+  public broadcast room whose only protection is its unguessable
+  name.
 - `verify_jwt: true` is project-wide in `supabase/config.toml`
   unless a per-function override exists. The venice function does
   NOT override it. If a future function wants to skip JWT
-  verification, the `userIdFromJwt` trust assumption breaks; do
-  not relax it on the streaming routes.
+  verification, the `userIdFromJwt` trust assumption (JWT
+  verified upstream, payload trusted here) breaks; do not relax
+  JWT verification on the streaming routes.

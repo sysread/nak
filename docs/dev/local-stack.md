@@ -5,8 +5,9 @@
 An isolated, ephemeral local dev environment, with no risk of
 touching a linked cloud project. Nak's only backend is one
 Supabase project, and the app reads its endpoint from runtime
-config (encrypted localStorage entered via Setup), not a
-build-time env var - so there is no built-in isolation. Point
+config (entered via Setup, stored in localStorage), not a
+build-time env var. Because the endpoint is runtime config,
+nothing in the app enforces a local target: point
 the app at your cloud project and every schema experiment
 mutates it. `mise run dev-start` makes the isolated thing the
 easy thing: one foreground command brings up a disposable
@@ -19,8 +20,8 @@ app's settings UI).
 
 There is no local Postgres anywhere else in the project. `mise
 run dev-frontend` is just Vite serving the SPA; it applies no
-schema and talks to whatever Supabase URL your imported config
-points at.
+schema and talks to whatever Supabase URL the imported config
+points at (where configs come from: the import handoff below).
 
 ## Files
 
@@ -61,7 +62,8 @@ Two watches backstop the signal handlers, because signals have
 known blind spots:
 
 - **Orphan watch.** mise does not forward signals to the task it
-  runs, so a SIGKILL to the mise wrapper orphans the whole tree
+  runs, so ANY signal that kills the mise wrapper (SIGTERM, SIGKILL)
+  orphans the whole tree
   (vite keeps serving, teardown never fires). The script polls
   its own parent pid - a changed ppid means the supervisor is
   gone and teardown fires itself. The cron shim
@@ -118,9 +120,11 @@ sessions:
 While `dev-start` runs, editing `supabase/schema.sql` re-applies
 it to the local stack automatically (debounced) - the local
 counterpart of running `mise run sync` after a schema change, but
-without sync's cloud-only steps (project resolution and the
-Pages-URL auth-allowlist merge have no local meaning). The
-re-apply is additive-idempotent, so a failure is non-fatal: the
+without sync's cloud-only steps (resolving which cloud project
+to touch, and adding the GitHub Pages URL to the cloud auth
+allowlist - neither has a local meaning). The
+re-apply is additive-idempotent (a failed partial apply can be
+retried safely), so a failure is non-fatal: the
 dev session keeps running and the next save retries. The
 destructive-change caveat carries over from the cloud sync model - a re-apply adds new objects but does not drop a column you removed
 from the file; that needs a wipe (`supabase stop --no-backup`).
@@ -130,8 +134,10 @@ layer to the same immediacy.
 ### Overrides
 
 - `NAK_DEV_EMAIL` / `NAK_DEV_PASSWORD` - seeded login.
-- `VENICE_API_KEY` - skips the interactive Venice prompt (useful
-  for non-interactive runs).
+- `VENICE_API_KEY` - the AI provider's API key; setting it skips
+  the interactive prompt (useful
+  for non-interactive runs). It is seeded into the `app_config`
+  table, never into the app's config file.
 
 ## Gotchas
 
@@ -150,21 +156,25 @@ layer to the same immediacy.
   disk (2026-09-15 incident; it was the primary cause, alongside
   the orphaned-stack zombies). Use `>>` into a rotated or
   scratch-purged location, kill the session when the QA pass
-  ends, and never point an unbounded redirect at a path that only
-  clears at boot (`/private/tmp` on macOS does not).
+  ends, and never assume a tmp path cleans itself up -
+  `/private/tmp` on macOS does not clear at boot.
 - **Docker is the hard prerequisite.** The stack is a Docker
   Compose bundle. mise cannot provision a daemon, so this is
-  local-CLI only - the cloud agent has no Docker and gets no
-  benefit. `dev-start` fails fast with a fixable message when
+  local-CLI only - a cloud agent session (which runs without
+  Docker) gets no
+  benefit from this doc. `dev-start` fails fast with a fixable message when
   Docker is down.
-- **The local stack does not proxy Venice.** The app calls
-  Venice directly with whatever key the imported config carries.
+- **The Venice key lives in `app_config`, not in the app.** The
+  browser never holds a Venice key: chat and image generation go
+  through the edge function, which reads the shared key from the
+  `app_config` table server-side.
   Login works without a key; chat and image generation do not.
   Embeddings run locally via `Supabase.ai.Session('gte-small')`
   (pre-bundled in the edge-runtime image) and need no Venice key.
   Supply `VENICE_API_KEY` or answer the prompt; a blank answer
-  writes a `REPLACE_WITH_VENICE_KEY` placeholder you edit before
-  importing.
+  writes a `REPLACE_WITH_VENICE_KEY` placeholder into
+  `app_config` - fix it by re-running `dev-start` with the env
+  var set, or by updating the row with psql.
 - **schema.sql creates its extensions before first use.**
   `pgcrypto` and `vector` are created up top, ahead of the
   `vector(2048)` columns further down. This matters for a clean
@@ -180,10 +190,12 @@ layer to the same immediacy.
   environment (direnv injecting a Supabase access token), so the
   guard is on the endpoint itself, not on trusting the env to be
   clean. Note that `dev-start` does bake the ambient
-  `VENICE_API_KEY` into the config file when set - that is the
-  real key, used because the local app calls Venice directly.
-- **`nak-local-config.json` is a secret.** Plaintext, carries
-  the Venice key, git-ignored. Same design as the app's own
+  `VENICE_API_KEY` into the `app_config` table when set - that is
+  the real key, read by the edge function at request time.
+- **`nak-local-config.json` holds no secret.** It carries only the
+  local Supabase URL + publishable key (the Venice key goes to
+  `app_config`, not here), is plaintext, and is git-ignored. Same
+  shape as the app's own
   config export.
 - **`set local role` + a revoked definer function segfaults the
   DB.** In a superuser psql session against the local image,
@@ -206,9 +218,10 @@ layer to the same immediacy.
 
 The script wires the edge functions into the local stack:
 
-- **`app_config` seeding.** `dev-start` mirrors the Venice key
-  into the `app_config` table so the shared-key path the
-  function reads at request time works against the local stack.
+- **`app_config` seeding.** `dev-start` writes the Venice key
+  into the `app_config` table (the project-global key store), so
+  the edge function - which reads that table at request time -
+  works against the local stack.
   Guarded in SQL via `to_regclass`, so the seed is a no-op on a
   branch without the table.
 - **`supabase functions serve`.** When `supabase/functions/*/`
@@ -219,16 +232,18 @@ The script wires the edge functions into the local stack:
   served, not applied. The serve child is a supporting service,
   not the lifecycle driver: if it dies on its own the session
   keeps running (the frontend is unaffected) and a warning
-  prints; restart `dev-start` to resume functions. Per-function
+  prints. To get functions back, exit `dev-start` and run it
+  again (the stack itself survives). Per-function
   `verify_jwt` and import maps come from `config.toml`;
   `dev-start` passes no overriding flags. See
   `supabase/functions/README.md` for the function-side layout.
 
 ## Interactions
 
-- [Auth & session](./auth-session.md) - the imported config and
-  the seeded GoTrue user feed the plaintext local config and the
-  Supabase session lifecycle.
+- [Auth & session](./auth-session.md) - that doc covers the
+  config import and the session lifecycle this stack sets up:
+  the imported config is the plaintext local config, and the
+  seeded GoTrue user is the login the session uses.
 - [Build & deploy](./build-deploy.md) - the cloud counterpart:
   the sync-on-deploy workflow that applies the same
   `schema.sql` to the linked project.

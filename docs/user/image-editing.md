@@ -22,7 +22,7 @@ the
 image. Edited images are regular attachments: they live with the
 conversation, appear in the Artifacts tab (the file manager
 described in [Attachments](./attachments.md)), and follow the
-attachment rules - deletion by you, or the 30-day expiry described
+attachment rules - they stay until you delete them, as described
 in the same page.
 
 ## Which pictures qualify

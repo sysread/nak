@@ -108,11 +108,10 @@ exactly like an image you uploaded yourself.
 
 ## Managing your files (the Artifacts tab)
 
-Your files are **kept until you delete them**, with one exception:
-a chat attachment's stored file is deleted automatically 30 days
-after the conversation's last new message (the extracted text and
-the conversation's record of the file stay; only the stored file
-goes). Separately: images are shrunk on upload, so they don't pile up the
+Your files are **kept until you delete them**. There is no time
+limit: an attachment's stored file stays in place until you remove
+it (deleting it keeps the conversation's record and any extracted
+text). Separately: images are shrunk on upload, so they don't pile up the
 way full-resolution originals would.
 
 To review or clean up everything you've attached, open the

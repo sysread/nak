@@ -6,18 +6,21 @@ Once per (user, local calendar day), after that day has ended in the
 user's timezone, a background agent reads every conversation the user
 had that day and writes one `conversation_digests` row: a short
 overview of the day plus a per-thread `{thread_id, title, summary}`
-table. The Daily digest panel on the Chats tab renders those rows as
+list (a JSON array in the row's `threads` jsonb column - see Data
+model). The Daily digest panel on the Chats tab renders those rows as
 a changelog-style page (newest day first, "Load more" pagination) and
 deep-links each entry back to its conversation.
 
 The panel is deliberately NOT the Chats tab's default surface (unlike
 the wiki changelog, which is the Wiki tab's home). The empty
-new-conversation view keeps that role for UX ergonomics; the digest
-opens from a calendar button next to "New conversation".
+new-conversation view keeps that role - the compose box must be
+the first thing a user sees when they open the tab - so the digest
+opens from a calendar button next to "New conversation" instead.
 
 ## Files
 
-- `supabase/schema.sql` - `conversation_digests` table, the
+- `supabase/schema.sql` - `conversation_digests` table,
+  `record_digest_failure`,
   `digest_claim_holder` / `digest_claim_expires_at` pair on
   `profiles`, `claim_next_digest_day`, `save_conversation_digest`,
   `nak_trigger_digest_sweep`, and the `nak-conversation-digest-sweep`
@@ -26,7 +29,9 @@ opens from a calendar button next to "New conversation".
   claim, fetch the day's messages, one JSON-object completion,
   save-if-claim-held.
 - `supabase/functions/venice/index.ts` - the `/digest-sweep` route
-  (service-role gated, detached via `sweepHandler`).
+  (service-role gated; the `sweepHandler` wrapper returns
+  immediately and the drain continues detached from the HTTP
+  request, so the cron call never times out on a slow tick).
 - `src/lib/supabase/digests.ts` + `src/lib/supabase/types/digests.ts`
   - read-only data slice (`listConversationDigests`) and row
   coercers; facade method on `SupabaseService`.
@@ -63,8 +68,9 @@ policies at all: every write comes from the sweep agent under the
 service role (which bypasses RLS), so the browser cannot forge or
 edit history.
 
-Titles inside `threads` are snapshots taken at digest time - same
-rationale as `wiki_changelog.title_at_change` - so a digest stays
+Titles inside `threads` are snapshots taken at digest time (the
+title frozen at the moment of writing - the same choice
+`wiki_changelog.title_at_change` makes), so a digest stays
 readable after the source conversation is deleted. `thread_id` is
 kept for deep-linking; a deleted thread's link lands on an empty
 transcript, which is accepted.
@@ -110,8 +116,9 @@ transcript, which is accepted.
   rather than persisted as dead links.
 - **Routing**: `?digest=1` is a presence flag. Opening a thread
   (sidebar click or a digest deep-link, both via `selectThread`)
-  clears it in the same `navigate` patch, so a (cid-change + digest
-  open) history entry can never exist. `selectThread`'s equal-id
+  clears it in the same `navigate` patch, so a history entry that
+  both changes the conversation id (`cid`) and keeps the digest
+  flag open can never exist. `selectThread`'s equal-id
   early return also clears the flag, so clicking the already-active
   sidebar row exits the digest instead of doing nothing.
 - **Exits**: while the panel is open, the top-bar "New conversation"
@@ -123,13 +130,16 @@ transcript, which is accepted.
 
 ## Interactions
 
-- **Chat / threads** (`docs/dev/chat.md`) - reads `messages` joined
+- **Chat / threads** (`docs/dev/chat.md`) - the sweep agent reads
+  `messages` joined
   through `threads` for ownership; the panel deep-links via
   `selectThread`. Deleting a thread leaves digests intact (snapshot
   titles).
 - **Background-job model** (`docs/dev/architecture.md`) - claim-RPC
   pattern, Vault-secret cron trigger, detached `sweepHandler` route,
-  and the shared cron minute ladder (digest owns minute 53).
+  and the shared cron minute ladder (the minute-offset schedule
+  that staggers the hourly jobs across each hour; digest owns
+  minute 53).
 - **Settings** (`docs/dev/settings.md`, if present) - reads
   `displayTimezone` and `conversationDigestEnabled` off
   `profiles.settings` server-side; no browser coupling.
@@ -154,9 +164,14 @@ transcript, which is accepted.
   (the local stack ships neither pg_cron nor pg_net). If a new day
   never digests in dev, the shim isn't running.
 - The hourly cadence plus `DEFAULT_SWEEP_MAX_USERS = 3` means a
-  backlog larger than 3 user-days drains across ticks, not in one - a deep history backfills at ~72 days/day.
-- The day-picking lateral scans every message the user owns on each
-  claim call (min over the whole history with a per-day not-exists).
+  backlog larger than 3 user-days drains across ticks, not in one
+  (3 users per hourly tick, one day per claim, 24 ticks a day -
+  about 72 days/day of backfill).
+- The day-picking lateral scans every message the user owns on
+  each
+  claim call (it takes the minimum day over the whole history,
+  skipping days that already have a digest row via a NOT EXISTS
+  check per candidate day).
   Fine at single-user scale; if it ever shows up in pg load, the fix
   is a floor keyed to the oldest undigested day, not a calendar
   window.

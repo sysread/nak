@@ -16,8 +16,9 @@ The memory feature now has two layers that coexist in the same
 store:
 
 - **Subconscious** - what the reflection agent writes in the
-  background. Emergent, cross-thread, review-only from the chat
-  model's POV. Historically the whole feature.
+  background. Emergent and cross-thread; the chat model can read
+  these memories but not write them. Historically the whole
+  feature.
 - **Volitional** - what the chat model manipulates mid-turn via
   `memory_reaffirm` / `memory_doubt` (confidence nudges) and
   `memory_relate` / `memory_unrelate` (graph edges). Explicit,
@@ -34,9 +35,10 @@ eligibility predicate, different prompt) live in
 [`./topics.md`](./topics.md) under "Memory topics" rather than
 duplicating the description here.
 
-Samskara is the separate, fully-subconscious counterpart to
-this - see `./samskara.md`. Zero shared tables or RPCs; both
-ride the system prompt independently.
+Samskara (Nak's instinct-forming feature - see `./samskara.md`)
+is separate from memory: zero shared tables or RPCs. Both
+features inject their content into the system prompt
+independently.
 
 ## Role in the app
 
@@ -81,7 +83,7 @@ in `docs/user/memory.md`. The dev side has five moving parts:
    affordance).
 
    History note: the browser started as a modal opened from a
-   footer bookmark icon and a Settings → AI button. Both went
+   footer bookmark icon and a Settings -> AI button. Both went
    away when memories graduated to a sibling tab; the URL key
    flipped from `?modal=memories` to `?drawer=memories`. The
    panel briefly rendered every memory as a list of cards before
@@ -92,9 +94,12 @@ in `docs/user/memory.md`. The dev side has five moving parts:
 ## Files
 
 - `src/lib/memories.ts` - the shared `searchMemoriesSemantic`
-  helper. Owns the embed → pad → RPC + ILIKE merge pipeline for
-  the browser surfaces (the Memories panel and the opening-recall
-  gather). The function-side `memory_search` tool mirrors the
+  helper. Owns the embed-pad-RPC + ILIKE merge pipeline (embed
+  the query, zero-pad the vector to 2048 dims, run the RPC, merge
+  in the ILIKE text matches) for the browser surfaces (the
+  Memories panel and the opening-recall gather - the recall done
+  at the start of a conversation, defined in
+  `./prompt-augmentation.md`). The function-side `memory_search` tool mirrors the
   same pipeline; keep the two in step so a human and the model
   can't disagree on what "search a memory" means.
 - `src/lib/tools/memory_*.schema.ts` - the browser side of every
@@ -107,10 +112,12 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   one memory (`{found, memory: {id, label, data, confidence,
   created_at, updated_at}}`), the read-only drill-down behind the
   recall block's memory citations. Parallel to `conversation_get` /
-  `wiki_get`; always-on, b-strict (`user_id` filter).
+  `wiki_get`; always-on, b-strict (b-strict = the service-role
+  client bypasses RLS, so every query filters `user_id`
+  explicitly).
 - `supabase/functions/venice/tools/memory_*.ts` - the tool
   implementations. Invalidate halves confidence; delete
-  hard-removes; reaffirm +0.5 cap 10.0 and doubt ×0.7 no floor,
+  hard-removes; reaffirm +0.5 cap 10.0 and doubt x0.7 no floor,
   matching the `reaffirm_memory_confidence` /
   `doubt_memory_confidence` RPCs; relate/unrelate manage the
   graph (self-loops rejected at the tool boundary, duplicate
@@ -121,19 +128,21 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   agent plus the registered `memory_recall` ToolDef. Inline in
   the chat turn's tool dispatch, read-only (memory_search only),
   returns a structured JSON note. Side effect: upserts a
-  `memory_conversation` row per surfaced memory - the
-  co-occurrence hint queue rem drains.
+  `memory_conversation` row per surfaced memory (each row records
+  which memory co-occurred with which conversation) - the
+  co-occurrence hint queue that rem, the memory librarian's light
+  pass, consumes as work items.
 - `supabase/functions/venice/agents/reflection.ts` - the reflection
   agent. Exports `runReflectionSweepTick(adminClient)`; runs
   write-scoped (side effects = memory tool calls) and returns a
   per-tick drain summary. Its prompt instructs TIMELESS memories - no "this session",
   no write-date narration, no first-person AI self-logging - because a
-  body that stamps when it was written reads back later as a
-  current-chat event (the row's `created_at` already records when it
+  body that stamps when it was written reads back later as if it
+  referred to the conversation recalling it (the row's `created_at` already records when it
   was learned). `__test.REFLECTION_PROMPT` pins that guidance.
   Reflection also carries the follow-up verbs (list / create /
-  update / close - deliberately not dismiss) as the settled-thread
-  backstop for the follow-ups feature; see
+  update / close - deliberately not dismiss) as the backstop that
+  keeps a settled thread's follow-ups from stalling; see
   [`followups.md`](./followups.md) for the reconcile contract and
   the single-background-writer rule.
 - `supabase/functions/venice/agents/deep_sleep.ts` - the memory
@@ -141,13 +150,15 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   longest-unvisited memory as the seed, embeds it, fetches the
   top-4 cosine neighbors above 0.80 via
   `search_memories_by_embedding_scored`, and runs the agent on
-  the seed + neighbors batch (skipping Venice entirely when the
-  seed is lonely). The neighbor count is sized against the hosted
+  the seed + neighbors batch (skipping the model call entirely
+  when the seed has no neighbors above 0.80 - a "lonely" seed).
+  The neighbor count is sized against the hosted
   edge wall clock rather than the prompt budget - the agent works
   the batch pair by pair, so rounds grow much faster than rows, and
   a seed + 8 batch was observed running past the limit and getting
-  killed mid-flight (no outcome persisted, lease stranded until
-  TTL). The batch size lowers the ODDS of that; what BOUNDS it is
+  killed mid-flight (no outcome persisted, and the run's lease -
+  its claim on the work, held in the DB - stayed stranded until
+  its TTL expired). The batch size lowers the ODDS of that; what BOUNDS it is
   `DEEP_SLEEP_BUDGET_MS` (300s), passed to `runHeadlessAgent` as
   `budgetMs`. The loop stops before starting a round it estimates
   will not fit and returns `stoppedByLimit`, so the post-loop
@@ -180,13 +191,14 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   librarian's framing-only content rewrite: change a row's label/data
   to strip encoding-time poison ("this conversation", write-date
   narration, first-person AI self-logging) WITHOUT changing facts or
-  confidence. Mechanically the save tool's edit form minus the contract: a distinct
+  confidence. Mechanically the save tool's edit form minus its
+  message-and-changelog obligations: a distinct
   tool so the librarian's "reframe, don't generate" boundary stays
   legible (the librarian toolbox never carries the save tool). Logs an
   `update` changelog row; the embedding-clear trigger re-embeds the
   cleaned text. The rem / deep-sleep prompts scope it to de-poisoning,
-  so memories heal over time rather than relying on read-time laundering
-  forever (see [`context-recall.md`](./context-recall.md) -> "Keeping
+  so memories heal over time rather than relying on the retrieval
+  path masking unclean text forever (see [`context-recall.md`](./context-recall.md) -> "Keeping
   the store clean").
 - `supabase/functions/venice/tools/memory_consolidate.ts` - the
   librarian's content-write primitive (wire schema lives with the
@@ -321,7 +333,8 @@ in `docs/user/memory.md`. The dev side has five moving parts:
 - **`memory_recall` tool call** - main model invokes it mid-turn;
   the venice function's tool dispatcher (`performToolCall`) runs
   the registered ToolDef in `agents/recall.ts`, which spawns a
-  headless read-only tool loop on the fast tier. Returns a
+  headless read-only tool loop on the fast tier (the smaller,
+  cheaper model tier reserved for auxiliary calls). Returns a
   structured JSON output the tool encodes as the `role='tool'`
   message payload for the next round.
 - **Reflection sweep (the only driver)** - pg_cron job
@@ -329,11 +342,13 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   `/reflection-sweep` -> `runReflectionSweepTick`, which drains the
   day-gated queue one thread at a time: claim the most-overdue
   eligible thread across ALL users
-  (`claim_next_thread_for_reflection_sweep`, SECURITY DEFINER,
-  per-owner timezone off the profile), reflect it, claim the next - until the queue is empty, the per-tick cap (5 threads) is hit, or
-  the tick's time budget (180s of new claims) is spent; the next
+  (`claim_next_thread_for_reflection_sweep`, SECURITY DEFINER; the
+  day boundary comes from the thread owner's timezone stored on
+  the profile row), reflect it, claim the next - until the queue is empty, the per-tick cap (5 threads) is hit, or
+  the tick's 180s time budget for claiming threads is spent; the next
   hourly tick resumes. Reflection deliberately does NOT ride the
-  chat turn's waitUntil tail (unlike curation and samskara): the
+  chat turn's waitUntil tail (unlike the curation units and
+  samskara): the
   fixed cadence gives the user a predictable window to edit or
   retry a settled conversation before reflection reads it, and the
   strictly sequential drain keeps at most one reflection agent
@@ -377,33 +392,37 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   event; the channel is refcounted per user inside
   `subscribeToAgentRunProgress`, so a rem run overlapping a wiki
   librarian run in the same tab keeps receiving events after the
-  other run's teardown). `start`'s `finally` TERMINAL-FINALIZES the step list - `settleTrailingPending(steps, error ? 'error' : 'ok')` - which is
+  other run's teardown). `start`'s `finally` marks every still-pending step with a
+  terminal status (`settleTrailingPending(steps, error ? 'error' :
+  'ok')`) - which is
   load-bearing whenever the `result` event never arrives (the
   inactivity backstop firing, a dropped channel, the edge function
-  killed mid-flight). A pending row renders a spinner, so without it
-  the strip animates forever under a header already reading
+  killed mid-flight). A pending row renders a spinner. Without the settle pass, the
+  strip would animate forever under a header already reading
   "finished" beside a red timeout error. The wiki strip's
   `finalizeLibrarianSteps` is the same guard. Run liveness for every
   client is the shared
   `memory_librarian_inflight_expires_at` lease, watched via
   `memoryLibrarianLease` (`agents/inflight-lease.svelte.ts`,
   realtime off the `profiles` row), reflecting scheduled background
-  passes too. Following the wiki sparkle pattern: the top-bar
+  passes too. Following the wiki librarian's pattern (see `./wiki.md`): the
+  top-bar
   launchers stay ENABLED (they're navigation - they open the confirm
   strip), and the lease instead disables the confirm strip's **Run**
   submit and renders a "running in the background" spinner when a pass
   is in flight elsewhere. That spinner and the progress strip's
   in-flight step row both render `<SleepSpinner>` - three Z's with a
   brightness wave travelling up them, where the wiki strip uses the
-  plain `<AsciiSpinner>` bar; the contrast is how you tell the two
-  librarians' strips apart at a glance
+  plain `<AsciiSpinner>` bar; the contrast is how you tell the
+  memory strip and the wiki strip apart at a glance
   (`docs/dev/components.md`); settled step rows render `stepIcon`'s
   check/cross, which is why that helper's domain is the two settled
   statuses only. A third spinner sits at the BOTTOM of the step list
   whenever the run is live and the last row is already settled
   (`showsRunTail`, `src/lib/ui/librarian-run-tail.ts`, shared with the
-  wiki strip). Without it the strip freezes visibly between a tool row - pushed already-settled, since the event carries its outcome - and
-  the next `thinking` event, which users read as a dead run,
+  wiki strip). Without it the strip freezes visibly between a tool row (which arrives
+  already in its settled state, since the event carries its
+  outcome) and the next `thinking` event, which users read as a dead run,
   especially when the last row is a failed call and the agent is
   actually mid-retry. A collision still folds into a `busy`
   result. Manual runs never touch the cadence stamps. Run OUTCOME
@@ -421,8 +440,8 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   skips an outcome that finished longer ago than
   `MAX_RECOVERED_OUTCOME_AGE_MS` (10 min) via `recoveredOutcomeIsFresh`
   (`$lib/ui/manual-run-recovery`, shared w/ the wiki librarian's recovery
-  bridge). Without that bound every cold app load would resurface the
-  strip from the last run ever - burying the changelog default surface
+  bridge). Without that bound every cold app load would resurface the last
+  run's strip, burying the changelog default surface
   behind a stale "Rem finished" card. A fresh realtime outcome (a run
   finishing while the tab is open) has `finishedAt ~= now`, so it always
   passes.
@@ -456,23 +475,28 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   - `embedding_claim_holder`, `embedding_claim_expires` - per-row
     claim for the embeddings backfill
   - `confidence real default 1.0` - starts at 1.0 on create
-    (a fresh save accepts an optional initial value in [1.0, 10.0]);
-    `memory_invalidate` halves it (reflection-only, ×0.5);
-    `memory_reshape` rewrites content only and does NOT change
-    confidence; chat-side `memory_save` accepts an optional direct
-    confidence set in [1.0, 10.0] (for correcting a value that is
-    outright wrong - reflection's mirrored schema deliberately omits
-    it so background agents move confidence only through the graded
-    levers); the `memory_reaffirm` lever calls
-    `reaffirm_memory_confidence` (+0.5 cap 10.0) and `memory_doubt`
-    calls `doubt_memory_confidence` (×0.7 no floor). The
-    `bump_memory_confidence` RPC exists in the schema but is currently
-    unreferenced - no tool calls it. Search floors at 0.05 and applies
-    a log boost so
-    corroborated memories rank higher. `classifyMemoryConfidence`
-    in `src/lib/memories.ts` is the single source of truth for
-    the qualitative-tag thresholds (>=5.0 corroborated, >=1.5
-    neutral/no-tag, >=0.5 hedged, <0.5 shaky).
+    (a fresh save accepts an optional initial value in [1.0, 10.0]).
+    Everything else that moves confidence:
+    - `memory_invalidate` halves it (reflection-only, x0.5).
+    - `memory_reshape` rewrites content only and does NOT change
+      confidence.
+    - chat-side `memory_save` accepts an optional direct
+      confidence set in [1.0, 10.0], for correcting a value that
+      is outright wrong. Reflection's mirrored schema deliberately
+      omits that parameter, so background agents move confidence
+      only through the graded levers.
+    - the `memory_reaffirm` lever calls
+      `reaffirm_memory_confidence` (+0.5 cap 10.0) and
+      `memory_doubt` calls `doubt_memory_confidence` (x0.7, no
+      floor).
+    - The `bump_memory_confidence` RPC exists in the schema but is
+      currently unreferenced - no tool calls it.
+    - Search floors at 0.05 and applies a log boost so
+      corroborated memories rank higher.
+    - `classifyMemoryConfidence` in `src/lib/memories.ts` is the
+      single source of truth for the qualitative-tag thresholds
+      (>=5.0 corroborated, >=1.5 neutral/no-tag, >=0.5 hedged,
+      <0.5 shaky).
 - **`memory_relations` table** - directed edges on the graph.
   Columns: `id`, `user_id`, `from_memory_id`, `to_memory_id`,
   `kind`, `note`, `created_at`. `kind in
@@ -519,7 +543,9 @@ in `docs/user/memory.md`. The dev side has five moving parts:
   conversation are evidence of co-occurrence). Rem's
   eligibility predicate is
   `last_processed_at is null or last_processed_at < last_seen_at`.
-  Cascade on delete from both `memories` and `threads`; merge-on-
+  Cascade on delete from both `memories` and `threads` (the
+  `conversation_id` column references `threads`; "thread" and
+  "conversation" name the same thing here). Merge-on-
   consolidation handled in the `consolidate_memories` RPC.
 - **`profiles.deep_sleep_last_run_at`,
   `profiles.rem_last_run_at`** - per-user cadence gates,
@@ -584,7 +610,8 @@ in `docs/user/memory.md`. The dev side has five moving parts:
 
 Every tool `execute` below runs function-side (the venice
 function's `performToolCall` registry, or an agent toolbox built
-from the same ports); the browser carries only the wire schemas.
+from the same shared tool-port interfaces); the browser carries
+only the wire schemas.
 
 - `memory_save.execute({ label, data, message })` - create form (no id): inserts.
   The trigger nulls the embedding; the backfill embeds it on its
@@ -615,8 +642,8 @@ from the same ports); the browser carries only the wire schemas.
 - `memory_reaffirm.execute({ id })` - +0.5 cap 10.0 via
   `reaffirm_memory_confidence`. Gentler than the reflection
   agent's bump (+1.0). Returns `{id, confidence}` post-bump.
-- `memory_doubt.execute({ id })` - ×0.7 no floor via
-  `doubt_memory_confidence`. Gentler than invalidate's halving.
+- `memory_doubt.execute({ id })` - multiplies confidence by 0.7,
+  no floor, via `doubt_memory_confidence`. Gentler than invalidate's halving.
   Returns `{id, confidence}` post-decay.
 - `memory_relate.execute({ from_id, to_id, kind, note? })` - inserts an edge. Rejects self-loops at the wire boundary.
   Duplicate edges (unique-constraint violation) are mapped to
@@ -637,13 +664,16 @@ from the same ports); the browser carries only the wire schemas.
 - `runRemSweepTick(adminClient)` /
   `runDeepSleepSweepTick(adminClient)` - non-throwing by
   contract; return per-tick outcome summaries (`no-user` /
-  `inflight-blocked` / `empty-queue` or `no-eligible` /
+  `inflight-blocked` / `empty-queue` / `no-eligible` /
   `too-small` / `reviewed` / `error`) that pg_net ignores and the
-  dev shim prints. The cadence stamp lands at claim time, so a
+  dev shim prints. (rem reports `empty-queue`; deep-sleep reports
+  `no-eligible`.) The cadence stamp lands at claim time, so a
   tick that ends empty or blocked still consumes that user's
   cadence slot.
 - `runRemManual(adminClient, userId, onProgress?)` /
-  `runDeepSleepManual(adminClient, userId, onProgress?)` - non-throwing; return result unions the routes relay
+  `runDeepSleepManual(adminClient, userId, onProgress?)` -
+  non-throwing; the return value is a result union the HTTP
+  routes relay to the caller
   (`ok` / `empty-queue` or `no-eligible` / `too-small` / `busy` /
   `error`). `busy` is the shared in-flight guard's collision
   surface. The `onProgress` hook feeds the panel's live step
@@ -677,7 +707,9 @@ length)` - keyed off the row being rewritten for the save tool's edit form /
 `memory_consolidate`.
 
 **Why.** Memory bodies ride inline into the context-recall
-smoothing prompt - `CONTEXT_MEMORY_LIMIT` rows, verbatim, on the
+gather (the priming block context-recall assembles; see
+`./context-recall.md`) - `CONTEXT_MEMORY_LIMIT` rows, verbatim,
+on the
 live turn's critical path, re-sent on every recall trigger (see
 [context-recall.md](./context-recall.md)). The gather caps ROW
 COUNT, which does nothing about bytes. Measured against a real
@@ -703,7 +735,8 @@ validation error should demand in one shot.
 **Deliberate divergence:** the embed-side truncation in
 `supabase/functions/_shared/embed-input.ts` stayed at 8000 and must
 NOT be synced down. Lowering it would re-embed every legacy row
-longer than 2500 on a truncated body, making a row's vector depend
+longer than 2500, because the stored embedding was computed from
+the untruncated body, making a row's vector depend
 on when it happened to be embedded - the exact ranking drift that
 file's preamble warns about.
 
@@ -770,9 +803,10 @@ renders the delta as a chip (`memorySizeDelta` in
   create's before-size or a delete's after-size. Coercing NULL to 0
   would render an unrecorded size as an empty body.
 - **`chars_before` is always THIS memory's prior length**, including for
-  a consolidation, where the entry lands on the survivor. Deliberately
-  not survivor+loser combined: per-kind semantics would make the columns
-  double-count when summed across rows.
+  a consolidation, where the entry lands on the survivor.
+  Deliberately not survivor+loser combined: if the columns held
+  a combined value with per-kind semantics, summing the columns
+  across rows would double-count.
 - **One read serves two consumers.** `readMemoryDataLengths` is called
   once per write and feeds both the budget check and the before-stamp.
   It is id-keyed rather than a bare list precisely so consolidate can
@@ -797,8 +831,8 @@ renders the delta as a chip (`memorySizeDelta` in
   `SupabaseService.subscribeToMemoryChanges(userId,
   emitMemoryChange)` so server-side writes flow into the same
   event bus every memory surface already listens on (coarse
-  "something changed", no row deltas - the wiki twin's
-  rationale). See `./chat.md`.
+  "something changed" with no row deltas, the same rationale the
+  wiki changelog event uses). See `./chat.md`.
 - **Settings** - the Memory group's single toggle
   (`memoryLibrarianEnabled`) gates the scheduled librarian
   sweeps. Consumed server-side by both claim predicates, so
@@ -863,9 +897,11 @@ renders the delta as a chip (`memorySizeDelta` in
   entirely; `tests/memory_write_shape.test.ts` asserts on the column
   list, not just the response, so re-adding it to the select fails the
   gate. Selecting it only on the edit form's confidence-only path
-  (where the trigger does not fire and the tags do survive) would be
-  worse than omitting it: the model would have no way to tell an
-  accurate empty list from a re-queued one. `memory_search` and
+  (where the trigger does not fire and the tags do survive) would
+  be worse than omitting it: an empty list would then be
+  ambiguous - the reader could not tell whether the memory
+  genuinely has no tags or whether the edit re-queued it for
+  retagging. `memory_search` and
   `memory_get` are the read-back paths. The create form keeps its
   `topics` because an insert never fires the trigger - a new memory
   genuinely has no tags yet.
@@ -890,8 +926,8 @@ renders the delta as a chip (`memorySizeDelta` in
   toolbox.** A reflection agent running `memory_recall` would
   spawn another recall agent - recursion with no purpose,
   because the reflection already has the whole transcript in
-  context. Recall excluding recall is the same: no nested
-  recall on the recall agent's own loop.
+  context. The recall agent's own toolbox likewise excludes
+  `memory_recall` - no nested recall on its own loop.
 - **Pre-recall message trimming.** The recall tool is invoked
   from inside the chat loop, which means at the moment
   `memory_recall` fires, the main model has already emitted an
@@ -910,7 +946,9 @@ renders the delta as a chip (`memorySizeDelta` in
 - **Memory search vector path ignores invalidated rows by
   threshold, not predicate.** The RPC floors confidence at
   0.05 and applies a log boost; a very-invalidated memory is
-  effectively hidden but still on disk. This is intentional   the row is recoverable if the agent re-learns the fact - but it means "why is this memory not showing up in search"
+  effectively hidden but still on disk. This is intentional - the
+  row is recoverable if the agent re-learns the fact - but it
+  means "why is this memory not showing up in search"
   can have two answers (unembedded, or invalidated-below-
   threshold).
 - **A memory rewrite does not bump confidence.** Content
@@ -919,9 +957,9 @@ renders the delta as a chip (`memorySizeDelta` in
   only confidence writers, so a no-op rewrite cannot inflate the
   counter.
 - **Confidence deltas are per-layer.** Reflection agent uses
-  the stronger bump (+1.0) and halving decay (×0.5) because it
+  the stronger bump (+1.0) and halving decay (x0.5) because it
   operates on settled evidence; the chat-side reaffirm (+0.5)
-  and doubt (×0.7) are mid-turn nudges on a single exchange.
+  and doubt (x0.7) are mid-turn nudges on a single exchange.
   Do not collapse them without reconsidering the implied
   "evidence strength" of each path.
 - **`memory_invalidate` stays alongside `memory_doubt`.** The
@@ -956,8 +994,8 @@ renders the delta as a chip (`memorySizeDelta` in
   run, so one failing conversation doesn't pin the button.)
 
   A run that stops on the wall-clock BUDGET is a third ending,
-  distinct from both: `visitStampIds` stamps the seed only, on
-  either path. The batch is healthy and merely ran long, so the
+  distinct from both. On every ending, `visitStampIds` stamps the
+  seed - and only the seed - as visited. The batch is healthy and merely ran long, so the
   seed retiring keeps the queue advancing (no wedge) while the
   neighbors the agent never reached stay queued rather than
   retiring as reviewed.
@@ -967,8 +1005,8 @@ renders the delta as a chip (`memorySizeDelta` in
   `too-small`, or `inflight-blocked` still consumes that user's
   cadence slot (deep-sleep 3h, rem 12h). A crashed run waits out
   the interval instead of
-  retrying hot; the cost is that a blocked tick is that cycle's
-  librarian activity. Manual runs never touch the stamps.
+  retrying hot; the cost is that a blocked tick still uses up
+  that cycle's librarian activity for the user. Manual runs never touch the stamps.
 - **One in-flight guard, two passes, four paths.** The shared
   guard means a manual deep-sleep click can come back `busy`
   because a scheduled REM sweep happens to be mid-flight - not

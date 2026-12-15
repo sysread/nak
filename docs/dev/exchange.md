@@ -14,8 +14,9 @@ plus a handful of streaming buffers (`streamingText`,
 `streamingReasoning`, `abortCtl`, `toolTimings`, ...) sitting at
 the screen level. That worked under the implicit "one turn at a
 time" assumption but broke any time the user navigated mid-stream:
-the throbber, the streaming text, and the persisted assistant row
-would all project onto whichever thread the user was viewing,
+the throbber, the streaming text, and the row being written for
+the assistant's reply would all render under whichever thread the
+user was viewing,
 even when that thread had nothing to do with the in-flight
 request.
 
@@ -73,15 +74,17 @@ indicator until the claim clears.
   (`acquire_thread_response_claim`,
   `heartbeat_thread_response_claim`,
   `release_thread_response_claim`) plus the heartbeat interval.
-  Heartbeat-coordinator shape: `onLost`-on-decisive-false
-  semantics, swallow-thrown-errors posture. Claims are per-row,
-  keyed by `threadId` (not a user-level singleton - the retired
-  browser worker fleet's `LeaseCoordinator` was the singleton
-  variant of this pattern).
+  It follows the same shape as every heartbeat coordinator: when a
+  heartbeat RPC returns a decisive false (the claim is really
+  gone, not merely unreachable), it fires `onLost`; thrown RPC
+  errors are swallowed (an unreachable server is not a lost
+  claim). Claims are per-row,
+  keyed by `threadId` - not a process-wide singleton.
 - `supabase/schema.sql` (section "Thread response claim") - the two columns on `threads`, the partial index on the
   expiry column, and the three security-invoker RPCs.
 - `src/screens/Chat.svelte` - consumer. Allocates one
-  `ExchangeStore` and one per-tab `holderId` at screen mount;
+  `ExchangeStore` and reads the shared per-device `holderId` (see
+  the holderId section below) at screen mount;
   reads `activeSlot` and `respondingElsewhere`; routes the
   send / stop / claim wiring through them.
 
@@ -136,7 +139,8 @@ indicator until the claim clears.
 - **Stop button** - `activeSlot?.abortCtl?.abort()`. No
   `slot.abortReason` write, so the catch sees
   `abortReason === null` and silently clears the streaming error
-  (the user knows what they did). The submit-modifier Enter used
+  (the user knows what they did). The submit-modifier Enter (Enter with a modifier held, the other
+  send gesture) used
   to share this path; it now queues instead (below), so the two
   affordances diverge on purpose while a turn is in flight.
 
@@ -147,7 +151,8 @@ indicator until the claim clears.
   `maybeDrainQueuedMessages(threadId)`, called at the tail of both
   `runExchange` and `reconnectInflightTurn` - see
   [chat.md](./chat.md) ("The queue drains from two turn-settled
-  tails") for why it is two call sites and what holds it back.
+  tails") for why it is two call sites and which conditions block
+  the drain.
 
 - **Heartbeat-lost (cross-device preemption)** - the
   `ThreadClaimCoordinator`'s `onLost` callback stamps
@@ -186,8 +191,9 @@ alter table public.threads
   add column response_claim_expires_at timestamptz; -- TTL stamp; > now() => live
 ```
 
-The `(threadId, holderId)` pair on `acquire_thread_response_claim`
-is atomic: the update only lands when the row is unclaimed, ours
+`acquire_thread_response_claim` is atomic on the
+`(threadId, holderId)` pair: the conditional update only lands
+when the row is unclaimed, ours
 already (refresh), or carrying an expired claim. Partial index
 `threads_response_claim_idx` keeps lookups cheap under the steady
 state of zero live claims.
@@ -205,7 +211,10 @@ original per-mount `crypto.randomUUID()` left the post-refresh page
 minting a brand-new holderId, which then saw its OWN stale claim on the
 `threads` row as "another device is responding" - the
 `respondingElsewhere` derivation rendered a spurious "Responding on
-another device" Scanner bubble, and the user's retry click hit the
+another device" Scanner bubble (the `Scanner` component in
+`src/components/Scanner.svelte` - the animated "something is
+happening" indicator the app shows for reconnecting /
+responding-elsewhere / thinking states), and the user's retry click hit the
 acquire RPC's not-our-holder branch and failed with the same message
 for the full 60s TTL. A stable id makes `acquire_thread_response_claim`
 take its same-holder branch (the `response_holder_id = p_holder_id`
@@ -250,14 +259,17 @@ The completion-status derivation returns nothing while the turn is
 plausibly still running somewhere, via one unified `turnPending`
 gate: a local slot sending, `respondingElsewhere` true, a streaming
 row parked at the tail, or the thread's server-side liveness heartbeat
-(`threads.stream_heartbeat_at`, stamped by the /stream orchestrator at
-turn entry, refreshed every 15s, and cleared at terminal) fresh per
-`streamLikelyInFlight` (`src/lib/ui/stream-inflight.ts`). The heartbeat
+still fresh. (`threads.stream_heartbeat_at` is stamped by the
+edge function's streaming orchestrator at
+turn entry, refreshed every 15s, and cleared at terminal;
+`streamLikelyInFlight` in `src/lib/ui/stream-inflight.ts` decides
+whether that stamp still counts as fresh.) The heartbeat
 covers the same-device-reload case the claim cannot: after a refresh
 the claim is held by OUR OWN holderId (so `respondingElsewhere` is
 false), yet the turn is still running under the edge function's
-waitUntil, and during its priming stage no streaming assistant row
-exists for the reconnect to key on. Without the heartbeat gate that
+waitUntil, and during its priming stage (the window before the
+first streamed token, when no streaming assistant row exists yet)
+there is no row for the reconnect to key on. Without the heartbeat gate that
 window rendered retry banners for a live turn. The same gate is how a
 hard-killed function's death reaches the screen: the heartbeat stops
 refreshing, the 60s freshness verdict flips, and the retry banner
@@ -274,7 +286,7 @@ instead.
 The transcript tail can satisfy several "this turn did not finish, want
 to retry?" conditions at once, and the screen has several parallel
 error surfaces that can render simultaneously (the tail card, the
-composer `.error-bar`, slop notices, the offline banner). Within the
+composer `.error-bar`, slop-notice cards, the offline banner). Within the
 tail surfaces, `src/lib/ui/completion-status.ts`
 (`selectCompletionStatus`) makes ONE holistic decision from all
 available signals - the tail verdict (`classifyTail`), the live
@@ -287,9 +299,10 @@ both error paths carry a `kind` and derive title + advice from the
 one copy table (`copyForErrorKind`). Backend raw text goes in a
 by-default-collapsed detail section. The retry intent (REPLACE vs
 CONTINUE) is part of the verdict, and ONE retry dispatcher
-(`retryCompletion`) binds it; the live envelope's context-specific
-closure (e.g. the rate-limit captured-context re-run) takes
-precedence at bind time. The composer `.error-bar` still owns
+(`retryCompletion`) applies it; a live error's own context-specific
+retry closure (e.g. the rate-limit re-run that replays the captured
+context) takes
+precedence over the dispatcher's default when both exist. The composer `.error-bar` still owns
 non-exchange action errors (thread-load failures, attachment
 validation), but it now has a dismiss button; the turn's own outcome
 (round-limit stop, commit conflict) routes through the slot's live
@@ -309,8 +322,10 @@ The completion-status card is one of several "something is happening
   failures, pre-send guards. Has retry (when meaningful) and a
   dismiss button. Turn outcomes must NOT route here - they belong on
   the tail card.
-- **Slop notices** - per-rejected-attempt cards between the tail and
-  the throbber; transient by design (CRT animation, then unmount).
+- **Slop notices** - cards for each rejected attempt (output the
+  local quality checks refused), shown between the tail and the
+  throbber; transient by design (a quick fade-out animation,
+  then unmount).
   They deliberately coexist with the tail card during the window
   before a terminal error lands: they are storytelling about the
   failed ATTEMPTS, while the card explains the OUTCOME.
@@ -320,9 +335,9 @@ The completion-status card is one of several "something is happening
   thinking. Informational, not errors.
 
 The design invariant: at most one "what went wrong" card renders at
-the transcript tail (the arbiter guarantees this), and a DOM census
-in the chat logs warns if more than one status-card node ever
-materializes. The other surfaces can legitimately coexist with it - they answer different questions - but a failure must never produce
+the transcript tail (the arbiter guarantees this), and a DOM-count check
+in the app's console logs warns if more than one status-card node
+ever materializes. The other surfaces can legitimately coexist with it - they answer different questions - but a failure must never produce
 two competing explanations of the same thing. If surface stacking
 resurfaces in practice, the remaining piece is a toast treatment for
 action errors (see `docs/dev/planned-changes.md`).
@@ -372,8 +387,8 @@ segment-aware: `position` restarts per fork segment, so rows
 inherited from ancestor threads (`thread_id !== threadId`) keep their
 snapshot order at the head, and only the thread's own rows - the
 segment every buffered row belongs to - are sorted by `position`
-ascending (null positions sort to the tail, matching the slot the
-backfill sweep assigns them). On a thread with no fork ancestry every
+ascending (null positions sort to the tail, the same place the
+backfill sweep's position assignment leaves them). On a thread with no fork ancestry every
 row is "own", which reduces to the old whole-list sort. The `fetched`
 snapshot wins on duplicates (canonical state from the DB). Fast path
 for `buffered.length === 0`. Equal positions tie-break by `id` so the
@@ -403,14 +418,16 @@ order is deterministic.
   module three ways: `mergeMessagesById` keeps inherited prefix
   rows in resolver order and position-sorts only the own segment
   (positions restart per segment); the terminal commit accepts an
-  anchor user message owned by an ancestor's segment via
-  transcript membership (a shared-region regenerate streams into
-  a fork whose fork point IS the anchoring user row); and
+  anchor user message owned by an ancestor's segment when it is
+  a member of the resolved transcript (this happens when a
+  regenerate in a shared region streams into a fork whose fork
+  point IS the anchoring user row; see `./forking.md`); and
   response claims stay per-thread, so a parent and its fork can
   stream concurrently.
 - **User message editing**
   ([`./user-message-editing.md`](./user-message-editing.md)) - `runExchange` is called the same way for edit as for
-  regenerate; `supersededIds` carries the old range.
+  regenerate; `supersededIds` carries the ids of the user rows the
+  edit replaced.
   `replaceUserMessageContent` rides through the exchange context
   to the `commit_assistant_message` RPC, which inserts the new
   user message + deletes the old range atomically with the
@@ -459,9 +476,10 @@ future "simplification" back to a plain Map.
 about the NEXT turn, not residue from the current one. The subtle case
 is the rate-limit retry closure, which re-enters `runExchange` with the
 same ctx - and therefore hits `reset()` again - while the user sits
-watching a 429 back-off and types the very messages this feature exists
-to bank. Clearing there would eat them silently, with the cards
-vanishing from the transcript and no error to explain it. The drain is
+watching a 429 back-off and types the very messages this feature
+exists to bank. (Queued messages render as cards above the
+composer.) Clearing the queue there would eat them silently -
+the cards vanish from the transcript and no error explains it. The drain is
 the only thing that empties the array, and it does so immediately
 before persisting the rows. `tests/exchange-slot.test.ts` pins this.
 
@@ -476,7 +494,8 @@ this by adding an `await` between the two lines.
 ### Claim TTL vs heartbeat
 
 60s TTL with a 20s heartbeat gives three attempts per expiry
-window. Looser than `worker_leases` (45s / 20s) because chat
+window. Looser than the retired `worker_leases` system's 45s /
+20s because chat
 turns legitimately run longer than background agents on slow
 models. A crashed device frees its claim within 60s; the
 observer-side `claimNowTick` effect re-evaluates
@@ -504,17 +523,18 @@ elsewhere", disabling our own composer mid-turn.
 The `if (existingSlot?.sending) return;` guard at the top of
 `send()` blocks per-thread, not globally. A user on thread A
 which is mid-stream can switch to thread B and send there - both
-exchanges run in parallel against their own slots. Phase 2 of
-the refactor (plan history, if needed, is in the git history of
-`docs/dev/planned-changes.md`) intentionally removed the global
-serialization.
+exchanges run in parallel against their own slots. A later
+phase of the refactor intentionally removed the global
+serialization (the phase's plan history, if ever needed, is in
+the git history of `docs/dev/planned-changes.md`).
 
 ### Orphan-draft banner
 
 `selectThread`'s orphan check (`loadDraft` for a thread whose
 last message is a user row) used to be unconditional. Phase 2
 made it possible for our own `runExchange` to be actively writing
-to that draft right now, so the check is gated on
+to that draft right now (that refactor phase removed the global
+serialization), so the check is gated on
 `!exchangeStore.peek(id)?.sending`. Without that gate, the
 "Previous response was interrupted" banner appears under the
 user message during the response, then gets pushed to the bottom

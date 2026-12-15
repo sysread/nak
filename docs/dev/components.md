@@ -17,8 +17,8 @@ the criteria and a worked example.
 File: `src/components/Markdown.svelte`.
 
 Renders sanitized markdown into HTML via
-`src/lib/markdown.ts`'s `renderMarkdown`. The pipeline is `marked` →
-custom renderer (code fences, image stubs) → `DOMPurify` with an
+`src/lib/markdown.ts`'s `renderMarkdown`. The pipeline is `marked` ->
+custom renderer (code fences, image stubs) -> `DOMPurify` with an
 element/attribute allowlist. KaTeX is wired as a marked extension,
 so `$inline$` / `$$block$$` math renders inline.
 
@@ -81,12 +81,16 @@ Classic terminal bar spinner - cycles `- \ | /` on a 100ms
 reduced-motion fallback glyph live in `src/lib/ui/ascii-spinner.ts`;
 the component is the timer plus a `$state` counter.
 
-Picked over `<Scanner>` where the surface is a single character cell
-in a text row rather than a standalone waiting affordance, and over
-the `transform: rotate()` treatment the chat tool rows apply to their
-U+21BB glyph (`.tool-status.status-pending` in `styles.css`) because
-a rotating glyph that small reads as a shimmer - swapping the glyph
-outright changes the shape, which the eye catches at any size.
+Two alternatives were rejected for specific surfaces:
+
+- Over `<Scanner>` where the surface is a single character cell in
+  a text row rather than a standalone waiting affordance.
+- Over the `transform: rotate()` treatment the chat tool rows
+  apply to their
+  U+21BB glyph (`.tool-status.status-pending` in `styles.css`):
+  a rotating glyph that small reads as a shimmer, while swapping
+  the glyph outright changes the shape, which the eye catches at
+  any size.
 
 Two contracts callers must honor:
 
@@ -97,14 +101,16 @@ Two contracts callers must honor:
 - **Give it a fixed-width cell** if a label sits beside it. The
   component pins `--font-mono` and `width: 1ch` so the frames hold
   their column, but a caller that lets the cell size to content will
-  still shift on frames with different side bearings in a
-  non-Lekton fallback font.
+  still shift on frames with different side bearings if the
+  monospace font falls back to something other than Lekton (the
+  app's terminal font).
 
 Under `prefers-reduced-motion: reduce` (sampled once at mount) it
 renders a static ellipsis instead of starting the timer.
 
 Consumers: `Wiki.svelte`, in three places: the pending row of the
-librarian run's step list, the trailing "Working" tail row
+librarian run's step list ("librarian" = the wiki feature's
+reorganization agent; see `./wiki.md`), the trailing "Working" tail row
 (`src/lib/ui/librarian-run-tail.ts` decides when that shows), and the
 "running in the background" notice displayed when the in-flight lease
 is held by a run this strip didn't start. See
@@ -112,9 +118,10 @@ is held by a run this strip didn't start. See
 with `<SleepSpinner>` - see [`./memory.md`](./memory.md).
 
 `showsRunTail` guarantees the two spinners inside a step list are
-mutually exclusive - the tail appears only when the bottom row isn't
-already pending. Worth preserving for BOTH spinner species: two of
-either one above the other mount at different times, so they run out of
+mutually exclusive - the tail appears only when the bottom row
+isn't already pending. Worth preserving for BOTH spinner species:
+two of the same kind, stacked, mount at different times, so they
+run out of
 phase and the pair reads as a rendering bug.
 
 Deliberately NOT applied to the chat tool-call rows
@@ -128,20 +135,22 @@ fix to one strip - it wants its own decision.
 File: `src/components/SleepSpinner.svelte`.
 
 Three **Z's climbing a staircase** with a **brightness wave travelling
-up** them - the memory librarian's in-flight cue. Takes no props. On
-the nose for a subsystem whose two passes are named after sleep stages
-(deep-sleep for slow-wave, rem for REM); the wiki librarian shares the
+up** them - the memory librarian's in-flight cue. Takes no props.
+On
+the nose for a subsystem whose two passes are named after sleep
+stages (`deep-sleep` named for slow-wave sleep, `rem` for REM
+sleep); the wiki librarian shares the
 strip layout but not the conceit and keeps `<AsciiSpinner>`. That
 contrast is load-bearing - the glyph is how you tell at a glance which
 librarian a strip belongs to.
 
-Legible where the strip's old **pulsing ellipsis** was not, and the
+This design replaced the strip's old **pulsing ellipsis**, and the
 distinction is worth keeping straight: the ellipsis modulated one
 glyph's opacity uniformly, so nothing moved and the eye read it as
 static. Here the bright spot changes **position**, which reads as
 motion the way marquee bulbs do - even though no glyph ever changes
-shape. "Fading is what we removed" is therefore NOT an argument
-against this; uniform fading is.
+shape. The new spinner still fades, so "fading was the problem" is
+not the right way to describe the change; uniform fading was.
 
 **CSS keyframes, not the JS interval `<AsciiSpinner>` runs on.** A
 three-phase chase is what staggered `animation-delay` is for, and it
@@ -165,13 +174,15 @@ Three things in the stylesheet that look arbitrary and are not:
   `1ch` advance and the row keeps its height.
 - **Negative `animation-delay`s, in an order that looks wrong.** Peak
   brightness must travel upward, so peaks land at 0, D/3, 2D/3. An
-  element started `x` seconds in next peaks at `duration - x`, so the
-  offsets are 0, **-2D/3**, **-D/3** - which is why mid's delay looks
-  like it belongs to high. They are negative because a positive delay
+  For an element that joins the animation `x` seconds after the
+  cycle started, the next brightness peak comes at `duration - x`,
+  so the offsets are 0, **-2D/3**, **-D/3** - which is why the
+  middle glyph's delay looks like the top glyph's. They are negative because a positive delay
   parks the element at its base opacity until it elapses, showing as a
   visible settling-in on the first cycle.
-- **Opacity against the inherited color, never literal greys.** The
-  strip hands the spinner full text contrast on a pending row, and the
+- **Opacity against the inherited color, never literal greys.** On
+  a pending row the spinner inherits the row's full-strength text
+color; the
   same cascade tints settled rows with the accent or danger color.
   Hardcoded greys would ignore the active theme and flatten dark mode.
 
@@ -220,16 +231,20 @@ interface Props {
   current selection so Enter-on-open re-picks it.
 - Conventions mirror `TopicsFilter.svelte`: `open` state, button +
   popover binds, a document-level click-outside listener, and
-  component-scoped styles. The popover widens past the trigger
-  (`width: max-content`, capped) to fit the four columns.
+  component-scoped styles (the combobox family is the documented
+  exception to the global-styles convention - see the end of this
+doc). The popover widens past the trigger
+  (`width: max-content`, capped) to fit its four columns (model
+  name, capability badges, context pill, price pill).
 - Decision logic - the fuzzy matcher (`fuzzyMatch`), the filter/rank
   (`filterModelOptions`), and the per-row data (`capabilityChips`,
   `formatContextWindow`, `formatPricing`) - lives in
   `src/lib/ui/model-picker.ts` and is unit-tested in
   `tests/model-picker.test.ts`. The `.svelte` file owns only the
-  keyboard model, the open/close glue, and the markup.
+  keyboard interaction logic, the open/close glue, and the markup.
 - An off-catalog "current" option (a model no longer in the live
-  catalog) renders name-only - no badges or pills, since the snapshot
+  catalog) renders name-only - no badges or pills, since the
+  profile's stored snapshot of that model
   doesn't carry catalog capability/pricing data.
 
 Consumer: `Settings.svelte` (one per card in the Model profiles pane).
@@ -255,8 +270,10 @@ interface Props {
 }
 ```
 
-- Stripped-down sibling of `<ModelCombobox>`: **no** fuzzy-search input
-  (image models are few), so the keyboard model lives on the focusable
+- Stripped-down sibling of `<ModelCombobox>`: **no** fuzzy-search
+  input
+  (image models are few), so the keyboard interaction logic lives on
+  the focusable
   `<ul role="listbox" tabindex="-1">` itself rather than a search
   `<input>`. Arrow/Home/End move the highlight (mirrored to
   `aria-activedescendant`), Enter/Space selects, Escape closes (and
@@ -265,8 +282,8 @@ interface Props {
 - Decision logic - the structured option rows (`buildImageModelOptions`,
   `imageModelOption`) and the price label (`formatImagePrice`) - lives in
   `src/lib/ui/image-model-picker.ts`, unit-tested in
-  `tests/image-model-picker.test.ts`. The `.svelte` file owns only the
-  keyboard model, open/close glue, and markup.
+  `tests/image-model-picker.test.ts`. The `.svelte` file owns only
+  the keyboard interaction logic, open/close glue, and markup.
 - The synthetic off-catalog "current" option renders name + a `current`
   badge, pill collapsed (no catalog price to show).
 
@@ -293,8 +310,9 @@ interface Props {
 ```
 
 - Renders nothing when either token prop is missing. `totalTokens`
-  comes from the `messages.usage` JSONB column (sourced from Venice's
-  `usage` epilogue frame; absent on turns where usage wasn't
+  comes from the `messages.usage` JSONB column (sourced from the
+  final stream chunk the Venice provider appends its token-usage
+  totals to; absent on turns where usage wasn't
   reported). `contextWindow` is the thread's CURRENT profile's
   window, passed in by `AssistantBody` from the resolved
   `ModelProfile` - not
@@ -415,7 +433,8 @@ The detail panel renders in one of two views, per-call:
   schema (see `formatArgs` / `formatResult` on `ToolDef`).
   Long fields wrap, identifiers render as inline code, URLs
   linkify, and nested objects/array elements get bracket-path
-  section headers. the recipes tool (op=save) ships an override that
+  section headers. The `recipes` tool's save op ships an override
+  that
   surfaces the cooklang source as a labelled fenced block
   below the metadata; new tools can opt in the same way when
   the generic shape doesn't read well for their payload.
@@ -450,7 +469,8 @@ Reopening a conversation shows completed rows with status glyph
 only, no duration pill - historical latency wasn't worth the
 storage cost.
 
-Decision logic (the 4-source status tree, the live-vs-final
+Decision logic (the four-branch status tree - live success, live
+failure, replayed-success, replayed-failure; the live-vs-final
 duration pill, the args/result renderers that resolve view
 mode + per-tool formatter overrides, the activity-narration
 extractor that tolerates partial streaming JSON) lives in
@@ -474,7 +494,8 @@ that produced it (`Chat.svelte`'s `generated-image` message block).
 ```ts
 interface Props {
   threadId: string | null;  // thread to resolve the image within
-  filename: string;         // the orchestrator-minted filename (resolution key)
+  filename: string;         // the streaming orchestrator's minted
+                            // filename (resolution key)
   aspectRatio: string;      // CSS aspect-ratio for the placeholder box
 }
 ```
@@ -621,7 +642,8 @@ File: `src/components/ReasoningPanel.svelte`.
 
 Collapsible per-message reasoning/thinking panel rendered above the
 assistant body. Shows elapsed-ms and char-count pills during
-streaming; freezes on hand-off to the persisted card. Auto-collapse
+streaming; freezes when the streamed message is replaced by the
+persisted message row (the "hand-off"). Auto-collapse
 logic lives in `src/lib/ui/reasoning-panel.ts`. When open, a click
 anywhere on the block-quote body collapses the panel (and fires
 `onToggle` so the streaming parent latches manual control) - guarded by `clickShouldCollapse` (`src/lib/ui/collapse-click.ts`)
@@ -638,8 +660,8 @@ Composer-bar twin of the reasoning picker. Renders a trigger
 button + a popover menu of verbosity levels from
 `src/lib/ui/verbosity.ts`. Unlike ReasoningPicker (hidden outright
 for non-reasoning models) it is always shown and always enabled:
-strict backends that reject the `text.verbosity` knob are recovered
-server-side per request (see [Chat](./chat.md), Verbosity).
+when a strict backend rejects the `text.verbosity` knob, the
+server recovers that request (see [Chat](./chat.md), Verbosity).
 
 Consumers: composer row in `Chat.svelte`.
 
@@ -647,9 +669,11 @@ Consumers: composer row in `Chat.svelte`.
 
 File: `src/components/AskUserCard.svelte`.
 
-In-chat question card surfaced when the function-side round
+In-chat question card surfaced when a tool-calling round on the
+edge function
 suspends on an `ask_user` tool call. Renders the question,
-available options, and fires the answer envelope on selection.
+available options, and sends the answer payload (the message
+envelope carrying the chosen option) on selection.
 
 Consumers: `Chat.svelte` (in the message list while a question is
 pending).
@@ -697,8 +721,9 @@ Consumers: drawer tab lists in `Chat.svelte`.
 File: `src/components/TopBarActions.svelte`.
 
 Per-section action cluster in the top bar (new conversation +
-digest on Chats; changelog / librarian / sweeps on the other
-tabs). Renders a merged icon-button group on desktop and
+the daily-digest report on Chats; the changelog panel, the
+librarian run, and the maintenance sweeps on the other
+tabs - see `./wiki.md` and `./memory.md`). Renders a merged icon-button group on desktop and
 collapses into a single overflow ("...") menu at the 720px
 mobile breakpoint. An action marked `pinned: true` stays out
 of the mobile collapse as its own always-visible button
@@ -721,8 +746,9 @@ Consumers: drawer header in `Chat.svelte`.
 File: `src/components/DiagnosticPills.svelte`.
 
 Bottom-right glance column (and mobile drop-up twin) of
-diagnostic status pills: recall, intuition, bias, samskara
-mood, intents. One registry (`src/lib/ui/diagnostic-pills.ts`)
+diagnostic status pills: recall (see `./context-recall.md`),
+intuition, bias, samskara mood (see `./samskara.md`),
+intents. One registry (`src/lib/ui/diagnostic-pills.ts`)
 drives both surfaces.
 
 Consumers: `Chat.svelte`.
@@ -750,7 +776,9 @@ Consumers: `Chat.svelte`.
 File: `src/components/LogsDrawer.svelte`.
 
 Right-edge slide-out drawer of diagnostic breadcrumb logs,
-fed by the edge-to-main log relay. Renders entries from
+fed by the relay that forwards edge-function logs to the
+browser (see `./logging.md`, "Edge-to-main relay"). Renders
+entries from
 `app.logs`.
 
 Consumers: `Chat.svelte`.
@@ -870,8 +898,8 @@ Records section at the bottom of the Cookbook detail pane, below
 History: the recipe's dated cooking log with an add/edit form,
 date/tag/outcome filters, cross-recipe semantic search whose hit
 clicks navigate the detail pane (with scroll-highlight), single and
-zip export, and the offline degradation over a per-recipe retention
-map.
+zip export, and offline behavior that varies by how long each
+recipe retains data (the per-recipe retention map).
 
 Consumers: `Cookbook.svelte`.
 
@@ -915,7 +943,8 @@ Consumers: `DiagnosticPills.svelte`.
 File: `src/components/CohortPanel.svelte`.
 
 Panel showing samskara fire cohorts: which samskaras fired on a
-given turn, with their scores and the substrate they matched
+given turn, with their scores and the raw per-turn observation
+text (the substrate) each matched
 against.
 
 Consumers: `DiagnosticPills.svelte` (via the samskara pill's
@@ -931,8 +960,12 @@ detail view).
 - **SVG inline, not separate icon system.** Each icon is an inline
   `<svg>` matched to the surrounding stroke/size conventions. No
   icon library.
-- **Styles global.** Components do not ship `<style>` blocks; CSS
+- **Styles global, with one documented exception.** Most
+  components do not ship `<style>` blocks; CSS
   lives in `src/styles.css` under feature-scoped selector prefixes
   (`.md`, `.scanner`, `.context-ring`, `.reasoning-picker`,
   `.tool-calls`, etc.). Keeps the tree small and makes theme
-  tokens (`var(--accent)`, etc.) consistently available.
+  tokens (`var(--accent)`, etc.) consistently available. The
+  combobox family (`ModelCombobox`, `ImageModelSelect`,
+  `TopicsFilter`) ships component-scoped styles instead - its
+  row-grid layout is local to those three files.

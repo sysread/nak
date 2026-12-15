@@ -1,9 +1,11 @@
 # Topics
 
 Server-side curation unit that tags each thread with a short flat
-set of topic strings, plus the drawer UI that uses those tags to
-filter the conversation list. The tagging runs in the venice edge
-function; there is no browser-side tagging code.
+set of topic strings, plus the drawer UI (the side panel listing
+the user's conversations) that uses those tags to
+filter the conversation list. The tagging runs in the venice
+edge function (the Supabase edge function named for the Venice
+AI provider); there is no browser-side tagging code.
 
 Two sibling units do the same job for the other drawer surfaces:
 
@@ -19,22 +21,30 @@ helper. Differences are noted in the subsections.
 
 ## Role in the app
 
-When a thread accumulates a terminal assistant message past
-`last_topics_msg_id`, the thread-topics unit claims it, asks the
+When a thread accumulates a new final (terminal) assistant
+message past
+`last_topics_msg_id`, the thread-topics unit claims the row (a
+"claim" = stamping claim-holder + expiry columns so no other
+worker works the same row; the columns are in Data model below),
+asks the
 fast model (`z-ai-glm-5-3-flash`, hardcoded in the
-agent module) for 1-4 short topic tags (with the user's existing
-topic vocabulary inlined for normalisation), and writes the result
-back via a claim-guarded RPC. The drawer's `[Topics ▾]` dropdown
+agent module) for 1-4 short topic tags (the user's existing
+topic tags are pasted into the prompt so the model reuses the
+user's wording instead of inventing new strings), and writes the
+result
+back via a claim-guarded RPC. The drawer's `[Topics]` dropdown
 reads the per-user vocabulary on mount and after a tag-update
 arrives via the realtime channel; selecting one or more topics
 narrows the conversation list via a `topics &&` overlap predicate.
 
-Two drivers run the unit (same shape for all five curation units):
+Two drivers run the unit (the same shape as all six curation
+units - threads, memories, recipes, summary, auto-title, rechunk;
+see `./summaries.md` and `./auto-title.md`):
 
 - **Chat-turn tail** - `curateOnTurnTail(admin, userId)` fires from
   `getStreamingResponse.ts`'s `waitUntil` tail on every completed
   turn, per-unit drain cap 3. Thread topics runs second in the
-  walk, after auto-title.
+  walk's fixed unit order, after auto-title.
 - **Hourly curation sweep** - the `/curation-sweep` route (pg_cron
   job `nak-curation-sweep`, minute 57) runs `runCurationSweepTick`
   cross-user via the SECURITY DEFINER `*_sweep` claim RPCs,
@@ -67,7 +77,7 @@ threads tagged with either.
   owns only what is genuinely framework-specific: prop wiring,
   `$state` / `$derived` declarations, DOM refs, the document-level
   click/key listeners, and the markup. Every UI-behavior decision
-  is composed in from the primitives module.
+  is imported from the primitives module.
 - `src/lib/ui/topics-filter.ts` - pure UI-behavior primitives for the
   topic filter. `computeOptions(topics)`, `labelFor(topic)`,
   `isUntagged(topic)`, `selectionAfterToggle(selected, topic)`,
@@ -77,7 +87,9 @@ threads tagged with either.
   `tests/topics-filter.test.ts` (plain vitest, no harness).
 - `src/screens/Chat.svelte` - owns `selectedTopics` /
   `topicsVocabulary` state, threads `selectedTopics` through the
-  three bucket fetches + search + window-fetch, refreshes the
+  three conversation-list fetches (pinned / live / archived
+  buckets) + search + the window-fetch that resolves a
+  search-hit thread, refreshes the
   vocabulary on the realtime `onUpdate` path when the row's topics
   changed.
 - `src/lib/supabase.ts` - the `topicsFilterClause()` helper, the
@@ -103,9 +115,10 @@ threads tagged with either.
   handler when the incoming row's `topics` differ from the
   existing copy.
 - **`$effect` watching `selectedTopics`** - refetches all three
-  buckets when the user changes the filter. Cursors reset because
-  the predicate changed.
-- **Outcome vocabulary** - each cycle returns a
+  buckets when the user changes the filter. This deliberately
+  resets the pagination cursors: the filter changed, so the old
+  cursor's position no longer means anything.
+- **Outcome values** - each cycle returns a
   `ThreadTopicsOutcome` (`empty-queue` / `tagged` / `claim-lost` /
   `empty-topics` / `error`). The drain loops keep claiming on
   `tagged` and `claim-lost` and stop on `empty-queue` /
@@ -127,13 +140,14 @@ threads tagged with either.
   overwrites `topics` rather than appending.
 - **`threads.topics_claim_holder`** + **`threads.topics_claim_expires`**
   - per-row claim columns, the sole mutual exclusion between the
-  two drivers. Same shape as summary / reflection; partial index on
+  two drivers. Same shape as the summary and reflection units; partial index on
   `topics_claim_holder is not null` keeps it tiny. Claim TTL is
-  `CURATION_CLAIM_TTL_SECONDS` (120s), shared by all five curation
+  `CURATION_CLAIM_TTL_SECONDS` (120s), shared by all six curation
   units.
 - **GIN index `threads_topics_gin_idx`** - backs the `topics &&`
   overlap predicate the drawer uses to filter the conversation
-  list. RLS narrows reads per user implicitly.
+  list. RLS still narrows each user's reads (the RPCs run as
+  definer, but the drawer's own list queries run as the user).
 
 ## Contracts
 
@@ -148,8 +162,8 @@ threads tagged with either.
   fetched in the same round trip so the agent can normalise without
   a second SELECT. Eligibility excludes threads still on the
   `'New conversation'` placeholder (auto-title runs first).
-  `p_user_id` is the b-strict escape hatch for the service-role
-  caller.
+  `p_user_id` names the user explicitly (the service-role caller
+  has no per-user auth context, so the user must be passed in).
 - `claim_next_thread_for_topics_sweep(holder, ttl)` RPC - SECURITY
   DEFINER cross-user variant; returns `user_id`, and its vocab CTE
   scopes to the candidate row's owner so the model sees that user's
@@ -158,7 +172,8 @@ threads tagged with either.
   p_user_id)` RPC - only writes if
   `topics_claim_holder = $me AND topics_claim_expires > now()`.
   Does NOT bump `updated_at` (tagging is a side-effect; bumping
-  would re-promote the thread in the drawer).
+  it would jump the thread to the top of the drawer, which sorts
+  by `updated_at`).
 - `list_user_topics` RPC - returns the sorted vocabulary for the
   calling user as a jsonb object `{ topics: [{topic, count}],
   untagged }`. `count` is the per-topic tally the dropdown shows in
@@ -170,7 +185,10 @@ threads tagged with either.
   archived threads drops off the dropdown rather than showing "(0)").
   This is the one place threads diverge from the memory/recipe
   siblings, which have no archived dimension and count their whole
-  corpus. Empty `topics` on accounts where the agent hasn't run yet.
+  corpus. (In this RPC's result, an empty `topics` list means the
+  agent has not run for that account yet - a thread's `topics`
+  column can also be empty because the agent chose to emit
+  nothing.)
   The supabase-service wrapper parses it into a `TopicVocabulary` (see
   `supabase.ts`); the sibling `list_user_memory_topics` /
   `list_user_recipe_topics` RPCs return the same shape.
@@ -205,7 +223,9 @@ threads tagged with either.
 - **Logging** - the drivers emit progress and error breadcrumbs
   through `createEdgeLogger(userId, 'topics')` (siblings:
   `'memory-topics'`, `'recipe-topics'`), which reach the in-app
-  Logs drawer over the `logs:<userId>` Broadcast topic. See
+  Logs drawer over the `logs:<userId>` Broadcast channel (a
+  realtime channel - PostgREST calls channels "topics"; unrelated
+  to the tag strings this doc is about). See
   `./logging.md`.
 
 ## Gotchas
@@ -230,9 +250,8 @@ threads tagged with either.
   PostgREST operator is `ov` (array overlap, `&&`), which means
   at least one of the selected topics must appear in the row's
   array. `cs` (contains, `@>`) would require ALL listed topics
-  to be present. The UX decision (see the design discussion that
-  led to this feature) is OR, and the operator choice locks
-  that in.
+  to be present. The UX decision is OR (a filter should widen,
+  not require every tag), and the operator choice locks that in.
 - **Topic re-tagging is overwrite, not append.** Same shape as
   summary: a new terminal-assistant-message past
   `last_topics_msg_id` reopens the claim and the next pass
@@ -245,7 +264,8 @@ threads tagged with either.
   summary) mirrors the corresponding `agentModel(...)` entries in
   `src/lib/models/index.ts`. Change both together.
 - **The 120-message cap does not bound request size.** Thread
-  topics sends a transcript, and 120 turns of a tool-using thread
+  topics sends a transcript, and 120 messages (turns) of a
+  tool-using thread
   (search dumps, article bodies, file reads) blew past the serving
   backend's real ceiling: `context_length_exceeded`, "maximum
   context length is 128000 tokens ... your prompt contains 131949
@@ -255,10 +275,11 @@ threads tagged with either.
   `completeOverThreadSlice` (`_curation_helpers.ts`), shared with
   summary: message cap, then per-row excerpting (tool results at 2k
   chars, prose at 8k), then a middle-out drop until the estimate
-  fits `CURATION_INPUT_TOKEN_BUDGET` (64k, deliberately half the
-  smallest observed ceiling because the 4-chars-per-token estimate
-  is optimistic for JSON), then one halved-budget retry if the
-  backend rejects it regardless. The newest message always survives
+  fits `CURATION_INPUT_TOKEN_BUDGET` (64k - deliberately half
+  the smallest context ceiling observed on the serving backends,
+  because the 4-characters-per-token estimate undercounts JSON),
+  then one halved-budget retry if the backend rejects it
+  regardless. The newest message always survives
   so a pathological final turn can't wedge the queue.
 
 ## Memory topics
@@ -275,8 +296,9 @@ filter dropdown. Two pieces differ vs threads:
   (plus the claim columns) on `label` / `data` change - the same
   shape as the existing `clear_memory_embedding_on_change` trigger
   next to it. Confidence-only updates (bump / decay / reaffirm /
-  doubt) don't touch label or data, so they don't re-queue the row
-  - tags stay stable across volitional nudges the same way the
+  doubt - the confidence-adjustment operations) don't touch label
+  or data, so they don't re-queue the row
+  - tags stay stable across those adjustments the same way the
   embedding does.
 - **Prompt.** The model is asked to pick the SUBJECT AREA of a
   memory, not a summary of its assertion. "Allergic to shellfish"
@@ -293,8 +315,10 @@ The unit lives in
 `save_memory_topics_if_claimed` /
 `clear_memory_topics_claim` / `list_user_memory_topics`. This
 queue's writers are mostly server-side (reflection on chat-turn
-tails; rem / deep-sleep on cron), so the hourly sweep matters more
-here than for threads - a 3am rem consolidation would otherwise
+tails; rem / deep-sleep - the memory librarian's two scheduled
+passes - on cron), so the hourly sweep matters more
+here than for threads - a 3am memory consolidation would
+otherwise
 leave rows untagged until their owner next converses. The UI is
 `src/components/MemoryList.svelte` (which mounts the same
 `TopicsFilter.svelte` the conversation drawer uses) backed by
@@ -336,7 +360,9 @@ pieces differ vs the other two surfaces:
   and NEW rows instead of naming a column subset, so a new column is
   covered for free. The safety mask: before comparing it copies
   NEW's async-pipeline bookkeeping columns onto OLD, so churn
-  confined to them reads as "no change." That covers this pipeline's
+  confined to them reads as "no change" - call it the safety
+  mask: bookkeeping columns are excluded from the change
+  comparison. That covers this pipeline's
   own topic columns (otherwise `save_recipe_topics_if_claimed` would
   re-queue the row it just tagged - the recursion guard) and the
   embeddings backfill's `embedding*` columns (an embed compute/claim is
@@ -346,8 +372,9 @@ pieces differ vs the other two surfaces:
 
 - **Cap is 1-6 instead of 1-4.** Recipes legitimately span four
   dimensions - primary ingredients, cuisine, course, technique - and the thread cap was forcing the model to drop cuisine or
-  course on multi-dimensional dishes ("chicken tikka masala" wants
-  chicken + indian + curry + dinner). Six lets all four dimensions
+  course on multi-dimensional dishes ("chicken tikka masala"
+  wants chicken + indian + curry + dinner + masala + main - six,
+  which the 1-4 cap cannot hold). Six lets all four dimensions
   land plus a second headline ingredient on dual-protein dishes.
   The cap lives in `MAX_RECIPE_TOPICS` in
   `supabase/functions/venice/agents/recipe_topics.ts`.
@@ -367,8 +394,8 @@ Filter wiring. Recipe topics are applied client-side in
 (`loadRecipes` pulls up to 200 rows into `cookbook.recipes`), so a
 client-side predicate narrows the All / Upcoming / Favorites
 buckets AND the search-results bucket uniformly without a second
-round trip. Server-side filtering on `searchRecipes` would add
-scope for no perceptible perf win at recipe scale. The same
+round trip. Server-side filtering on `searchRecipes` would add code to
+maintain for no perceptible perf win at recipe scale. The same
 predicate (real-topic overlap + `(untagged)` sentinel for empty
 arrays) matches the helper used on the other two surfaces.
 

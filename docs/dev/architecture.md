@@ -1,18 +1,20 @@
 # Architecture
 
-Nak is a Supabase-powered PWA. The browser shell renders the UI and
+Nak is a Supabase-powered PWA - a self-hosted AI chat app whose
+data lives in your own Supabase project. The browser shell renders the UI and
 owns user-triggered single-action work (composer send, rename,
 settings change, attachment upload). Long-lived correctness-critical
 work - streamed chat turns, tool dispatch, embedding backfill,
 attachment expiry - runs server-side in Supabase edge functions, which
-hold the project-global Venice key and persist their own writes. Both
+hold the project-global Venice API key (Venice is the AI API
+provider) and persist their own writes. Both
 halves write to the same Supabase tables; the split is by
 production-path ownership, not by which table each side touches (see
 "Production-path ownership" below).
 
 This page frames the top-level pieces - the boot flow, the phase
 state machine, the data layer, the Venice adapter, the
-background-job model, and the row-ownership split - so individual
+background-job model, and the production-path ownership split - so individual
 feature docs have a shared vocabulary to refer back to.
 
 ## Framework and build
@@ -34,7 +36,7 @@ feature docs have a shared vocabulary to refer back to.
 `src/lib/state.svelte.ts` is the facade (`$lib/state.svelte`) over
 `src/lib/app-state/` - `root.svelte.ts` holds the single reactive `app`
 object every screen reads, `settings.ts` the setters / persistence /
-server-blob hydration, and `lifecycle.ts` the phase transitions and
+hydration of the server-synced settings blob, and `lifecycle.ts` the phase transitions and
 service construction. Three phases:
 
 ```text
@@ -52,7 +54,7 @@ service construction. Three phases:
   until the Supabase session lands.
 
 `activate(config)` is the load-bearing transition: it stores the
-config, news up the services, seeds the settings defaults, and
+config, instantiates the services, seeds the settings defaults, and
 flips phase to `unlocked`. Sign-out doesn't leave `unlocked` - the screen renders `<Auth />` until the next sign-in - so there's
 no separate "locked" phase any more. `resetForSignOut()` clears the
 in-memory profile/system-prompt state so the previous account's
@@ -74,7 +76,7 @@ in until the user explicitly signs out or the refresh token
 expires.
 
 `src/lib/session.ts` keeps a tab-scoped pointer to the
-last-active thread in `sessionStorage` so a refresh re-opens the
+last-active thread id in `sessionStorage` so a refresh re-opens the
 same conversation. Cleared on sign-out by the `signOut()` handler
 in Chat.svelte; the localStorage config stays so signing back in
 re-uses it without going through Setup.
@@ -83,7 +85,8 @@ The full writeup lives in `./auth-session.md`.
 
 ## Data layer - SupabaseService
 
-`src/lib/supabase.ts` is the single class every UI and agent uses to
+`src/lib/supabase.ts` is the single class every UI surface and
+background agent uses to
 hit the user's Supabase project - a **facade** (~1.5k lines) whose
 methods delegate one-for-one to per-domain slice modules. Scope
 covers auth, settings, the Venice edge-function proxies, threads,
@@ -147,8 +150,10 @@ modes covered:
   which trips "Not the same number of function calls and responses".
 - Mid-conversation partial fan-in - an `asst_with_tool_calls` whose
   tool block is short by one or more results, followed eventually
-  by another user/assistant turn. Same fan-in error as above, just
-  buried in the transcript instead of at the end. Arises when the
+  by another user/assistant turn. (Fan-in: the tool-call block and
+  its results must arrive as a matched set.) The failure is the
+  same call-count mismatch as above, just buried in the transcript
+  instead of at the end. Arises when the
   chat-loop crashed (or the device went offline) between persisting
   some-but-not-all tool rows and persisting the assistant follow-up.
 
@@ -156,15 +161,17 @@ The walk visits every `asst_with_tool_calls`, reads the consecutive
 tool block that follows, fills in synthetic rows for any
 unanswered `tool_calls[].id`, and inserts a recovery assistant
 whenever the resulting tool block runs into a non-assistant message
-(or end of conversation). It's naturally idempotent - a previously-
-healed conversation walks to fully-resolved tool blocks on every
-pass, so no new rows fire.
+(or end of conversation). It's naturally idempotent - a second pass over an
+already-healed conversation finds every tool block complete and
+inserts nothing.
 
 Synthesized rows carry `synthetic: true` (TS-only - never written
 to the DB) and a `RECOVERY_MARKER` HTML comment in their content.
 The marker lets the chat-loop's persistence path tell synthetic
 rows from real ones; the model treats the comment as scratch
-(same trick the intuition-think and opening-recall blocks use).
+(the same trick the intuition and context-recall priming blocks
+use - synthetic content the model reads but the persistence path
+ignores).
 
 False-positive posture: the walk only synthesizes when an
 `asst_with_tool_calls` has tool_call_ids missing from its
@@ -183,10 +190,11 @@ revisits and sends.
 
 The curation units' `condenseForCuration` (in
 `_curation_helpers.ts`, shared by summary and thread-topics)
-additionally trims its head/tail seam via `trimToCompleteTurn` /
-`trimToFirstUserOrSystem` from the same module: a long-thread
-split can otherwise leave a `tool -> user` boundary mid-array
-even on a healthy thread.
+additionally trims the split point via `trimToCompleteTurn` /
+`trimToFirstUserOrSystem` from the same module: when a long
+thread is split for curation, the cut can land between a tool
+result and the next user message, and these helpers move it to a
+complete-turn boundary.
 
 ## Schema conventions
 
@@ -238,8 +246,8 @@ Load-bearing patterns the schema uses repeatedly:
   claims carry all the mutual exclusion - and the old table plus
   its `acquire` / `heartbeat` / `release` RPCs have now been
   dropped from the schema. The only remaining "lease" concept in
-  the browser is the per-profile TTL-backed run-liveness watch for
-  manual/scheduled librarian UI affordances; it is unrelated to the
+  the browser is the per-profile TTL-backed run-liveness watch
+  that the manual and scheduled librarian buttons use; it is unrelated to the
   deleted worker-leases system.
 
 ## Venice adapter
@@ -251,8 +259,8 @@ through the `venice` edge function, which reads the shared key,
 talks to Venice, and relays the response. Embeddings are the
 exception: they run locally via `Supabase.ai.Session('gte-small')`,
 a native ONNX model pre-bundled in the edge-runtime image, with no
-Venice key or external API call. The browser never holds the key. The split between the browser-side wire shape and
-the function-side wire shape:
+Venice key or external API call. The browser never holds the key. The wire shape differs between browser and
+edge function:
 
 **Browser side** (`src/lib/venice.ts` and `src/lib/supabase.ts`):
 
@@ -260,22 +268,24 @@ the function-side wire shape:
   `StreamEvent`s (`text`, `reasoning`, `tool_call`, `usage`,
   `citations`, `guard_retry`, `tool_call_response`, `END`,
   control events). Internally posts to the venice edge function's
-  `/stream` route with a thread + anchor-message context,
+  `/stream` route with a thread id + anchor-message context (the message the
+stream is anchored to, for resume),
   subscribes to the `thread:<id>:stream` Broadcast channel, and
   yields the function-published event union. Used only by the
   main user-facing chat (`chat/loop.ts`).
 - `SupabaseService.decide(body)` - the beta decision-models relay
-  (`POST /decisions`): one `clef-api` call evaluates a JSON state
-  against typed questions and returns `{ model, answers, usage }`
+  (`POST /decisions`): one `clef-api` call (Nak's decision-model API route) evaluates
+  a JSON state against typed questions and returns `{ model, answers, usage }`
   verbatim. Used by the grocery section classifier
   (`src/lib/grocery-section-agent.ts`), a text-only call.
   The server-side agent fleets (reflection, samskara, curation, bias,
   the recall agents, and both wiki agents - autonomous and the
   per-article manual update - plus intuition's models) run inside the
   venice function and call Venice directly rather than routing through
-  this browser method. The old non-streaming chat relay
+  this browser method. (Retired.) The old non-streaming chat relay
   (`SupabaseService.complete` / venice/complete) was retired with the
-  classifier's migration - no browser caller needed a chat completion.
+  grocery classifier's move to the decision-models API - no
+browser caller needed a chat completion.
 - `SupabaseService.embed(req)` - per-query vector. Routes through
   venice/embed.
 - `SupabaseService.extractText(file, filename)` - multipart upload
@@ -292,7 +302,8 @@ Venice base URL; the function does.
 
 **Function side** (`supabase/functions/venice/`):
 
-- `/stream` - the streaming round chain. Owns tool dispatch, output
+- `/stream` - the streaming round chain (one model call plus
+its tool dispatches, looped). Owns tool dispatch, output
   guards, persistence, retry/control-channel fan-out. See
   [Streaming and tool dispatch in the venice edge function](./chat.md).
 - `/embed`, `/text-parser`, `/usage`, `/models`,
@@ -300,8 +311,9 @@ Venice base URL; the function does.
   built-in `Supabase.ai.Session('gte-small')` (local ONNX inference,
   no Venice key); the rest relay to Venice.
 - `/backfill` - service-role-only, the embedding backfill cron
-  target; acks immediately and drains detached (same shape as the
-  sweep routes).
+  target; acks immediately and drains the backlog in the
+  background (the same shape as the
+  sweep routes - the cron-driven jobs described below).
 
 See [`../../supabase/functions/README.md`](../../supabase/functions/README.md)
 for the function-side layout and the Deno-island duplication stance.
@@ -317,8 +329,8 @@ Web-search is configured via `venice_parameters.enable_web_search`.
 The main chat loop maps the user's `webSearchEnabled` boolean to
 `'on'` or `'off'` (not `'auto'` - `'auto'` leaves too many "I can't
 access the internet" refusals on the table). Background agents
-hardcode `undefined` on their requests so recall never inflates
-search costs.
+omit their requests' recall field (set it to `undefined`) so
+context recall never inflates search costs.
 
 ## Background-job model
 
@@ -326,14 +338,14 @@ There are no browser Web Workers and no browser background
 jobs. Every background job satisfies the rule the
 de-browser-background-jobs migration set out: **a job that is
 not UI-scoped or ongoing-chat-scoped must not depend on a
-browser tab being open.** The fleet runs server-side in the
+browser tab being open.** Every background agent (the agent fleet) runs server-side in the
 venice edge function on two kinds of trigger:
 
 - **Chat-turn tail** - `getStreamingResponse` registers a
   sequential curation -> samskara chain under
   `EdgeRuntime.waitUntil` after each completed turn. The tail
   is the low-latency driver for work the user notices
-  in-session: thread titles, samskara mints. Reflection is
+  in-session: thread titles, samskara record creation. Reflection is
   deliberately NOT in the chain - memory formation is
   sweep-only so it keeps a fixed, predictable cadence (see
   `memory.md`).
@@ -341,7 +353,7 @@ venice edge function on two kinds of trigger:
   function route, as the catch-up and maintenance drivers.
   The minute ladder: embed backfill `* * * * *` (every minute, up
   from `*/5` for the gte-small migration drain), bias `:03`, wiki
-  `:07`, samskara reap `:13`, rem + wiki-records `:17`, samskara
+  `:07`, samskara reap `:13`, rem (one of the two memory-librarian passes) + wiki-records `:17`, samskara
   sweep `:23`, reflection `:27`, intent-employment `:33`,
   librarian + recipe-image GC `:37`, fork-gc `:43`,
   deep-sleep `:47`, conversation digest `:53`, curation `:57`;
@@ -353,22 +365,24 @@ is the per-row claim columns ("Claim-RPC pattern" above) - no
 leases, no locks.
 
 What the browser still owns is UI-scoped: the mood pill, the
-Intuition / Recall / Bias diagnostics modals, and the end-of-turn
-samskara substrate stub write. The priming layers themselves
+Intuition / Recall / Bias diagnostics modals, and the stub row
+that reserves the samskara write at end of turn. The priming layers themselves
 (intuition, context recall, the samskara cosine fire + compound read,
 the bias appendix) moved into `getStreamingResponse`'s priming stage so
 they survive a disconnect; the browser only renders their feedback off
-the priming events the function publishes. On top of the deterministic
-fuses (cold / mood-shift / 8-round / 1-hour), a decision-model gate
-(`venice/priming/pivot-gate.ts`, one `clef-api` noul per eligible
-turn) fires a refresh on semantic topic pivots (`'pivot'` trigger)
-and vetoes a round-fuse refresh when the cache still informs; it
-fails open to the deterministic verdict and never extends the
-pre-round ceiling. See `docs/dev/plans/priming-pivot-gate-plan.md`.
+the priming events the function publishes. (A fuse is a condition that forces a priming refresh.) On top of
+the deterministic fuses (cold / mood-shift / 8-round / 1-hour), a
+decision-model gate (`venice/priming/pivot-gate.ts`) fires a
+refresh when the conversation's topic pivots semantically, and
+vetoes the round-fuse refresh when the cached priming content is
+still relevant. The gate makes one `clef-api` decision call per
+eligible turn. When the call fails, the gate falls back to the
+deterministic verdict and never extends the turn's round limit. See `docs/dev/plans/priming-pivot-gate-plan.md`.
 
 A representative server agent:
 `supabase/functions/venice/agents/reflection.ts` fires from the
-completed-chat-turn tail, reads one day-gate-eligible thread,
+completed-chat-turn tail, reads one thread that passes the daily eligibility gate (see
+`./memory.md`),
 and calls the memory tools via a headless tool loop to update
 long-term memory. Covered in `./memory.md`. The samskara
 formation pipeline (`agents/samskara.ts`, dual tail + sweep
@@ -386,7 +400,7 @@ Three categories of work:
 
 1. **User-triggered single-action work - browser owns.** Composer
    send, thread rename, recipe edit, settings change, manual
-   attachment upload. The production path is one click → one
+   attachment upload. The production path is one click -> one
    INSERT/UPDATE. A tab crash mid-click is "user retypes"; there
    is no state machine to recover, so the work doesn't need a
    runtime that outlives the trigger.
@@ -423,7 +437,7 @@ turn:
 | Row | Writer | Production path |
 | --- | --- | --- |
 | `messages` (role=`user`) | Browser | Composer send |
-| `messages` (role=`user`, status=`draft`) | Browser | Fork-and-edit handler inserts a draft row |
+| `messages` (role=`user`, status=`draft`) | Browser | The fork-and-edit flow (see `./user-message-editing.md`) inserts a draft row |
 | `messages` (role=`user`, draft promotion) | Browser | `promoteDraftMessage` UPDATE clears status to null on send |
 | `messages` (role=`user`, edit replacement) | Function | `commit_assistant_message` RPC inserts via `p_replace_user_message_content` |
 | `messages` (role=`assistant`) | Function | Venice stream completion via `commit_assistant_message` |
@@ -457,8 +471,8 @@ browser writes manual-rename because it owns the inline-rename
 UI. Writer-of-record is a property of the production event, not
 the column.
 
-**Heuristic for new work.** Ask "could a tab close lose this and
-that be a correctness problem?" If yes, it belongs function-side.
+**Heuristic for new work.** Ask: if the tab closed, would losing this state be a correctness
+problem? If yes, it belongs function-side.
 If no, browser is fine.
 
 See `supabase/functions/README.md` for the function-side
@@ -500,8 +514,8 @@ each one changed how we judge a refactor.
   audit the source runtime for fossils.** The migration can be
   complete on the destination side while the source keeps parallel
   copies of types, constants, and guards that silently diverge.
-  Knip cannot catch "used only by dead code" chains - trace them
-  manually. Detection signal: a file whose docstring claims a
+  Knip (the unused-export detector) cannot catch "used only by dead
+code" chains - trace them manually. Detection signal: a file whose docstring claims a
   concern the other runtime now owns, with a single production
   import.
 - **Not every long block should be extracted.** A block deeply
@@ -523,5 +537,5 @@ each one changed how we judge a refactor.
 - `./auth-session.md` - the full session lifecycle picture.
 - `./embeddings.md` - the server-side embed backfill and the
   claim-RPC pattern in its canonical form.
-- `./memory.md` - reflection, a server-side counterpart that
-  fires from the edge function's chat-turn tail.
+- `./memory.md` - reflection, the memory-writing job that fires
+  from the edge function's chat-turn tail.

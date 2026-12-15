@@ -4,13 +4,17 @@
 
 Per-message file attachments - queued in the composer, the original
 bytes stored in the private `attachments` Storage bucket, surfaced to
-Venice chat requests as signed URLs (images) or fenced extracted text
-(documents). Images are compressed in the browser on upload so they land
-small at the source; attachments then persist until the user deletes them
-from the Artifacts tab (there's no timed expiry sweep).
+chat requests as signed URLs (images) or fenced extracted text
+(documents) for the Venice AI provider the `venice` edge function
+calls. Images are compressed in the browser on upload so the stored
+object is small from the moment of upload; attachments then persist until the user deletes them
+from the Artifacts tab (there is no timed expiry sweep; the timed
+  expiry system was retired - see the "Retired: scheduled attachment
+  expiry" block in `supabase/schema.sql`).
 
-PDFs additionally get their leading pages **rasterized in the browser at
-upload time** into `message_attachment_pages`, so the model can LOOK at a
+PDFs additionally get their leading pages **rasterized in the browser
+at upload time** to JPEGs, one row per page in
+`message_attachment_pages`, so the model can LOOK at a
 page via `analyze_pdf_page` when the text layer isn't enough (a scan, a
 chart, a signature). See "PDF page rendering" below.
 
@@ -25,7 +29,7 @@ covers the attachment-specific pieces.
   `page_count` column) + RLS, the `message_attachment_pages` child table +
   RLS, and the `attachments` bucket + its `storage.objects` policies. (The
   old timed expiry sweep RPCs + cron are retired - see the "Retired:
-  scheduled attachment expiry" block.) `list_orphan_attachment_objects`
+  scheduled attachment expiry" block in `supabase/schema.sql`.) `list_orphan_attachment_objects`
   anti-joins BOTH tables - see Gotchas.
 - `src/lib/pdf-pages.ts` - the browser PDF rasterizer: `renderPdfPages`
   (dynamic-imports pdf.js, renders the leading pages to JPEG blobs with a
@@ -39,10 +43,12 @@ covers the attachment-specific pieces.
   that reads one page row, inlines its bytes, and runs a vision sub-call.
 - `supabase/functions/venice/tools/_vision.ts` - shared by `analyze_image`
   and `analyze_pdf_page`: `attachmentObjectAsDataUrl` (bucket bytes ->
-  base64 data URL) and `askVision` (primary vision model + one permissive
-  fallback, each attempt bounded by a per-attempt abort so a hung
-  upstream degrades to the fallback rather than hitting the turn's wall
-  deadline).
+  base64 data URL) and `askVision` (a primary vision model plus one
+  fallback with permissive output parsing - it retries malformed
+  model output rather than failing the call; each attempt is
+  bounded by a per-attempt abort so a hung
+  upstream degrades to the fallback rather than hitting the turn's
+  wall-clock deadline).
 - `src/lib/attachments.ts` - pure helpers: size validation,
   `isConsumableBy` predicate, base64 helpers (composer-side, in-memory),
   canvas-based `compressImage` (the shared upload/generate compressor - caps the long edge AND walks a quality/dimension search toward
@@ -93,8 +99,10 @@ covers the attachment-specific pieces.
 - `src/components/GeneratedImageCard.svelte` - the dedicated card for a
   `image` tool output, rendered as its own assistant bubble below
   the tool-call card. Resolves the image by filename
-  (`findImageByFilenameInThread`) with a bounded retry, shows a Scanner
-  placeholder sized to the image's aspect ratio until it lands, then
+  (`findImageByFilenameInThread`) with a bounded retry, shows a
+  `Scanner` placeholder (the app's animated "something is happening"
+  indicator; see `./components.md`) sized to the image's aspect ratio
+  until it lands, then
   delegates the render to `MessageAttachments`. See "Generated-image
   rendering" under Gotchas.
 - `src/lib/ui/generated-image.ts` - pure browser-side primitives for
@@ -140,7 +148,8 @@ covers the attachment-specific pieces.
   threads them through `toVeniceMessage` -> `buildUserVeniceContent`.
   The signed URLs never reach Venice itself: the `/stream` route's
   inline phase (`venice/inline-images.ts`) downloads each OWNED image
-  attachment service-role and swaps the part to a `data:` URI before
+  attachment with the service-role client and swaps the part to a
+  `data:` URI before
   the turn's rounds start, so Venice never fetches our URLs (a slow or
   erroring fetch used to 400 the whole turn - prod incident
   2026-11-02). Ownership is thread-scoped (the attachment id from the
@@ -245,7 +254,7 @@ guard, the prompt block, and the tool all lean on that invariant.
 | `position int` | Stable render order within the message. |
 | `filename text` | Original filename, preserved across expiry. |
 | `mime_type text` | MIME captured at upload time. |
-| `size_bytes int` | Original size; truthful post-expiry. |
+| `size_bytes int` | Original size; kept unchanged (not zeroed) when a manually deleted row shows the expired state. |
 | `storage_path text` | Object key in the `attachments` bucket; NULL once the object is deleted (expired). |
 | `extracted_text text` | Venice text-parser output; survives expiry. |
 | `expired_at timestamptz` | NULL while live; stamped when the object is deleted. |
@@ -304,9 +313,10 @@ parent - `messages.thread_id -> threads.user_id = auth.uid()`.
 - **Generated images never put base64 on the tool-result row**: the
   ~700KB base64 rides under `GENERATED_IMAGE_RESULT_KEY` and is stripped
   before `encodeToolContent`; the bytes reach the user via the bucket
-  upload on the round's assistant-with-tool-calls row (per-round, not at
-  terminal commit - so a same-turn the `recipe_photos` combo (op=attach) can resolve
-  the image by filename). Otherwise identical to uploads - same bucket,
+  upload on the round's assistant-with-tool-calls row. The upload is
+  per-round, not deferred to the terminal commit, so a same-turn
+  recipe-photos attach op (the `recipe_photos` combination tool) can
+  resolve the image by filename. Otherwise identical to uploads - same bucket,
   same RLS chain, same manual-delete path.
 - **`<thread_attachments>` system block**: built once per turn from
   `listAttachmentSummariesForThread` (metadata-only projection). Lists
@@ -360,7 +370,9 @@ parent - `messages.thread_id -> threads.user_id = auth.uid()`.
   to find a file in the conversation, then copies its bytes out of the
   `attachments` bucket into the persistent `wiki-record-files` bucket. So
   a chat attachment (user upload or image-tool output) can be
-  promoted onto a wiki record and outlive the 30-day attachment expiry.
+  promoted onto a wiki record, which keeps the bytes even if the
+  conversation is later deleted (the wiki-record-files bucket has
+  no expiry).
 - **Realtime**: `subscribeToMessages` echoes a `messages` INSERT without
   the joined attachments, so `Chat.svelte` fires a follow-up
   `listAttachmentsByMessageIds` for USER-role inserts and re-runs
@@ -412,7 +424,8 @@ parent - `messages.thread_id -> threads.user_id = auth.uid()`.
 - **`analyze_image`'s miss diagnostic is mime-aware on purpose.** Its
   lookup filters `mime_type like 'image/%'`, so a PDF in the thread misses
   and the naive message - "No image attachment named foo.pdf in this
-  thread" - is FALSE. That exact string is what taught the model that Nak
+  thread" - is FALSE. That exact string is what taught the model that
+  Nak (this app)
   cannot read PDFs: it reads as "the file is gone," so the model gave up
   and told the user so. The miss path now re-queries without the filter
   and, when the filename really is present, names the file's actual type
@@ -453,10 +466,14 @@ parent - `messages.thread_id -> threads.user_id = auth.uid()`.
   `messages` is ambiguous and PostgREST fails the whole query with "more
   than one relationship was found for 'messages' and 'threads'", so the
   select hints the FK constraint name:
-  `threads!messages_thread_id_fkey!inner(title)`. Any new sweep that adds
-  another `threads -> messages` cursor column inherits this - the hint is
+  `threads!messages_thread_id_fkey!inner(title)`. Any new feature that
+  adds
+  another `threads -> messages` cursor column inherits this - the hint
+  is
   what keeps the artifacts listing from regressing.
-- **Liveness is `storage_path`, not bytes.** Reads project `storage_path`
+- **Liveness is `storage_path`, not bytes.** "Live" means the
+  `storage_path` column is set, not that the object was checked.
+  Read queries select `storage_path`
   and mint signed URLs; a thread full of images no longer ships base64 on
   every open. See [`./file-storage.md`](./file-storage.md).
 - **Multipart boundary on text-parser**: `SupabaseService.extractText`
@@ -467,14 +484,14 @@ parent - `messages.thread_id -> threads.user_id = auth.uid()`.
 - **Canvas compression is main-thread**: `compressImage` (uploads) and
   `maybeDownscaleImage` (recipe photos) block while painting to a canvas.
   A worker/OffscreenCanvas path is rejected on purpose - Safari < 16.4
-  lacks the decode+encode it needs, and the composer ships to every modern
+  lacks the decode+encode OffscreenCanvas needs, and the composer ships to every modern
   browser. The bounded quality/dimension search keeps it a sub-second
   one-off on user action; acceptable.
 - **Extracted text outlives the object by design**: a year-old
   conversation with expired files still reads sensibly because
   `extracted_text` doesn't expire.
 - **Non-vision tier + image in history**: history replay skips images on
-  a non-vision tier silently (the model can't render them); the pre-send
+  a non-vision tier silently (the model cannot see them); the pre-send
   guard only judges the pending message, which is correct.
 - **No empty text part in a multimodal content array**:
   `buildUserVeniceContent` only emits the leading `{type:'text'}` part

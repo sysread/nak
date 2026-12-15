@@ -174,7 +174,7 @@ controls how much hidden thinking happens before the reply.
 
 When you ask the assistant to draw, paint, or render a picture, it
 calls an image-generation tool behind the scenes. The **Image
-generation** picker in Settings → AI chooses which Venice model that
+generation** picker in Settings -> AI chooses which Venice model that
 tool uses.
 
 - It's a single dropdown, not a per-profile setting - image generation

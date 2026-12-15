@@ -5,6 +5,35 @@ haven't started yet. Each entry captures enough context that the
 next session can pick it up cleanly without redoing the dead-end
 investigation that got it here.
 
+## Reader's key (samskara vocabulary)
+
+Most entries below reference the samskara system (Nak's
+instinct-forming feature - see `./samskara.md`). Its recurring
+terms, defined once here:
+
+- **Fire** - one retrieval of a stored claim into a reply. A
+  claim "fires" when the model actually used it that turn.
+- **Held rate** - of the claims that fired, how often their
+  influence stuck (the user engaged with the shaped reply rather
+  than rejecting it).
+- **Engagement rate** - of fired claims, how often the judge
+  (the outcome-evaluation step) confirmed the claim's situation
+  actually arose.
+- **Health** - a per-claim quality score on a 0-1 scale,
+  computed from held/engagement outcomes.
+- **Tier-1 / tier-2** - plain claims vs. compound claims (claims
+  grouped from multiple observations). Tier-2 was retired
+  2026-10-25.
+- **Substrate** - the raw per-turn observations claims are
+  formed from.
+- **Bars** - the similarity thresholds the dedup and clustering
+  steps compare against.
+- **p0** - the corpus-wide baseline compound-health percentile
+  used as an eviction floor.
+
+Entries older than a milestone use M4/M5/M6 as build-milestone
+labels.
+
 The bar for an entry: the work must have actual context worth
 preserving. A trivial idea ("add a button") doesn't belong here - just file an issue. This doc is for the cases where we burned real
 investigation cycles and the lessons learned are worth saving.
@@ -22,10 +51,10 @@ finds any removed entry by its heading.
 tool ships list / add / remove / update only. Revisit only with an
 explicit scoped design.
 
-`acquired_at` is a purchase log, and every existing stamp of it is
+`acquired_at` is a purchase log: every existing write to it is
 the user's own panel row tap. A model-callable purchase op would
 let the model fabricate purchase history ("I checked that off for
-you") and pollute the shopping-trip In-cart split mid-trip. If it
+you") and corrupt the shopping-trip In-cart view mid-trip. If it
 ever earns its keep, the defensible shape is narrow: allowed only
 inside an ACTIVE trip (mirroring `splitAcquiredForTrip`'s
 stamp rule, `src/lib/ui/grocery-list.ts`), phrased as "the user
@@ -64,7 +93,8 @@ whole-batch failures, which stopped occurring after the fleet moved
 to a more reliable model (~2026-08-20), leaving the model-omits-an-
 id shape untouched; and a retry re-judges the WHOLE thread, so the
 threads that retry - the hardest ones to judge - would be the ones
-re-scored up to three times. The per-fire evidence gate now blunts
+re-scored up to three times. The per-fire evidence gate (each use of a memory in a reply
+counts as evidence for it) now blunts
 the second objection (a retry no longer re-applies evidence), but
 the first stands on its own. Revisit only if whole-batch failures
 return, which the judge's `judged N/M` log line makes visible.
@@ -84,14 +114,17 @@ collapse) instead, so a rerank would only pay off if rewording-vs-
 sibling confusion measurably hurts the corpus - re-evaluate on
 rotation).
 
-**Oct 1 measurement - the correlation is flat.** First clean window
-after the reset (25 days, 1,139 genuine tests, concentration healthy
-at 16% top-5 share on 176 rows). Held rate by fire-score quartile:
+**Oct 1 measurement - the correlation is flat.** First clean
+window after the corpus reset (25 days, 1,139 genuine tests -
+real outcome judgments, not repeats; concentration healthy at
+16% top-5 share on 176 rows). Held rate (how often a fired
+memory's influence stuck) by fire-score quartile:
 72% / 71% / 67% / 73%. Engagement rate (the judge found the claim's
 situation actually arose) by within-turn rank on multi-round
 threads: 40% / 37% / 39% / 40% for ranks 1-2 / 3-5 / 6-8 / 9-11. The
-first says health does not predict holding, which is unsurprising
-while health sits in a 0.76-1.0 band. The second is the retrieval
+first says health does not predict holding - unsurprising
+while health sits in a narrow 0.76-1.0 band. The second is the
+retrieval
 signal, and it says that WITHIN the fired set, position carries no
 information about relevance: the top-ranked claim's situation is no
 more likely to arise than the eleventh's. What this does NOT say is
@@ -180,7 +213,8 @@ failed on outcome data:
 - The growth was a **backfill**, not runaway: tier-2 went live
   mid-June, burst 28 mints in its first two weeks over the
   accumulated co-fire graph, then decelerated (16 -> 5 -> 1 -> 0 ->
-  4 per week) - the deceleration predates the 08-08 cohort halving.
+  4 per week) - the deceleration predates the August 8 cohort cutoff (see the
+"Samskara cohort cutoff" entry below).
 - Tier-2 fires **outperform** tier-1: held rate 0.819 vs 0.785 on
   genuine tests, genuine-engagement rate 77% vs 21%, avg health
   0.897 vs 0.869.

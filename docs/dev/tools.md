@@ -2,7 +2,9 @@
 
 The tool-calling subsystem. One catalog of tool schemas organised
 into named toolboxes on the browser side, and one dispatch layer on
-the server side: the venice Supabase edge function runs every tool - chat-turn calls through `performToolCall`, background-agent calls
+the server side: the venice Supabase edge function (named for the
+Venice API provider; see `./architecture.md`) runs every tool -
+chat-turn calls through `performToolCall`, background-agent calls
 through the headless runner in `agents/_run.ts`. Every tool the
 model can invoke in any surface is declared here.
 
@@ -39,24 +41,28 @@ ownership" for the full browser-vs-function frame.
 
 `buildToolList` declares every static tool plus every connected MCP
 integration's tools on every request. There is no per-thread gate,
-no toggle meta-tool, and no composer picker. The toolboxes are
+no toggle meta-tool, and no picker in the chat composer (the
+message input bar). The toolboxes are
 grouping devices for the system-prompt catalog (reads listed first,
 writes grouped by area), not enablement switches.
 
 Why there is no wire-level gate: the serving backend (GLM 5.3 Flash
 via Venice) holds the model to the declared tool list and silently
-DROPS a call to a tool the request did not declare. The forensics
-line from `streamFromVenice` showed it plainly: ~950 completion
-tokens spent, zero reasoning tokens, an empty role frame + an empty
-`finish_reason=stop` frame, three attempts in a row, on a turn
-whose surviving reasoning said "Do recipe_update with full cooklang"
-while the cooking toolbox was off the wire. The system prompt lists
+DROPS a call to a tool the request did not declare. The forensics log line from `streamFromVenice` showed it plainly:
+three attempts in a row, each spending ~950 completion tokens,
+each with zero reasoning tokens, an empty role frame and an empty
+`finish_reason=stop` frame - on a turn whose reasoning (which had
+survived the context truncation) said "Do recipe_update with full
+cooklang" (the recipe format Nak stores), while the cooking
+toolbox was off the wire. The system prompt lists
 every tool by name (deliberately, for the prefix cache), so the
 model knows the write exists and sometimes calls it without
 toggling first - and a gate turns that into a failure the model
-cannot see and a temperature re-roll cannot fix. An earlier shape
-gated only the writes and the model passed over read tools rather
-than pay a toggle round-trip, answering from training data even
+cannot see and a temperature re-roll cannot fix. An earlier design
+gated only the writes: the model had to invoke a toggle meta-tool
+to switch a toolbox onto the wire before its tools worked. The
+model often skipped that round-trip and answered from training
+data even
 when the user asked what Nak remembered. Both failure modes come
 from the same place: the system prompt's state-free catalog names
 every tool, so the model believes what it reads. Declaring
@@ -95,13 +101,15 @@ Notable members (the full ordered list is `alwaysOnToolbox` in
   synthesized note from one store. The targeted, more-expensive
   drill-down tier above the deterministic `context` survey.
 - Direct reads across every store: `memory_search` / `memory_get`,
-  `conversation_search` / `conversation_get`, the wiki tool (op=search) /
-  the wiki tool (op=list) / the wiki tool (op=get) plus the wiki record reads `record_list` /
+  `conversation_search` / `conversation_get`, the wiki tool (one
+  tool with an `op` parameter covering search / list / get) plus
+  the wiki record reads `record_list` /
   `record_get` / `record_search`. The `*_get` trio (`memory_get` /
   `conversation_get` /
-  the wiki tool (op=get)) is the by-id drill-down behind the recall block's
-  `^N^` citations. (The Library and cookbook reads moved into their
-  combos - `docs` and `recipes` - whose list/get ops are read-only.)
+  the wiki tool's get op) is the by-id drill-down behind the recall block's
+  `^N^` citations. (The Library and cookbook reads are combined
+  tools now - `docs` and `recipes` - whose list/get ops are
+  read-only.)
 - `research_docs` - one-shot sub-completion whose system prompt
   bundles the user-facing doc corpus (`docs/user/`), answering
   meta-questions about Nak itself; returns `{answer, sources}`.
@@ -118,8 +126,8 @@ Notable members (the full ordered list is `alwaysOnToolbox` in
   markdown, capped at 32k chars with a `truncated` flag, plus a
   single self-citation so the page shows in the reply's sources
   panel. The split exists because the search pipeline is built
-  around queries and searches FOR a bare URL instead of reading
-  it. Read-only (no DB writes).
+  around queries: it can FIND a bare URL, but it cannot READ
+  one. Read-only (no DB writes).
   Deliberately absent from every agent toolbox - background agents
   have no reason to reach for live web data, and giving them the
   tool would burn search quota and pollute memories with scraped
@@ -168,25 +176,28 @@ surface lives in the always-on set above.
 - **`cooking`** - the `recipes` combination tool (list / get /
   save / delete - the browse ops are read-only but ride here), the
   photo combination tool (`recipe_photos` - attach / remove /
-  reorder / label behind one op enum), and the cooking-log record
-  (the cooking log rides the recipe_records combination tool:
-  list / get / search / create / update / delete - dated entries for
-  what happened when the
-  user cooked a recipe; the capture trigger rides this toolbox's
-  description, which is the catalog-visible surface). See
+  reorder / label behind one op enum), and the cooking log (the `recipe_records` combination tool:
+  list / get / search / create / update / delete - dated entries
+  for what happened when the
+  user cooked a recipe; the instruction telling the model when to
+  capture one lives in this toolbox's description, the part of the
+  catalog the model sees). See
   `./cookbook.md`.
 - **`grocery`** - the `grocery` combination tool (list / add /
-  remove / update): the grocery list and product catalog. remove is
-  un-planning only - the purchase verb stays the user's panel tap,
-  a boundary the toolbox description teaches the model (the
-  catalog-visible surface). See `./grocery-list.md`.
+  remove / update): the grocery list and product catalog. remove only un-plans an
+  item (marks it not-planned); marking a purchase happens only
+  through the user's tap in the grocery panel, a boundary the
+  toolbox description teaches the model. See `./grocery-list.md`.
 - **`memories`** - memory writes: `memory_save` (create, or edit by
-  id) / `memory_delete` plus the volitional levers (`memory_reaffirm`
-  / `memory_doubt` for graded confidence, `memory_relate` /
-  `memory_unrelate` for the memory graph). See `./memory.md`.
+  id) / `memory_delete` plus the volitional levers - the tools the model uses to adjust
+  memories deliberately (`memory_reaffirm`
+  / `memory_doubt` to raise or lower a memory's confidence in
+  steps, `memory_relate` /
+  `memory_unrelate` to manage the relation graph between
+  memories). See `./memory.md`.
 - **`wiki`** - the whole chat-driven wiki write surface.
-  Article save + delete (the wiki tool (op=save) - create without an id, or
-  rewrite by id; the wiki tool (op=delete)), the `wiki_librarian` delegation (a
+  Article save + delete (the wiki tool's save and delete ops - save creates without an
+  id or rewrites by id), the `wiki_librarian` delegation (a
   multi-round sub-agent for multi-article consolidations), and the
   full record write surface (`record_create` / `record_update` /
   `record_delete`, the file tools `record_file_attach` /
@@ -205,9 +216,12 @@ surface lives in the always-on set above.
   `./library.md`.
 - **`skills`** - the single `skills` combination tool: list / get /
   search / save / delete behind one `op` enum discriminator plus
-  flat per-op params. This is the FIRST combination tool in nak - every other toolbox member is a verb tool with its own schema - adopted on live calibration data (no tools-array cap below 512,
-  latency flat through ~69 tools, both discriminator forms
-  composing reliably under free choice). One tool cannot be split
+  flat per-op params. This is the FIRST combination tool in Nak - every other toolbox
+  member is a verb tool with its own schema. Adopted on live
+  calibration data: request sizes were tested with no cap through
+  512 declared tools, latency stayed flat through ~69 tools, and
+  both op-discriminator styles composed reliably when the model
+  chose freely among tools. One tool cannot be split
   across always-on and a write toolbox, so the reads ride inside
   it. Toolbox membership is catalog grouping only - every tool is
   declared on the wire every request - so joining a toolbox
@@ -219,8 +233,9 @@ surface lives in the always-on set above.
   validation routes through `ArgErrors` in the edge
   implementation (the split is recorded in the wire schema's
   header, `src/lib/tools/skills.schema.ts`). The toolbox
-  description carries the maintenance trigger the cookingToolbox pattern set (capture recurring task
-  guidance with `op=save` and say so in the reply). Tool writes
+  description carries the maintenance trigger first established
+  by the cooking toolbox's pattern: capture recurring task
+  guidance with `op=save` and say so in the reply. Tool writes
   stamp `last_author = 'assistant'`; browser panel writes stamp
   `'user'`. See [`./skills.md`](./skills.md).
 - **`images`** - the `image` combination tool. Every op spends
@@ -259,8 +274,8 @@ surface lives in the always-on set above.
   role-aware miss diagnostics, raw-base64 download, the envelope
   builder, the image-header dimension decoder, and the two-layer
   output-size guard for the upscaler's unbounded PNG) lives in
-  `supabase/functions/venice/tools/_image_ops.ts`, which
-  `analyze_image` shares its lookup with.
+  `supabase/functions/venice/tools/_image_ops.ts`. `analyze_image`
+  shares that module's thread-scoped filename lookup.
 
   The edit op's backing model is user-configurable the same way:
   `profiles.settings.editImageModel`, falling back to
@@ -365,16 +380,17 @@ Edge dispatch (`supabase/functions/venice/`):
   Dispatch is capped and persisted per call. At most
   `MAX_PARALLEL_TOOL_CALLS` (10) calls from a round's list run
   concurrently; the tail gets deferred outcomes whose text tells the
-  model to re-issue the call next round (model order is dispatch
-  priority). Each call's result row inserts and its response event
+  model to re-issue the call next round; the model's emission order
+  decides which calls get the concurrency slots first). Each call's result row inserts and its response event
   publishes the moment it settles - not in one batch after all
   calls finish - so a death mid-dispatch (the hosted runtime can
   kill the isolate at any time; see the `budgetMs` bullet below)
   leaves the completed calls' rows persisted, and the recovery
   synthesizer fills only the calls that never produced a row.
   ask_user results hold out until the batch settles, because the
-  sibling-cancel rule needs to know which ask_user is first-pending
-  before it can encode the rest.
+  sibling-cancel rule (cancelling later ask_user calls once an
+  earlier one is answered - see `./chat.md`) needs to know which
+  ask_user is first-pending before it can encode the rest.
 - **Background agents** - server-side only. Each agent composes its
   own prompt and toolbox and calls `runHeadlessAgent`, which drives
   model -> tool -> model rounds entirely in memory (no DB writes,
@@ -495,7 +511,8 @@ Edge dispatch (`supabase/functions/venice/`):
   hosted edge runtime terminates the isolate around 400s, and
   everything after the loop dies with it - the run-outcome write,
   the in-flight lease release. The result is a pass that persisted
-  nothing and a lease every client honors until its TTL expires.
+  nothing and a lease (a claim other wiki-runner clients respect
+until it expires).
   With `budgetMs` set, the loop calls `roundFitsBudget(elapsed,
   budget, slowestRoundMs)` before each round after the first and
   stops early with `stoppedByLimit` instead, so the post-loop work
@@ -584,13 +601,14 @@ Edge dispatch (`supabase/functions/venice/`):
   Each recall agent runs with a one-tool read-only toolbox so a
   bug in a recall prompt can't scribble over user data. See
   `./context-recall.md` and `./conversation-recall.md`.
-- **Wiki** - reads are always-on; the gated `wiki` toolbox is the
-  single gate for every chat-driven write - article CRUD, the
+- **Wiki** - reads are always-on; the `wiki` toolbox groups every
+  chat-driven write - article CRUD, the
   librarian delegation, and the record writes (records + files +
   links). The same write tool impls also compose the autonomous
   agents' own toolboxes via `asAgentTool`. See `./wiki.md`.
-- **Library** - the `doc_*` read/write split mirrors the other
-  stores: reads always-on, writes behind the `library` box. See
+- **Library** - the `doc_*`-prefixed tools (the `docs` combo's
+  ops) mirror the other stores' split: reads always-on, writes in
+  the `library` toolbox. See
   `./library.md`.
 - **Cookbook** - recipe writes run server-side, so the browser
   learns about chat-driven saves through the recipes-table Realtime
@@ -598,15 +616,17 @@ Edge dispatch (`supabase/functions/venice/`):
   `src/lib/supabase.ts`) wired by `Chat.svelte` into the coarse
   `emitCookbookChange` / `onCookbookChange` event bus in
   `src/lib/cookbook-events.ts`. Open Cookbook surfaces refetch on
-  that event rather than depending on per-tool browser publishers.
+  that event rather than depending on per-tool browser publishers
+  ("coarse": the event carries no payload, only the fact that
+  something changed).
   See `./cookbook.md`.
 - **Grocery list** - same realtime-relay pattern: the `grocery`
   combo's edge writes stamp `user_id`, so the grocery-table relay
   (`subscribeToGroceryChanges`) refreshes open surfaces with no
-  side channel. The tool's add probe is tiered by context (a
-  recipe-context add never revives another recipe's product - that
-  would cross the cooklang invalidation trigger's cleanup
-  boundary); remove is un-plan only, never a purchase. See
+  side channel. The tool's add probe is tiered by context (an add made while a
+  recipe is open never revives another recipe's product - that
+  would step over the cleanup boundary the cooklang quantity
+  invalidation trigger owns); remove is un-plan only, never a purchase. See
   `./grocery-list.md`.
 - **Help / user docs** - the edge `research_docs` cannot read the
   repo at request time, so `scripts/bundle-research-docs.mjs`
@@ -661,7 +681,10 @@ Edge dispatch (`supabase/functions/venice/`):
   since the row was written) gets the dispatcher's unknown-tool
   error as its tool result, which it can see and recover from.
 - **Always-on membership requires read-only behavior.** The
-  always-on set is "reads plus reflexes" by design; any new tool
+  always-on set is "reads plus reflexes" by design ("reflexes" =
+  the low-risk helpers in the set: update_title, ask_user, the
+  two analyze tools); any new
+  tool
   that wants always-on placement needs the same no-writes property
   or it belongs in a write toolbox.
 - **Wire-schema constraints are advisory to Venice, runtime-enforced
@@ -713,8 +736,7 @@ Edge dispatch (`supabase/functions/venice/`):
   prerequisite (a self-loop/"differ" check only fires once both ids
   are present; an empty-patch "provide at least one of" only fires
   when nothing else is wrong) so one root cause never doubles up as
-  two errors. (A single memory_save was the observed five-attempt
-  case.)
+  two errors.
 - **`memory_save` `message` is optional; the
   changelog line is derived when omitted.** The create form defaults
   `message` to `Created: <label>` and the edit form to

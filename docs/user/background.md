@@ -247,8 +247,8 @@ None of it needs the app open in a tab.
 ## Storage cleanup
 
 Files you attach to a chat (and images Nak generates) are **kept
-until you delete them**, with the 30-day inactivity expiry described
-in [Attachments](./attachments.md). You manage them yourself from the
+until you delete them** (see [Attachments](./attachments.md)). You
+manage them yourself from the
 [Artifacts tab](./attachments.md#managing-your-files-the-artifacts-tab);
 images are downscaled and recompressed on upload so they stay small
 in storage.

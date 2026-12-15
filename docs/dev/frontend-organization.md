@@ -99,7 +99,8 @@ delegates every UI-behavior decision to a primitive call.
 
 ### Effects that clean up a resource (a subscription, a timer)
 
-keyed on values computed from primitive state
+Key rule: an effect's cleanup depends on values computed from
+primitive state.
 
 An `$effect` whose teardown releases something real - a realtime
 channel, a lease watcher, a window listener - must read only
@@ -109,8 +110,11 @@ object-valued dependency (`currentThread`, `session`) counts as
 changed on every row patch or auth event even when nothing the
 effect cares about moved, and each spurious re-run tears the
 resource down and re-creates it. For realtime channels that
-re-create is not free: a same-topic re-subscribe inside the
-leave window silently produces a dead channel. The fix is a
+re-create is not free: the realtime server keeps the old
+subscription alive briefly after a leave (the leave window),
+and a same-topic re-subscribe inside that window silently
+attaches to the dying channel instead of opening a fresh
+one. The fix is a
 `$derived` that projects the object to the key the effect
 actually keys on (`activeThreadIsDraft`, `sessionUserId` in
 `src/screens/Chat.svelte`); the derived only notifies when the
@@ -118,9 +122,12 @@ primitive changes.
 
 ## When to extract
 
-Not every component needs a sibling in `src/lib/ui/`. The
-test is: would a port to another framework rewrite this
-logic, or would it carry it across unchanged?
+Not every component needs a sibling in `src/lib/ui/`. One test
+covers it, stated two ways below: would a port to another
+framework rewrite this
+logic, or would it carry it across unchanged? Equivalently:
+does a reader need feature-specific knowledge to interpret the
+expression?
 
 Extract when the component has:
 
@@ -162,8 +169,10 @@ Stays inline.
 
 `clusters.length < sortedFires.length` is **not** universal.
 It only means "the panel is showing a collapsed view" if you
-already know the cluster RPC produces fewer buckets than
-members exactly when at least one bucket has siblings.
+already know the cluster RPC's behavior: it produces fewer
+buckets than members exactly when at least one bucket has
+siblings (a "bucket" groups members; "siblings" are the extra
+members inside one bucket).
 That's domain knowledge leaking into arithmetic. Extracts to
 `isCollapsedView(clusters, fires)` - the name carries the
 intent and the reader doesn't have to re-derive the meaning.
@@ -173,7 +182,7 @@ could - it's "would a reader of the component understand it
 without consulting the feature's docs."
 
 Trivial inline examples from the topic-filter component
-(`hasActive`, `selectedSet`, `clearAll`) all pass the
+(`hasActive`, `selectedSet`, and its clear helper) all pass the
 universal-arithmetic test. The cohort-panel component's
 `toggleCluster` is similar - the body is pure Set
 manipulation any reader can follow without knowing what
@@ -182,8 +191,9 @@ clusters are.
 ## Testing
 
 Primitives are unit-tested as plain vitest cases. No mount,
-no harness, no DOM. Import, call, assert. The directory of
-the test file mirrors `tests/<feature>.test.ts` so the
+no harness, no DOM. Import, call, assert. The test file's path
+mirrors the primitive's (`src/lib/ui/topics-filter.ts` ->
+`tests/topics-filter.test.ts`), so the
 pairing is discoverable.
 
 Component-level tests live in `tests/<name>.test.ts` too
@@ -206,13 +216,19 @@ lines" inline; a new affordance pulls a decision into the
 `.svelte` file "because it's only used there"; a refactor
 moves a `function foo()` from a primitives module into the
 component "to consolidate." Each is locally reasonable.
-The aggregate is a layer rebuilt one inch at a time.
+The aggregate is the primitive layer eroding one inch at a
+time - or, read the other way, the `.svelte` files accreting
+into it.
 
 Periodically (and after any non-trivial UI work), walk
-`src/components/*.svelte` AND `src/screens/*.svelte` and ask, per
-file (the screens are where the convention drifts hardest - they
-are the biggest files, and "it's only used by this screen" is the
-exact rationalization the convention exists to refuse):
+`src/components/*.svelte` AND `src/screens/*.svelte` (screens
+are the top-level page components under `src/screens/` - the
+third directory in this doc's model, alongside `src/lib/ui/`
+and `src/components/`) and ask, per
+file. The screens are where the convention drifts hardest -
+they are the biggest files, and "it's only used by this
+screen" is the exact rationalization the convention exists to
+refuse. Per file, ask:
 
 1. **What's in the `<script>` block besides imports, prop
    destructuring, `$state` / `$derived` declarations, and
@@ -222,8 +238,8 @@ exact rationalization the convention exists to refuse):
    runes, the DOM, or callback props?** That's a primitive
    in disguise. Move it to `src/lib/ui/<feature>.ts`.
 3. **Is there an `{#if}` cascade in the markup branching
-   on a domain count, enum value, or persisted-shape
-   field?** Replace it with a primitive that returns the
+   on a domain count, enum value, or a field of a persisted
+   data shape?** Replace it with a primitive that returns the
    right string / class / label. The template should pick
    a value, not derive one.
 4. **Does the file have decision logic but no companion in
@@ -239,7 +255,7 @@ Things that are NOT creep and stay in the component:
 
 - `$state` / `$derived` declarations (framework-native).
 - `onMount` / `$effect` blocks wiring subscriptions or
-  one-shot priming.
+  one-shot priming (initial data loads).
 - DOM-ref bindings (`bind:this={el}`) and focus shuffles.
 - Event handlers that exist solely to call a callback prop
   or mutate local `$state`.

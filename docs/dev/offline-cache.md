@@ -2,8 +2,8 @@
 
 A per-device IndexedDB mirror of the records the user marked for
 offline access, so a PWA install can open them with no network. Nak
-(the app) otherwise fetches every wiki article and recipe live
-from Supabase;
+(the app) fetches every wiki article and recipe live from Supabase
+when this feature is off;
 the app shell already loads offline (precached by `src/sw.ts` +
 vite-plugin-pwa - see [`./build-deploy.md`](./build-deploy.md)), but
 the data did not, so an offline device showed nothing.
@@ -12,12 +12,13 @@ the data did not, so an offline device showed nothing.
 
 Read-only offline access for a bounded, user-chosen set. NOT general
 offline support: there is no write queue, no offline editing, and no
-photo bytes. The marked set is driven by the existing bookmark
-gestures:
+photo bytes. The marked set is driven by the existing bookmark actions (the
+favorite toggles):
 
 - **articles** - every favorited wiki article (`wiki_articles.favorite`).
 - **recipes** - every favorited OR upcoming recipe (the union of
-  `recipes.favorite` and `recipes.upcoming`).
+  `recipes.favorite` and `recipes.upcoming`; "upcoming" is a
+  pre-existing cookbook flag for meals planned ahead).
 
 Favoriting an article is the gesture that "saves it offline"; the
 wiki favorite flag exists for this feature (see
@@ -36,8 +37,9 @@ favorite / upcoming flags (see [`./cookbook.md`](./cookbook.md)).
   absent (jsdom without a polyfill, SSR) so callers treat
   "unavailable" as "empty cache".
 - `src/lib/offline-sync.svelte.ts` - the brain. Owns the reactive
-  `offlineStatus` rune, the reconcile pass, and the read-through
-  resolvers. Decides WHAT to store and WHEN; the storage layer is
+  `offlineStatus` rune, the reconcile pass (the periodic re-sync of
+  the marked set), and the read-through resolvers (defined under
+  Contracts below). Decides WHAT to store and WHEN; the storage layer is
   dumb underneath.
 - `src/lib/ui/offline-status.ts` - pure copy/label primitives
   (`missingRecordMessage`, `offlineBannerText`, `countNoun`).
@@ -45,8 +47,8 @@ favorite / upcoming flags (see [`./cookbook.md`](./cookbook.md)).
 - `src/lib/wiki-store.svelte.ts` / `src/lib/cookbook-store.svelte.ts` - the sidebar list stores. Their `loadWikiFirstPage` / `loadRecipes`
   fall back to the cached set (`getCachedArticles` / `getCachedRecipes`)
   when offline so the Favorites / Upcoming buckets stay browsable, and
-  carry a `fromCache` flag the sidebars read to drop into a
-  browse-only-the-saved-set regime (see Contracts).
+  carry a `fromCache` flag the sidebars read to switch into a
+  browse-only-the-saved-set UI mode (see Contracts).
 - `src/components/OfflineBanner.svelte` - the fixed, bottom-centered
   connectivity chip; renders only when offline. Mounted once by
   `Chat.svelte` inside `.shell`.
@@ -63,14 +65,14 @@ to `offline` is how you confirm a favorited record actually downloaded - the `in
 
 ## Entry points
 
-- **Session live** - `Chat.svelte` calls `initOfflineStatus()` +
+- **When a session lands** - `Chat.svelte` calls `initOfflineStatus()` +
   `syncOfflineCache(supabase)` once the session lands (an `$effect`
   gated on `session`).
 - **Realtime relays** - the existing `subscribeToWikiArticleChanges`
   / `subscribeToRecipeChanges` callbacks in `Chat.svelte` now also
   call `syncOfflineCache`, so a server-side write (this device or
-  another) re-reconciles the cache. The pings carry no payload, so
-  the reconcile re-fetches the marked set; it is a no-op when nothing
+  another) re-reconciles the cache. The realtime notifications carry no
+  payload, so the reconcile re-fetches the marked set; it is a no-op when nothing
   the cache holds actually moved.
 - **Back online** - `Chat.svelte` adds a `window` `online` listener
   that re-runs `syncOfflineCache`, so a cache that drifted while
@@ -98,7 +100,9 @@ No new tables. Two existing columns drive the marked set:
 `favorite` / `upcoming` flags. `updated_at` is the freshness
 comparator. Real content edits bump it on both tables; favorite /
 upcoming toggles deliberately do NOT (they are bookmarks, not
-content), so a re-favorite is correctly a no-op for the cache.
+content). A re-favorite therefore looks like "no content change" to
+the cache: no rewrite, no eviction - correct, since the body is
+unchanged.
 
 The cache itself lives in IndexedDB (`nak-offline-cache`), not
 Supabase - it is per-device, ephemeral, and rebuildable from the
@@ -119,7 +123,8 @@ server at any time.
   offline use. Pinned by `tests/offline-cache.test.ts`.
 - **Read-through** (`getArticleCached` / `getRecipeCached`): online,
   fetch and refresh the cached copy; on an authoritative null
-  (deleted server-side) clear the stale entry and report the miss; on
+  (deleted server-side) clear the stale entry and return the miss
+  as a null row to the caller; on
   a network error or while offline, fall back to the cached copy.
   Returns `{ row, fromCache }`. Never throws.
 - **`offlineStatus`** is the reactive `{ online, lastSyncAt,
@@ -128,11 +133,12 @@ server at any time.
 - **Offline list fallback + `fromCache` regime.** When
   `loadWikiFirstPage` / `loadRecipes` throw, the next step depends on
   `offlineStatus.online`: offline, the buckets are repopulated from the
-  IndexedDB mirror (articles title ASC; recipes the favorited-or-
-  upcoming union re-bucketed by flag), the paginated browse list is
+  IndexedDB mirror (articles sorted by title; recipes the
+  favorited-or-upcoming union, re-split into the two buckets by
+  their flags), the paginated browse list is
   emptied (it needs the server), and `fromCache` is set true; online,
-  the failure is surfaced as an error and `fromCache` is cleared - hiding the full list + search over a transient blip is the worse
-  trade. The sidebars read `fromCache` to hide the search / sort /
+  the failure is surfaced as an error and `fromCache` is cleared. (When online again, showing the error
+beats hiding the full list and search over a transient blip.) The sidebars read `fromCache` to hide the search / sort /
   topic controls and show only the saved buckets. A successful load
   (or a successful search) clears `fromCache`. Pinned by
   `tests/offline-list-fallback.test.ts`.
@@ -141,7 +147,7 @@ server at any time.
 
 - **Recipe records (the cooking log feature) - deliberately NOT
 cached**: the recipe's Records
-  log is online-only and degrades soft offline (retained rows render,
+  log is online-only and degrades gently offline (retained rows render,
   writes and filter/search submission disable, the offline-no-data
   line replaces a never-fetched log). See
   [`./cookbook.md`](./cookbook.md)'s Records section.
@@ -165,8 +171,9 @@ cached**: the recipe's Records
   offline cache is the data layer the shell reads when the network is
   gone. The **Cookbook and Wiki panel chunks are precached
   specifically** (routed out of the runtime-cached `assets/screens/`
-  bucket by `chunkFileNames`) because they render the cached records - otherwise an offline open right after a deploy fails to fetch the new
-  screen chunk. The data being cached is useless if the code that
+  bucket by `chunkFileNames`) because they render the cached records -
+  otherwise an offline open right after a deploy fails to fetch the
+  new chunk for those panels. The data being cached is useless if the code that
   displays it can't load offline.
 - **Auth & session** ([`./auth-session.md`](./auth-session.md)) - the
   offline cache is only reachable once the shell renders, which
@@ -187,8 +194,8 @@ cached**: the recipe's Records
   unchanged. Eviction is driven by set membership, not by
   `updated_at`.
 - **Photos and records are not cached.** The cache holds article /
-  recipe text + metadata only. Recipe photos are signed-URL blobs
-  (they would expire); offline the detail pane shows "Photos are only
+  recipe text + metadata only. Recipe photos are served as expiring signed URLs (the URLs
+  expire, not the photos); offline the detail pane shows "Photos are only
   available online" rather than broken images. Wiki records / sources
   / see-also are not cached either, so an article opened offline
   renders its body but an empty Records section.

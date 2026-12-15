@@ -1,13 +1,19 @@
 # Image editing
 
-Three ops of the `image` chat tool that **change pictures the
-conversation already holds** - `op=edit`, `op=upscale`, and
-`op=remove_bg` - against Venice's image-edit endpoints. They reuse
+This doc covers three ops of the `image` chat tool. The three ops
+**change pictures the conversation already holds** (any image
+attached earlier in the thread, user upload or model output):
+`op=edit`, `op=upscale`, and
+`op=remove_bg`. They call Venice's image-edit endpoints (Venice
+is the AI provider). They reuse
 the generate op's result contract end to end, so a new image op
-costs one switch arm plus one wire helper; everything about lookup,
-size-guarding, attaching, and rendering is shared. (The four image
-ops were separate verb tools until the combo conversion; the ops,
-bodies, and contracts are unchanged by that envelope change.)
+costs one switch arm plus one wire helper; everything about
+lookup,
+size-guarding, attaching, and rendering is shared. (The image
+tool's FOURTH op, generate, is documented in `./tools.md` and
+`./attachments.md`. The four ops used to be separate one-verb
+tools; they were merged into one combination tool, an envelope
+change that did not alter any op's body or contract.)
 
 The user-facing surface is described in
 [`../user/image-editing.md`](../user/image-editing.md); the tool
@@ -30,14 +36,16 @@ refinement record (kept for rationale) is
 - `supabase/functions/venice/tools/image.ts`
   - the combination tool (one op-switch def over generate / edit /
   upscale / remove_bg), registered through the `tools/index.ts`
-  side-effect barrel like every other tool.
+  barrel module (importing it registers every tool as an import
+  side effect), like every other tool.
 - `supabase/functions/_shared/price-cap.ts` - the per-op cap checks.
 - `src/lib/tools/image.schema.ts`
   - wire schema; the browser ToolDef is schema-only (server dispatch).
 - `src/lib/models/edit-image-catalog.ts` +
   `src/lib/edit-image-models-catalog.svelte.ts` - the `?type=inpaint`
-  catalog coercion and its reactive store (twins of the generation
-  pair).
+  catalog response coerced into the picker's typed shape, plus its
+  reactive store - twins of the generation-side pair in
+  `models.ts` + `models-catalog.svelte.ts`).
 - `src/lib/ui/edit-image-picker.ts` + `src/screens/Settings.svelte` - the picker primitives and the Settings -> AI pane section.
 - `src/lib/ui/generated-image.ts` - the dedicated image card's
   `IMAGE_TOOL_NAMES` set covering the combination tool.
@@ -52,8 +60,10 @@ refinement record (kept for rationale) is
 
 Every op returns the same envelope the generate op does: a compact
 model-visible descriptor (filename, format, note) plus the heavy
-payload under `GENERATED_IMAGE_RESULT_KEY`, which the orchestrator
-harvests structurally and attaches to the round's assistant row. That
+payload under `GENERATED_IMAGE_RESULT_KEY`. The streaming
+orchestrator scans each tool result for that key and uploads the
+bytes to the assistant message row of the round that produced
+them. That
 is the whole reason the tools are cheap to add - the attach pipeline
 is name-agnostic. Filenames are minted with a timestamp plus a random
 suffix (`edited-<ts>-<4 chars>.webp`), because two parallel calls in
@@ -66,12 +76,15 @@ most-recent-by-created_at lookups.
   thread-scoped `image/%` lookup extracted from `analyze_image`
   (the function can only reach attachments of a thread whose id
 was already validated). Miss diagnostics are
-  parameterized by calling surface so the not-an-image redirect names
-  the right limitation - the image tool passes `image (op=edit)`-style
+  parameterized by calling surface, so the not-an-image error can
+  point the model at the right alternative tool - the image tool
+  passes `image (op=edit)`-style
   names; `analyze_image`'s renderings stay byte-identical (pinned by
   `supabase/functions/tests/attachment-vision-tools.test.ts`). The
-  expired-`storage_path` branch travels with the lookup - manual
-  deletion nulls the path, and "expired" must not read as "try again".
+  expired-`storage_path` check lives in the same helper as the
+  lookup: manual
+  deletion nulls the path, and the error must not suggest a retry,
+  because the file is gone for good.
 - **`attachmentObjectAsBase64`** - one download from the attachments
   bucket returning raw base64; the data-URI form is derived by
   concatenation (upscale rejects data URIs, the other two accept
@@ -81,32 +94,39 @@ was already validated). Miss diagnostics are
   header reads, no decode step. Feeds the upscale pre-flight.
 - **Size guard, two layers.** The upscaler's output is unbounded by
   the request (a 4x of a 2048px upload is a 30-80MB PNG) while the
-  attachments bucket rejects over-50MiB files and
-  `attachGeneratedImages` swallows upload failures - an unguarded
-  success would name a file that never exists. The pre-flight refuses
+  attachments bucket rejects over-50MiB files, and
+  `attachGeneratedImages` swallows upload failures. Without a
+  guard, a "successful" upscale could report a filename whose
+  file was never stored. The pre-flight refuses
   a scale whose output must exceed a ~30MP budget (45MiB at a 1.5
-  bytes/px floor) BEFORE Venice is paid, with guidance that is always
-  achievable (4x failure says "retry with scale 2"; a 2x failure says
-  the source is too large, full stop). The post-hoc byte check
+  bytes/px floor) BEFORE Venice is paid. Its guidance never
+  advises a retry that will fail again (a 4x failure says "retry
+  with scale 2"; a 2x failure says the source is too large,
+  with no retry). The post-hoc byte check
   backstops formats the decoder cannot read (HEIC/AVIF).
 
 ## Model selection and caps
 
-The edit op resolves `profiles.settings.editImageModel` service-side
-(the picker's only consumer is the id), falling back to
+The edit op resolves `profiles.settings.editImageModel`
+server-side; the Settings picker writes only the model id there,
+and the server is its only reader. It falls back to
 `firered-image-edit`. The default is mirrored in
 `src/lib/models/index.ts` as `DEFAULT_EDIT_IMAGE_MODEL`; the two
-copies exist because the edge bundle cannot import from src/lib - create them atomically, the mirror pattern's one historical failure
-was a comment pointing at a constant that did not exist. Upscale and
+copies exist because the edge bundle cannot import from src/lib.
+Change the two copies in the same commit - the mirror pattern's
+one historical failure was a comment pointing at a constant that
+did not exist. Upscale and
 background-remove use fixed models; no settings.
 
 One flat `maxImageUsd` cap (app_config) covers all four image ops - "max USD per image op". The edit check prices from
 `?type=inpaint`'s `pricing.inpaint.usd`; the upscale check is
-tier-aware (scale <= 2 bills at 2x, above at 4x). `bria-bg-remover`
+tier-aware (a scale of 2 or less is charged the 2x price, a
+larger scale the 4x price). `bria-bg-remover`
 is not catalog-listed, so its cap check fails open like every
 unpriced model. The Settings picker hides over-cap models
-(`filterEditCatalogByCap`) and shows the stale-pick note; the tool-side
-403 is the boundary.
+(`filterEditCatalogByCap`) and shows the stale-pick note (the
+warning shown when the stored pick is no longer in the filtered
+list); the tool-side 403 is the real enforcement.
 
 ## Generate sizing: per-model constraints
 
@@ -117,10 +137,12 @@ catalog fetch per isolate per 15 minutes). The discriminator is
 `constraints.aspectRatios`: a non-empty list marks a **ratio-based**
 model (qwen-image class), which receives `aspect_ratio` and NO
 dimensions - those models reject fixed width/height outright with a
-deterministic 400. A **pixel** model (only `widthHeightDivisor`) gets
-the hardcoded table dims (tuned to venice-sd35's 1280px cap) rounded to
-the divisor. No constraints / unreachable catalog / unlisted id fails
-open to the table exactly as v1 did. A 400 that still names
+deterministic 400. A **pixel** model (its constraints carry only
+`widthHeightDivisor`) gets the hardcoded dimension table (tuned to
+venice-sd35's 1280px cap; the table lives in
+`_shared/image-model-constraints.ts`) rounded to
+the divisor. No constraints / unreachable catalog / unlisted id
+all fall back to that table, exactly as v1 did. A 400 that still names
 width/height triggers one strip-and-retry with the resolved ratio, and
 a second failure surfaces the honest remedy (switch models in Settings
 -> AI -> Image generation) - the failure is deterministic, never "retry
@@ -145,22 +167,30 @@ inline, analyze first. Role, not filename prefix: a user upload named
 ## Gotchas
 
 - **Edit before upscaling.** An upscaled output can exceed the edit
-  endpoints' input caps (pixels and bytes); the schemas teach the
-  model the ordering and the QA use-case covers the failure shapes.
+  endpoints' input caps (pixels and bytes). The tool schema
+  descriptions tell the model to edit first, and the QA use case
+  exercises the failure modes.
 - **`firered-image-edit` latency is volatile** (observed 15s to
   170s+ under provider load). The 180s bound turns a hang into a
-  clean tool error the model can retry once; a turn with two slow
-  edits can still end at the 380s wall deadline. Degradation is clean
-  at every step; if slow turns become common, the lever is a smaller
-  bound, not a larger one.
+  clean tool error the model can retry once. The per-attempt bound
+  is 180s; the turn-level wall deadline is 380s, so a turn with
+  two slow
+  edits can still hit it. Degradation is clean
+  at every step; if slow turns become common, the fix is a
+  smaller bound (fail fast instead of holding the turn to the
+  wall deadline), not a larger one.
 - **The response conversion must never block the event loop.** The
   2026-11-03 turn deaths ("live stream disconnected mid-turn" at
   ~60s, no attachment) were NOT provider latency alone: the old
   per-character base64 expansion of a multi-MB response blocked the
   edge isolate's event loop for minutes (a 64MB pass exceeded 230s),
-  starving the 15s liveness heartbeat. The 60s-staleness probe then
-  buried a LIVE turn and the sweep's residue-clear nulled the
-  heartbeat mid-op, permanently silencing the guarded beat write.
+  starving the 15s liveness heartbeat (the orchestrator's
+  `stream_heartbeat_at` stamp, refreshed every 15s - see
+  `./chat.md`). The server's 60s-staleness probe then judged the
+  still-running turn dead, and the cron sweep's cleanup nulled
+  the heartbeat column mid-op. Because the beat write only ever
+  writes while the column is still set, that null permanently
+  silenced the heartbeat.
   `base64FromBytesChunked` yields between slices, keeping the
   heartbeat serviced through any conversion. Full diagnosis:
   `./plans/upscaler-liveness-image-models-plan.md` (M2 findings).

@@ -18,7 +18,8 @@ landing tab move together.
 
 - **About** - build fingerprint (commit SHA + build time) and the
   "Check for updates" / "Reload to update" action. Read-only; the
-  values come from `$lib/update.svelte` which Vite populates at
+  values come from `$lib/update.svelte.ts` (import alias
+  `$lib/update.svelte`) which Vite populates at
   build time via `define`. See `./build-deploy.md` for the
   version-detection pipeline.
 - **Appearance** - color mode + accent + UI style (soft vs.
@@ -26,8 +27,11 @@ landing tab move together.
   level for the Logs drawer. Theme controls live-apply on click
   (no Save button); they mirror to `profiles.settings` (and
   localStorage for the boot script).
-- **Memory** - the memory-librarian toggle. Enables the autonomous
-  agent that consolidates, fills relations, and soft-deletes
+- **Memory** - the memory-librarian toggle (the memory feature's
+  librarian - the wiki pane's Librarian toggle below is a
+  different subsystem). Enables the autonomous
+  agent that consolidates memories, fills in relations between
+  them, and soft-deletes
   contradictions in the memory store. Persists to
   `profiles.settings.memoryLibrarianEnabled`. There is no Memories
   browser here - memories live behind the **Memories** drawer tab
@@ -54,10 +58,11 @@ landing tab move together.
   `profiles.settings.notifyOnComplete`; enabling prompts for the
   browser's Notification permission), the **About you** profile
   fields (`userName` / `userLocation`, free-form strings injected
-  into the per-turn appendix's "User profile" block - opt-in, both
-  blank skips the block), and the **Working intentions** opt-in
+  into the per-turn appendix's "User profile" block - opt-in; if
+  both are blank the block is skipped), and the **Working intentions** opt-in
   (`profiles.settings.intentsEnabled`, default OFF - gates the whole
-  intents pipeline: minting sweep, efficacy evaluation, and the
+  intents pipeline: the batch-creation sweep ("minting" new
+  intent records), efficacy evaluation, and the
   `applyIntentPriming` system-prompt block; see
   [`in-progress/intents.md`](./in-progress/intents.md)). All preferences
   persist to `profiles.settings`. Chat-model configuration lives on
@@ -71,7 +76,9 @@ landing tab move together.
   align the model name and right-align the per-image price in a pill, with
   beta/retiring tags next to the name. It's custom rather than a native
   `<select>` because an `<option>` can't hold a styled pill. Unlike
-  `modelProfiles` it persists a bare model id, not a capability snapshot: the
+  `modelProfiles` it persists a bare model id, not a capability
+  snapshot (the full capability record the Model profiles pane
+  stores): the
   only consumer is the server-side tool, which reads
   `profiles.settings.imageModel` at generation time and needs nothing but
   the id. Options come from the live Venice **image** catalog
@@ -85,7 +92,8 @@ landing tab move together.
   one-dimension-table size assumption. The pane's shared
   save/status line (`modelInfo`/`modelError` - the "Image generation
   now uses ..." confirmation and its error twin) renders directly
-  under the **Image editing** picker block, adjacent to both pickers,
+  under the image-model picker blocks (the **Image editing**
+  subsection below describes the second picker), adjacent to both,
   with `aria-live="polite"`; those selections are fire-and-forget
   writes whose only feedback is this line.
 
@@ -94,8 +102,8 @@ landing tab move together.
   component, fed from the `?type=inpaint` catalog slice
   (`edit-image-models-catalog.svelte.ts` + `edit-image-catalog.ts`,
   coerced to `EditCatalogModel`). Rows add a **privacy badge** - lock =
-  Private (served on Venice infrastructure), mask = Anonymized (proxied
-  to a third party with the prompt body) - because this tool ships the
+  Private (served on Venice infrastructure), mask = Anonymized (the request, prompt body included, is
+  proxied to a third party for anonymization) - because this tool ships the
   user's own photos. The shared `max_image_usd` cap filters the list
   (`filterEditCatalogByCap`); picking the built-in default
   (`DEFAULT_EDIT_IMAGE_MODEL`, `firered-image-edit`) clears the override
@@ -147,16 +155,19 @@ landing tab move together.
   can't-pick-it convenience, not the boundary. The caps are written only by
   `mise run setup` - there is no in-app editor.
   The **verbosity dropdown never disables**. Strict backends that
-  reject the knob are recovered server-side per request rather than
-  recorded; see [Chat](./chat.md) (Verbosity) for why.
+  reject the knob are recovered server-side, per request, rather
+  than persisting a fallback value; [Chat](./chat.md) (Verbosity)
+  has the mechanism.
 - **Custom prompts** - the named system-prompt library
   (`profiles.settings.systemPrompts`, a `SystemPrompt[]`). Each card is a
   name + "Default" checkbox + delete + body textarea; the list autosaves
   (debounced 500ms) on add / edit / delete / reorder, pushing the whole
   array through `persistSystemPrompts` -> `updateSystemPrompts` (wholesale
   replace, not per-prompt). Cards reorder by **drag** - a grip handle
-  carries `draggable=true` (so dragging from inside the name input or body
-  textarea still selects text) and the cards are the drop targets. Two
+  carries `draggable=true` - only the grip is draggable, so a drag
+  that starts inside the name input or body
+  textarea stays a text selection - and the cards are the drop
+targets. Two
   reorder paths share the same `dragOverId` target state and the same
   `reorderPrompts` array move: pointer uses native HTML5 DnD
   (`onPromptDragStart/Over/Drop/End`); touch uses a long-press path
@@ -164,8 +175,9 @@ landing tab move together.
   1s press on the grip lifts the card (the `.touch-dragging` style + a
   `navigator.vibrate` tick), then finger-slide tracks the card under the
   pointer via `elementFromPoint` (cards carry `data-prompt-id` for the
-  lookup) and lift-off drops. A pre-activation finger travel past a small
-  slop threshold cancels the press as a scroll. There is no keyboard
+  lookup) and lift-off drops. If the finger moves farther than a small
+  threshold before the press completes, the touch counts as a
+  scroll and the press is cancelled. There is no keyboard
   reorder path yet. The pure list transforms (add / update / delete /
   reorder / the resync equality check) live in `src/lib/ui/prompts.ts`.
   The order in the array is significant: it is both the order shown in the
@@ -174,7 +186,8 @@ landing tab move together.
   is a deliberate behavioral change, not just cosmetic.
 - **Usage** - two figures over two different scopes, which is the
   whole design of this pane. The headline is trailing-seven-day
-  spend for the ONE key nak calls with; the chart below it is a
+  spend for the single API key Nak's model calls use (the
+  project-global Venice key); the chart below it is a
   date-ranged per-model breakdown of the WHOLE Venice account.
 
   The split is forced by Venice, not chosen. Billing is reported
@@ -213,15 +226,16 @@ landing tab move together.
 
   Read-only: the chart calls Venice's beta
   `/billing/usage-analytics` endpoint, which returns the per-model
-  spend + token roll-up pre-aggregated in one cached response, and
-  fans that into per-(model, currency) rows client-side
+  spend + token roll-up pre-aggregated in one cached response;
+  the pane fans that into per-(model, currency) rows client-side
   (`aggregateUsage` in `src/lib/ui/usage.ts`). One request replaces
   the multi-page walk over
   the per-request `/billing/usage` ledger this pane used to do.
   The default rolling-7-day window is cached in
   `usage-store.svelte.ts` and fetched lazily the first time the
-  user lands on this pane in the session; opens within
-  `USAGE_STALE_MS` reuse the cache, opens after it re-fetch.
+  user lands on this pane in the session; a pane open within
+  `USAGE_STALE_MS` of the last fetch reuses the cache, a later
+  open re-fetches.
   Custom date ranges bypass the cache and fetch on-demand. Nothing
   persists to disk - the cache is in-memory only and gets wiped on
   sign-out (`resetForSignOut`). The analytics endpoint reports
@@ -262,7 +276,9 @@ every update) so it's covered here rather than in its own file.
   `__APP_COMMIT__` / `__APP_BUILD_TIME__` (see `./build-deploy.md`).
 - `src/components/UpdateBanner.svelte` - fixed top-right "new
   version available" pill, driven by `updateState.available`.
-  Mounted once in `App.svelte` so it appears across every phase.
+  Mounted once in `App.svelte` so it appears across every phase
+  (a phase is the app's top-level state-machine stage; see
+  `./architecture.md`).
 - `src/lib/state.svelte.ts` - setters that Settings calls
   (`persistModelProfiles`, `setEmphasisMarkdown`,
   `setSystemPrompts`, `setTheme`).
@@ -271,7 +287,8 @@ every update) so it's covered here rather than in its own file.
   unit-tested offline.
 - `src/lib/models-catalog.svelte.ts` - reactive cache for the live
   model catalog backing the Model-profiles pane's comboboxes. Same shape as
-  `usage-store.svelte.ts` (lazy-on-open, 15-min staleness, lock-reset);
+  `usage-store.svelte.ts` (lazy-on-open, 15-min staleness, cache
+  wiped on lock/sign-out);
   exposes `catalog`, `refreshCatalog`, `resetCatalog`,
   `shouldAutoRefreshCatalog`, `isCatalogStale`, `CATALOG_STALE_MS`.
 - `src/lib/models/image-catalog.ts` - `ImageCatalogModel` type +
@@ -410,8 +427,10 @@ every update) so it's covered here rather than in its own file.
 - **Backdrop click / Escape** - both dismiss. Backdrop
   discriminates by `e.target === e.currentTarget` so clicks
   inside the shell don't trigger close.
-- **AI pane save** - per-pane form submission. Each pane
-  calls its own Supabase writer via `app.supabase.updateSettings`.
+- **AI pane saves** - auto-apply, no form submission: each
+  control calls its own Supabase writer via
+  `app.supabase.updateSettings` the moment it changes (see
+  Conventions).
 - **Appearance live-apply** - `onPickMode` / `onPickAccent` /
   `onPickStyle` call `setTheme(mode, accent, style)` from the state
   store, which updates DOM attributes + cache + reactive
@@ -517,8 +536,8 @@ every update) so it's covered here rather than in its own file.
   Promise<UserSettings>` - scrubs unknown keys and validates each
   known field, then applies the patch atomically via the
   `merge_profile_settings` RPC (one server-side UPDATE, no
-  read-then-write). A `patch[field] === undefined` (or an empty
-  profile string) deletes that field; a present-but-invalid value
+  read-then-write). A `patch[field] === undefined` (or an empty `userName` /
+  `userLocation` string) deletes that field; a present-but-invalid value
   is ignored so it neither writes garbage nor clears the existing
   value. Returns the coerced post-merge blob.
 - `updateActiveSessions(mutate): Promise<UserSettings>` - the ONLY
@@ -533,7 +552,7 @@ every update) so it's covered here rather than in its own file.
   significant - it is the order the Custom prompts pane and the chat
   composer's prompt toggles render in, so a drag-reorder is just another
   wholesale write of the reordered array.
-- `setTheme(mode, accent)` - applies to DOM, caches locally,
+- `setTheme(mode, accent, style)` - applies to DOM, caches locally,
   writes reactive state. Does NOT persist to Supabase; callers
   that want server persistence must also call
   `updateSettings`.
@@ -572,7 +591,7 @@ every update) so it's covered here rather than in its own file.
 
 ## Interactions with other features
 
-- **Auth-session** - the Keys pane overwrites the plaintext
+- **Auth-session** - the API-keys pane overwrites the plaintext
   config via `saveConfig` (local only); the Security pane rotates
   the Supabase login via `changeAuthPassword` (Supabase only). See
   `./auth-session.md`.
@@ -601,7 +620,7 @@ every update) so it's covered here rather than in its own file.
 
 ## Conventions
 
-- **Auto-apply, no Save buttons.** AI, Journal, and Appearance
+- **Auto-apply, no Save buttons.** AI and Appearance
   pane controls write through the moment the user touches them.
   Each handler does an optimistic in-memory flip via a
   `state.svelte.ts` setter, then `app.supabase.updateSettings({
@@ -616,8 +635,8 @@ every update) so it's covered here rather than in its own file.
   complete anyway. If you're tempted to add a Save button to a
   preference, the answer is almost always auto-apply with
   rollback. The known exceptions:
-  - **Keys** and **Security** panes need an explicit Save - the
-    Keys pane re-activates the in-memory services against a new
+  - **API keys** and **Security** panes need an explicit Save - the
+    API-keys pane re-activates the in-memory services against a new
     endpoint and the Security pane rotates the Supabase login, so a
     typo auto-applied on either could lock the user out. These are
     the only two Save buttons in the modal.
@@ -643,7 +662,9 @@ every update) so it's covered here rather than in its own file.
   toggles flipped in quick succession, or a fire-and-forget theme
   write racing a toggle), surfacing as a setting that reverted
   intermittently with no repeatable pattern. The merge is a
-  top-level shallow merge (`||`), so nested values (`modelProfiles`,
+  top-level shallow merge done by the Postgres `||` operator on
+  the jsonb settings value (not a JavaScript `||`), so nested
+  values (`modelProfiles`,
   `systemPrompts`) replace wholesale - correct, since the app
   treats them as atomic snapshots. Don't reintroduce a
   client-side blob read before the write.

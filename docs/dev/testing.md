@@ -8,12 +8,15 @@ the setup details that are easy to trip over.
 There are **three independent test islands**, and they do not see
 each other:
 
-1. **vitest** (`tests/*.test.ts`) - the main-thread suite. Pure
+1. **vitest** (`tests/*.test.ts`) - the suite for the app's
+   main-thread code (everything the browser runs, tested in
+   Node): pure
    logic, UI-behavior primitives, and component mounts.
 2. **Deno** (`supabase/functions/tests/`) - the edge functions have
    their own toolchain and are invisible to vitest.
 3. **Playwright** (`e2e/*.spec.ts`) - browser-driven end-to-end
-   specs, run on demand rather than in the gate.
+   specs, run on demand rather than in the gate (`mise run
+   check`, the local + CI check suite; see Contracts).
 
 The vitest suite also carries **guardrail tests** that are not
 really unit tests: a postcss parse of every stylesheet, a
@@ -55,8 +58,9 @@ environmentMatchGlobs: [
 ```
 
 Most test files are pure logic with no DOM dependency, and jsdom
-costs roughly **350ms of bootstrap per file**. With ~128 test files
-that was tens of seconds of aggregate environment time and 4-5s of
+costs roughly **350ms of bootstrap per file**. With ~128 test
+files that was tens of seconds of aggregate environment time
+(128 x 350ms) - spread across parallel vitest workers, 4-5s of
 wall clock on every run. Listing the dozen files that genuinely need
 a DOM buys that back.
 
@@ -88,9 +92,9 @@ test?" as a rebase checklist item, not something the tooling will
 remind you about.
 
 To confirm an entry is actually load-bearing rather than
-cargo-culted, delete it and run the file - a CLI
+cargo-culted, delete it and run the file. (A CLI
 `--environment node` flag will **not** override
-`environmentMatchGlobs`, so the flag alone proves nothing.
+`environmentMatchGlobs`, so that shortcut proves nothing.)
 
 ## `tests/setup.ts`
 
@@ -111,7 +115,9 @@ either environment-agnostic or guarded:
 
 ## Guardrail tests
 
-Neither of these tests a feature. Both exist because a green Tests
+Neither of these tests a feature (the two schema scanners in the
+intro list are guardrail tests as well; this section covers the
+render guardrails). Both exist because a green Tests
 job used to be compatible with a broken deploy.
 
 - **`tests/styles.test.ts`** runs postcss over every stylesheet
@@ -122,7 +128,8 @@ job used to be compatible with a broken deploy.
   programmatic `main()` (not a child process) over the tracked
   markdown. Docs render in three places - GitHub, the in-app Help
   modal, and Claude sessions reading `CLAUDE.md` - and a broken
-  fence ladder shows up as a wrong render rather than a loud
+  code-fence ladder (an unclosed or mismatched triple-backtick
+  fence) shows up as a wrong render rather than a loud
   failure.
 
 **Consequence: run the suite for CSS-only and markdown-only
@@ -144,14 +151,16 @@ sees SQL, functions-check only type-checks Deno, and the file's
 first real execution is the deploy's sync job. For a non-trivial
 schema change (a new function, a backfill, a trigger), exercise it
 against a live scratch Postgres BEFORE the PR. This is how the
-position backfill, the thread_transcript resolver, and the fork GC
+messages position backfill, the `thread_transcript` resolver
+(see `./forking.md`), and the fork GC
 were validated; each run caught behavior a read-through would have
 missed.
 
 The recipe, with the traps already hit so they aren't rediscovered:
 
-1. Postgres refuses to run as root, and its user can't traverse the
-   session scratchpad's parent dirs. Use a dedicated user and /tmp:
+1. Postgres refuses to run as root, and the `postgres` user
+   cannot traverse the parent directories above the agent
+   session's scratch directory. Use a dedicated user and /tmp:
    `useradd -m nakpg; mkdir /tmp/nakpg; chown nakpg /tmp/nakpg`.
 2. `su nakpg` does not inherit PATH - call the binaries by full
    path: `/usr/lib/postgresql/16/bin/initdb -D /tmp/nakpg/data -A
@@ -211,28 +220,29 @@ following the injectable-seam pattern `runHeadlessAgent` established:
   Tests script rounds as async generators yielding the normal
   completion-event vocabulary (`tool_call_request`, `response_text`,
   `usage`, `DONE`), so the round loop runs exactly as it does in
-  production - real dispatch, real persistence order, real terminal
-  write - with the model's behavior under test control.
+  production - real dispatch, real persistence order, the turn's
+  final write - with the model's behavior under test control.
 - **The stubbed adminClient** (`tests/tool-batch.test.ts`'s pattern,
   extended) - per-table FIFO response queues with side-effect hooks
   fired when a response is consumed, minted row ids for `.single()`
   inserts, name-keyed scripted RPC responses, and fake realtime
   channels whose `send` log doubles as the published-event record.
 
-What the harness can assert that unit-level exports cannot:
-`runRowIds` registration feeding the aborted-regenerate rollback,
-the catch guard's terminal assignment on an abort+throw co-timing,
-graceful wall-timeout during dispatch, the deferred-drain loop
-through the model's re-issue, ask_user suspend + sibling cancel,
-the empty-completion reroll ladder, and the round-limit runaway.
+What the harness can assert that unit-level exports cannot: the
+aborted-regenerate rollback (via `runRowIds` registration), the
+catch guard assigning a terminal status when an abort and a throw
+land together, a graceful wall-timeout during dispatch, the
+deferred-drain loop that waits out the model's re-issued call,
+ask_user suspend plus sibling cancel, the reroll ladder for empty
+completions, and a runaway turn stopped by the round limit.
 
 Two harness conventions matter when extending it: the response
 queue **repeats its last entry when exhausted** (script an explicit
 `undefined` slot when a later chain must get the default response - the catch-guard test needs this for the `finally`'s marker-row
 insert), and the turn calls RPCs beyond the commit
 (`bias_clear_thread` at turn start, `move_message_to_tail` at tool
-rounds) - script RPC responses **by name** or the commit's script
-gets consumed by the wrong caller.
+rounds) - script RPC responses **by name** or the main commit
+step's scripted response gets consumed by the wrong caller.
 
 ## Playwright
 
@@ -242,7 +252,7 @@ gate** - they drive a real browser against a running stack.
 
 Cloud agent sessions cannot run these, or verify anything visual;
 see the "Verifying UI changes" section of `CLAUDE.md` for the
-posture that replaces them there.
+approach that replaces them there.
 
 ## Test-only exports
 
@@ -262,8 +272,8 @@ gate failure, not a lint suggestion.
   CI. Its components are parallel `depends`, not a serial `run`
   list, so all of them report even when one fails.
 - **Every gate task `depends = ["deps"]`**, which runs `pnpm
-  install --frozen-lockfile`. No separate install step from a fresh
-  clone or worktree.
+  install --frozen-lockfile`. A fresh clone or worktree needs no
+  separate install step.
 - **UI-behavior primitives are tested as plain vitest cases** - no
   mount, no harness. That is the point of extracting them out of
   `.svelte` files; see `./frontend-organization.md`.
@@ -310,13 +320,16 @@ gate failure, not a lint suggestion.
   run = "node scripts/setup-pages.mjs"
   ```
 
+  (aqua is the tool-fetching backend mise delegates to;
+  `aqua:cli/cli` is its registry id for GitHub's `cli/cli` repo.)
   `gh` and `gum` are scoped this way. `supabase` stays global because
   eight tasks need it.
 
-  This is not stylistic. In a restricted sandbox the agent proxy 403s
-  `api.github.com` for repos outside the session's scope, and aqua
-  fetches `gh` through the API's release-asset endpoint rather than a
-  plain download URL. The denial is intermittent, which is the bad
+  This is not stylistic. In a restricted sandbox (a cloud agent
+  session) the sandbox's HTTP proxy 403s `api.github.com` for
+  repos outside that session's allowlist, and aqua
+  fetches `gh` through the API's release-asset endpoint rather
+  than a plain download URL. The denial is intermittent, which is the bad
   kind: a global `gh` entry makes the gate fail at random on a tool it
   does not use.
 

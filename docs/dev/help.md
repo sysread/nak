@@ -1,20 +1,21 @@
 # Help
 
 In-app Help modal that renders the user-facing docs under
-`docs/user/`. GitHub-renderable markdown bundled at build time,
-rendered through the same Markdown pipeline the `<Markdown>`
-component uses, with link
-interception so internal `.md` links navigate in-place and
-external links open in a new tab.
+`docs/user/`. The docs are the same GitHub-renderable markdown,
+bundled at build time. They render through the same Markdown
+pipeline the `<Markdown>` component uses. Link interception
+makes internal `.md` links navigate in-place; external links
+open in a new tab.
 
 ## Role in the app
 
 The **Help** button in the conversation drawer footer (leftmost
 icon) opens a modal that loads `docs/user/README.md` as the
 landing page. Clicks on internal `.md` links navigate within
-the modal with the app's sweeping scanner animation during the
-transition (the same sweeping-bar effect the offline spinner
-uses); external
+the modal, with the `<Scanner>` component's sweeping-bar
+animation during the
+transition (the same indicator the offline banner's loading
+state uses); external
 links open in a new browser tab. Heading anchors (`#section`)
 scroll within the current doc.
 
@@ -24,7 +25,9 @@ Help modal's glob at the top of `docs.ts` is scoped to
 the same file (`docs/dev/**/*.md`, exposed via `listDevDocs` /
 `loadDevDoc`) feeds the `research_docs` tool's
 `include_internal_dev_docs` opt-in path - the raw text is
-bundled for an LLM sub-agent's context, bundle for a sub-completion, not rendered anywhere. See
+bundled into the sub-completion's prompt (a "sub-completion" is
+the one-shot Venice call a tool makes on the model's behalf),
+never rendered as docs. See
 `./tools.md`.
 
 ## Files
@@ -39,7 +42,9 @@ bundled for an LLM sub-agent's context, bundle for a sub-completion, not rendere
 - `src/screens/Help.svelte` - the modal. Renders via
   `<Markdown>`, intercepts internal link clicks, shows
   `<Scanner>` during transitions, assigns heading ids for
-  hash navigation, demotes unreachable anchors to `<code>`.
+  hash navigation, and demotes unreachable anchors to `<code>`
+(a broken link renders as plain code text instead of a dead
+link - see Gotchas).
 - `src/screens/Chat.svelte` - the Help button plus the
   conditional render that swaps the chat view for the Help modal
   (`{:else if showHelp} <Help onClose={...} />`).
@@ -55,8 +60,8 @@ bundled for an LLM sub-agent's context, bundle for a sub-completion, not rendere
   and loads via `loadDoc`.
 - **Internal link click** - delegated handler on the
   `.help-content` wrapper. The handler classifies hrefs:
-  `#hash` → preventDefault + scroll; external (scheme or
-  protocol-relative) → let browser open new tab; relative →
+  `#hash` -> preventDefault + scroll; external (scheme or
+  protocol-relative) -> let browser open new tab; relative ->
   preventDefault + `resolveDocPath` + navigate within modal.
 - **Back button** - pops the `history` stack; navigates to
   the previous doc. Disabled when history is empty.
@@ -76,10 +81,11 @@ bundled for an LLM sub-agent's context, bundle for a sub-completion, not rendere
   markdown), `loading`, `error`, `pendingHash`. All `$state`
   runes.
 - **Rendered DOM** - held via `bind:this={contentEl}` on the
-  content wrapper. A post-render `$effect` walks headings
-  (assigns slug ids), walks the document's heading anchors and
-drops any that don't resolve (
-  ones), and performs the scroll-to-hash.
+  content wrapper. A post-render `$effect` walks the rendered
+  headings
+  (assigning slug ids), drops the document's in-page anchor links
+  that no longer resolve to a heading (DOMPurify-stripped ones),
+  and performs the scroll-to-hash.
 
 ## Contracts
 
@@ -93,12 +99,15 @@ drops any that don't resolve (
 - `isExternalHref(href): boolean` - true if `href` has a
   scheme (matches `/^[a-z][a-z0-9+\-.]*:/i`) or starts with
   `//`. Classifies before `resolveDocPath`.
-- `resolveDocPath(currentPath, href): ResolvedDoc | null` - resolves a relative href against the current doc's
+- `resolveDocPath(currentPath, href): ResolvedDoc | null` -
+  resolves a relative href against the current doc's
   directory via `new URL(href, 'https://nak.docs.invalid' +
   DOC_PREFIX + currentPath)`. Returns `null` if the resolved
   path escapes `docs/user/` (`pathname` doesn't start with
-  `/docs/user/`) or isn't a known doc (`!hasDoc`). The host
-  check is belt-and-braces: `isExternalHref` is expected to
+  `/docs/user/`) or isn't a known doc (`!hasDoc`); on success it
+  returns the resolved `ResolvedDoc` (the doc's path plus the
+  anchor, if any). The base-URL host check is a second line of
+defense: `isExternalHref` is expected to
   catch anything with a scheme before this function runs.
 - `listDocs(): string[]` - every known doc path, sorted.
   Not used by the modal today; exposed for test + future
@@ -129,14 +138,16 @@ drops any that don't resolve (
   catches the failure mode as a usability fix, but authors
   should still prefix correctly.
 - **Unreachable anchors are demoted to `<code>`.** The
-  post-render effect walks every `<a>` in `.md` and
+  post-render effect walks every `<a>` in the rendered markdown
+  and
   replaces any whose href is absent (DOMPurify-stripped), or
   whose relative href doesn't resolve to a bundled doc, with
-  a `<code>` carrying the same text. Keeps the path reference
-  visible in prose but removes the false navigation
+  a `<code>` carrying the same text. That keeps the path
+  reference visible in prose but removes the false navigation
   affordance. Without this pass, a stray `../dev/foo.md`
-  link would blank the modal's content behind an error banner and
-  lock out the back button.
+  link would blank the modal's content behind an error banner -
+  and because the bad navigation still pushed a history entry,
+  the back button would land on the error state too.
 - **DOMPurify sets `target="_blank"` on every `<a>`.** The
   internal-link interception works by preventDefault'ing the
   click before the new tab opens. Without preventDefault a
