@@ -23,6 +23,18 @@ verification).
 
 ## All sessions
 
+### The official workflow: the `dev-workflow` skill
+
+Non-trivial changes in this repo follow the
+`.opencode/skills/dev-workflow/SKILL.md` loop - research, plan-shape
+consensus, refinement, worktree, implement, the completion check, QA
+and self-review until clean, then Jeff's explicit intercept-point
+approval before a local squash merge to main, prod push with a CI
+watch, and worktree cleanup. That skill is the official way to work
+here; the sections below (completion sweep, plan-first loop, plan
+completion) are the detailed contracts for its steps, not separate
+procedures.
+
 ### Definition of done: the completion sweep
 
 Jeff's correction (2026-12-14, after repeated misses across
