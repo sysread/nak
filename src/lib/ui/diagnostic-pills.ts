@@ -35,6 +35,8 @@ export interface DiagnosticPillContext {
   intuition: IntuitionPayload | null;
   moodVisual: MoodVisual | null;
   intentsEnabled: boolean;
+  /** The intuition settings toggle - off hides the brain pill. */
+  intuitionEnabled: boolean;
 }
 
 export type DiagnosticPillId =
@@ -48,11 +50,12 @@ export interface DiagnosticPillDescriptor {
   id: DiagnosticPillId;
   /** Diagnostics modal this pill opens via `navigate({ modal })`. */
   modal: Modal;
-  /** Whether the pill occupies a slot at all. recall/intuition/bias/
-   *  intents are always present (recall/intuition merely render
-   *  disabled when their payload is missing; the intents pill hosts
-   *  follow-ups too, which every account has); samskara is present only
-   *  on an active thread. */
+  /** Whether the pill occupies a slot at all. recall/bias/intents
+   *  are always present (recall merely renders disabled when its
+   *  payload is missing; the intents pill hosts follow-ups too,
+   *  which every account has); intuition is present only when the
+   *  settings toggle is on; samskara is present only on an active
+   *  thread. */
   present: (ctx: DiagnosticPillContext) => boolean;
   /** Whether the pill is interactive. A present-but-disabled pill still
    *  holds its slot but ignores clicks (no data to open yet). */
@@ -97,7 +100,11 @@ export const DIAGNOSTIC_PILLS: readonly DiagnosticPillDescriptor[] = [
   {
     id: 'intuition',
     modal: 'intuition',
-    present: () => true,
+    // Present only when the user's intuition setting is on - a
+    // permanently faded pill would promise data that never arrives.
+    // The samskara precedent below drops the slot the same way; the
+    // column re-flushes via visibleDiagnosticPills.
+    present: (ctx) => ctx.intuitionEnabled,
     enabled: (ctx) => ctx.intuition !== null,
     emoji: () => '\u{1F9E0}', // brain
     title: (ctx) =>

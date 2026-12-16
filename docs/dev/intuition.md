@@ -203,7 +203,13 @@ intuition / context-recall / samskara) marks when the bound fired.
   `{ band, column }` pair from `bandIndexFor` / `columnFor`).
   Older callers / tests that don't pass these run the chat
   loop without the intuition layer at all - the cache is left
-  untouched and no ephemeral message is injected.
+  untouched and no ephemeral message is injected. The browser
+  computes the ids (and the per-turn on/off) via
+  `intuitionTurnOptions` (`src/lib/ui/intuition-send.ts`): the
+  `intuitionEnabled` settings toggle (default on, AI pane) gates
+  the ids, while the mood snapshot keeps riding whenever the
+  priming stage runs (it feeds context recall's trigger + the
+  pivot gate too).
 
 ## Data model
 
@@ -268,6 +274,14 @@ demand.
   feature on. The synthesis lands as a `<think>` block on a synthetic
   assistant message spliced into the request history, mirroring the
   context-recall ephemeral pattern.
+- **Settings ([./settings.md](./settings.md))** - the AI pane's
+  `intuitionEnabled` toggle (default on) gates the feature from the
+  browser side: when off, the send path omits the intuition model
+  ids, the server's no-model-id contract skips the pipeline + cache
+  splice + pulse, and the brain pill leaves the diagnostics column.
+  The mood snapshot is deliberately NOT gated (shared trigger
+  input). The modal's `?modal=intuition` deep link stays reachable
+  and renders the dormant cache.
 - **Pivot gate (venice/priming/pivot-gate.ts,
   [plan](./plans/priming-pivot-gate-plan.md))** - the decision-model
   gate composes with this pipeline's trigger: it can fire the

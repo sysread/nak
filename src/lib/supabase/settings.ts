@@ -225,6 +225,13 @@ export async function updateSettings(
       toSet.clearWritingEnabled = patch.clearWritingEnabled;
     }
   }
+  if ('intuitionEnabled' in patch) {
+    if (patch.intuitionEnabled === undefined) {
+      toRemove.push('intuitionEnabled');
+    } else if (typeof patch.intuitionEnabled === 'boolean') {
+      toSet.intuitionEnabled = patch.intuitionEnabled;
+    }
+  }
   if ('notifyOnComplete' in patch) {
     if (patch.notifyOnComplete === undefined) toRemove.push('notifyOnComplete');
     else if (typeof patch.notifyOnComplete === 'boolean') {

@@ -267,6 +267,7 @@
     orderedSubconsciousRows,
     subconsciousLabel,
   } from '$lib/ui/subconscious-status';
+  import { intuitionTurnOptions } from '$lib/ui/intuition-send';
   import { streamingCardHasContent } from '$lib/ui/streaming-bubble';
   import { sendGuardDecision } from '$lib/ui/send-guard';
   import { rowShowsSpinner } from '$lib/ui/row-spinner';
@@ -4853,9 +4854,18 @@
           // doubt-keyed samskara probe (`refinementDoubtNote`), so the
           // full-context deliberation can weigh the reviewer's twinge
           // against learned cross-thread patterns.
-          intuitionModelId: skipPrimingTurn ? undefined : agentModel('intuition').id,
-          intuitionPerceptionModelId: skipPrimingTurn ? undefined : agentModel('intuitionPerception').id,
-          intuitionMood: skipPrimingTurn ? null : intuitionMoodArg,
+          // Per-turn intuition options: the send-options helper gates
+          // the model ids on the settings toggle (+ skipPrimingTurn)
+          // while the shared mood snapshot keeps riding whenever the
+          // priming stage runs - context recall's trigger and the
+          // pivot gate read it too (see intuition-send.ts).
+          ...intuitionTurnOptions({
+            skipPrimingTurn,
+            intuitionEnabled: app.intuitionEnabled,
+            intuitionModelId: agentModel('intuition').id,
+            intuitionPerceptionModelId: agentModel('intuitionPerception').id,
+            mood: intuitionMoodArg,
+          }),
           skipPriming: skipPrimingTurn ? true : undefined,
           refinementDoubtNote: ctx.isRefinement ? ctx.refinementDoubtNote : undefined,
           currentTurnHasAttachments,

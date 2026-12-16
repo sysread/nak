@@ -49,9 +49,12 @@ function seedProfileDefaults(): void {
   app.modelProfiles = seedModelProfiles();
   app.defaultLogLevel = DEFAULT_LOG_LEVEL;
   app.emphasisMarkdown = false;
+  app.clearWritingEnabled = false;
   app.notifyOnComplete = false;
   app.wikiAutomaticEnabled = true;
   app.intentsEnabled = false;
+  app.wikiRecordExtractionEnabled = true;
+  app.intuitionEnabled = true;
   app.wikiLibrarianEnabled = true;
   app.memoryLibrarianEnabled = true;
   app.displayTimezone = detectTimezone();

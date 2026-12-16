@@ -64,4 +64,22 @@ describe('updateSettings scrub (write side)', () => {
     expect('hackyKey' in p_set).toBe(false);
     expect(p_remove).not.toContain('hackyKey');
   });
+
+  it('persists a boolean intuitionEnabled through the merge RPC', async () => {
+    const { client, rpcCalls } = fakeClient();
+    await updateSettings(client, { intuitionEnabled: false });
+    const { p_set, p_remove } = mergeArgs(rpcCalls);
+    expect(p_set.intuitionEnabled).toBe(false);
+    expect(p_remove).not.toContain('intuitionEnabled');
+  });
+
+  it('routes an undefined intuitionEnabled patch value to the remove list', async () => {
+    const { client, rpcCalls } = fakeClient();
+    await updateSettings(client, {
+      intuitionEnabled: undefined,
+    } as Partial<{ intuitionEnabled: boolean }>);
+    const { p_set, p_remove } = mergeArgs(rpcCalls);
+    expect('intuitionEnabled' in p_set).toBe(false);
+    expect(p_remove).toContain('intuitionEnabled');
+  });
 });

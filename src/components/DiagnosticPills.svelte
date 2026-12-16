@@ -60,6 +60,7 @@
     intuition,
     moodVisual: moodState.visual,
     intentsEnabled: app.intentsEnabled,
+    intuitionEnabled: app.intuitionEnabled,
   });
 
   const pills = $derived(visibleDiagnosticPills(ctx));

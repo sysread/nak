@@ -54,7 +54,14 @@ landing tab move together.
   rewrite below any reply that scores poorly; also adds a
   positive clarity block to the chat + wiki prompts and the
   librarian's prose-conformance pass - see
-  [clarity](clarity.md)), reply notifications (an opt-in
+  [clarity](clarity.md)), the "Intuition" opt-out
+  (`profiles.settings.intuitionEnabled`, default ON - the
+  feature shipped always-on. When off, the browser omits the
+  intuition model ids on the send; the server's no-model-id gate
+  skips the pregame pipeline + injection, and the brain pill
+  leaves the diagnostics column. Per-device until the next
+  settings fetch; see [intuition](intuition.md)), reply
+  notifications (an opt-in
   completion notification persisted on
   `profiles.settings.notifyOnComplete`; enabling prompts for the
   browser's Notification permission), the **About you** profile
@@ -492,6 +499,9 @@ every update) so it's covered here rather than in its own file.
     `coerceSettings`; empty/non-string drops to absence.
   - `colorMode`: `ColorMode`
   - `accent`: `Accent`
+  - `intuitionEnabled`: `boolean` - default on (absent = on; the
+    feature shipped always-on). Gates the browser-side intuition
+    model ids; see [intuition](./intuition.md).
   - `systemPrompts`: `SystemPrompt[]` with `{id, name, body,
     enabledByDefault}`
   - `userName`: free-form string (1..200 chars). Absent / empty =

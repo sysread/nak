@@ -302,11 +302,17 @@ export interface ChatLoopOptions {
    */
   intuitionPerceptionModelId?: string;
   /**
-   * Mood snapshot at turn-entry. The chat-loop compares it against the
-   * cached payload's mood snapshot to decide whether the band /
-   * confidence column has shifted enough to warrant a refresh. Null /
-   * undefined disables the mood-shift trigger - the cold-start and
-   * stale-fuse triggers still operate. Both bands and column come from the same
+   * Mood snapshot at turn-entry. SHARED priming input, despite the
+   * name: the server reads it once and feeds it to BOTH pipelines'
+   * trigger evaluation (intuition AND context recall) and to the
+   * pivot gate - so it must ride whenever the priming stage runs,
+   * even on turns where the intuition toggle gates the intuition
+   * model ids off (see src/lib/ui/intuition-send.ts). The trigger
+   * evaluator compares it against the cached payload's mood snapshot
+   * to decide whether the band / confidence column has shifted enough
+   * to warrant a refresh. Null / undefined disables the mood-shift
+   * trigger for BOTH pipelines - the cold-start and stale-fuse
+   * triggers still operate. Both bands and column come from the same
    * MOOD_TABLE the samskara mood pill renders against (see
    * src/lib/samskara/events.ts).
    */

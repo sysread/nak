@@ -1004,11 +1004,20 @@ async function runThinkChain(opts: ThinkChainOpts): Promise<void> {
   // pipeline actually committed to running this turn (same condition
   // the intuitionWork IIFE gates on) - the model still sees its own
   // intuition <think> block, but a content-free one that cannot steer.
-  // The else-if branch is keyed to the SAME injection guard the cache
-  // branch reads, not to the trigger verdict: the pivot gate can veto
-  // a round-fuse 'stale' while the cache is still wall-fresh, and
-  // keying on 'stale' there would double-splice (cached think + pulse).
-  if (intuitionCache && isPayloadFreshForInjection(intuitionCache, nowMs)) {
+  // The cache branch keys on the model id like every other intuition
+  // branch: an id-absent turn means the feature is OFF this turn (the
+  // browser's intuition toggle or a refinement/quick send), and a
+  // disabled feature must not inject its dormant cache - the same
+  // principle the pulse branch records. The else-if is keyed to the
+  // SAME injection guard the cache branch reads, not to the trigger
+  // verdict: the pivot gate can veto a round-fuse 'stale' while the
+  // cache is still wall-fresh, and keying on 'stale' there would
+  // double-splice (cached think + pulse).
+  if (
+    intuitionModelId &&
+    intuitionCache &&
+    isPayloadFreshForInjection(intuitionCache, nowMs)
+  ) {
     thinks.push(buildIntuitionThinkMessage(intuitionCache, currentUserRound));
   } else if (intuitionModelId && intuitionFinalTrigger) {
     thinks.push(

@@ -694,36 +694,10 @@ export async function setThreadVerbosity(
 }
 
 /**
- * Persist the cached intuition payload for this thread. Pass `null`
- * to clear (used by tests; the chat-loop only ever writes a fresh
- * payload). Doesn't bump updated_at - intuition is internal state
- * that shouldn't promote the thread to the top of the sidebar, same
- * discipline as the verbosity / reasoning-effort setters.
- *
- * Loose typing on `payload`: the column is jsonb and the intuition
- * module owns the canonical shape (see
- * src/lib/intuition/types.ts#IntuitionPayload). Routing the parse
- * through there means a future shape change touches one file rather
- * than every Supabase call site.
- */
-export async function setThreadIntuitionPayload(
-  client: SupabaseClient,
-  threadId: string,
-  payload: unknown
-): Promise<void> {
-  const { error } = await client
-    .from('threads')
-    .update({ intuition_payload: payload })
-    .eq('id', threadId);
-  if (error) throw new SupabaseError(error.message);
-}
-
-/**
- * Persist the cached context-recall payload. Sibling of
- * setThreadIntuitionPayload and shares its discipline: no
- * updated_at bump (subconscious priming shouldn't promote the
- * thread in the sidebar), loose typing because the canonical
- * shape lives in src/lib/context-recall/types.ts.
+ * Persist the cached context-recall payload. No updated_at bump
+ * (subconscious priming shouldn't promote the thread in the sidebar),
+ * loose typing because the canonical shape lives in
+ * src/lib/context-recall/types.ts.
  */
 export async function setThreadContextRecallPayload(
   client: SupabaseClient,

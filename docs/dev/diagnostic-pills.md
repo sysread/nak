@@ -96,9 +96,12 @@ Mobile order is plain DOM order from the same registry loop.
 
 - **Order is `DIAGNOSTIC_PILLS` order.** Changing the array
   reorders both surfaces. A test pins it.
-- **Presence**: recall / intuition / bias / intents are always
-  present (recall and intuition merely render *disabled* when
-  their payload is missing - the slot is held). Samskara is
+- **Presence**: recall / bias / intents are always present
+  (recall merely renders *disabled* when its payload is missing -
+  the slot is held). Intuition is present only when the
+  `intuitionEnabled` settings toggle is on (off = the whole feature
+  is off; a dropped slot beats a permanently faded pill promising
+  data that never arrives). Samskara is
   present only on an active thread (`moodVisual !== null`). The
   intents pill is present regardless of the `intentsEnabled`
   toggle - it stopped being gated when its
@@ -116,7 +119,9 @@ Mobile order is plain DOM order from the same registry loop.
   until that payload carries a non-empty note (the recall text).
 - **Intuition** ([intuition.md](./intuition.md)) - consumes the
   cached `intuition_payload`; the pill is disabled while no
-  payload is saved.
+  payload is saved, and absent entirely when the
+  `intuitionEnabled` settings toggle is off (the pill's
+  `present` predicate reads the toggle via the context).
 - **Bias profile** ([bias-profile.md](./bias-profile.md)) -
   always-enabled pill; the modal itself renders its own
   empty-state content ("cold-start chrome") when no profile

@@ -89,6 +89,17 @@ function setClearWritingEnabled(enabled: boolean): void {
   app.clearWritingEnabled = enabled;
 }
 
+/**
+ * Flip the in-memory intuition flag. The live switch is the browser
+ * send path: an off flag omits the intuition model ids on the /stream
+ * request and the server's no-model-id feature gate skips the
+ * pipeline, the cache splice, and the pulse. Does NOT persist;
+ * user-driven changes route through `persistIntuitionEnabled`.
+ */
+function setIntuitionEnabled(enabled: boolean): void {
+  app.intuitionEnabled = enabled;
+}
+
 function setNotifyOnComplete(enabled: boolean): void {
   app.notifyOnComplete = enabled;
 }
@@ -403,6 +414,18 @@ export async function persistIntentsEnabled(enabled: boolean): Promise<void> {
   }
 }
 
+export async function persistIntuitionEnabled(enabled: boolean): Promise<void> {
+  if (!app.supabase) throw new Error(NOT_CONNECTED);
+  const prev = app.intuitionEnabled;
+  setIntuitionEnabled(enabled);
+  try {
+    await app.supabase.updateSettings({ intuitionEnabled: enabled });
+  } catch (err) {
+    setIntuitionEnabled(prev);
+    throw err;
+  }
+}
+
 export async function persistWikiRecordExtractionEnabled(enabled: boolean): Promise<void> {
   if (!app.supabase) throw new Error(NOT_CONNECTED);
   const prev = app.wikiRecordExtractionEnabled;
@@ -522,6 +545,7 @@ export function applyServerSettings(s: UserSettings): void {
   // through to the setter.
   setEmphasisMarkdown(s.emphasisMarkdown ?? false);
   setClearWritingEnabled(s.clearWritingEnabled ?? false);
+  setIntuitionEnabled(s.intuitionEnabled ?? true);
   setNotifyOnComplete(s.notifyOnComplete ?? false);
   // Wiki opt-in defaults to true for new accounts. Explicit false in
   // the blob disables; absent key falls through to the seed (also

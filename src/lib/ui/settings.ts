@@ -71,6 +71,10 @@ const TOGGLE_NOTICES = {
     on: "Clear writing enabled. Replies that score poorly for clarity or for smoothing get a plainer or straighter rewrite below the original, and the same writing standard shapes your wiki articles - the librarian's background passes bring existing articles into conformance.",
     off: 'Clear writing disabled. Replies stop being scored, nothing is rewritten, and wiki articles stop being conformed.',
   },
+  intuition: {
+    on: 'Intuition enabled. The pregame pass runs ahead of each reply as before.',
+    off: 'Intuition disabled. Nak skips the pregame pass on this device and the brain pill leaves the diagnostics column; existing data is kept.',
+  },
   wikiAutomatic: {
     on: 'Automatic wiki enabled.',
     off: 'Automatic wiki disabled. Manual edits and the per-article "ask agent to update" button still work.',

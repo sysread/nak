@@ -178,6 +178,12 @@ Every injector is best-effort and MUST NOT block or fail a turn:
   errors (the orchestrator wraps each in try/catch returning null) ->
   the block is skipped (intuition: or the fallback pulse, per the
   eligibility gate).
+- **User choice is a fourth absence cause**: the `intuitionEnabled`
+  settings toggle gates the browser-side model ids, and an id-absent
+  turn skips the intuition trigger evaluation, the pipeline, the
+  cached-payload splice, and the pulse alike (the cache branch keys
+  on the model id). Intuition off = no intuition `<think>` block at
+  all for that turn; context recall's think chain still injects.
 - `applyBiasPriming` swallows errors -> the appendix is omitted (and
   its snapshot + clear writes are detached and swallowed too).
 - Cold-start threads produce null for every `<think>` block and the

@@ -10,6 +10,18 @@ yourself. It's not magic - it's a structured prompt
 that runs on the fast model (the cheaper AI Nak reserves for
 background work) when something meaningful changes.
 
+## Turning it off
+
+The Settings **AI** pane has an **Intuition** checkbox, on by
+default. Turning it off skips the pre-game pass entirely - the
+"Predicting" step leaves the pre-game checklist, and the brain
+pill leaves the diagnostics column - on the device you toggled it
+on. Other devices pick the change up the next time they refresh
+their settings (sign-in or reload). Nothing is deleted: the saved
+read stays with the conversation, and turning the toggle back on
+revives the pill; the next meaningful change re-runs the pass if
+the saved read has gone stale.
+
 ## What you'll see
 
 There's a brain icon (🧠) at the bottom-right of the conversation

@@ -82,7 +82,10 @@ Covered in detail on [Models & reasoning](./models.md). Holds the
 generation** model picker (which Venice model draws your pictures when
 you ask the assistant for one), the **Clear writing** quality pass
 (see [Clear writing](./clear-writing.md)), the **Emphasis markdown**
-scan-aid toggle, and **reply notifications** (an optional desktop/mobile ping
+scan-aid toggle, the **Intuition** toggle (on by default; see
+[Intuition](./intuition.md) - turning it off skips the pre-game pass
+and hides the brain pill, on this device), and **reply notifications**
+(an optional desktop/mobile ping
 when a reply lands while you're looking elsewhere). Chat models live
 on the **Model profiles** pane; the named system prompts have their
 own **Custom prompts** pane.

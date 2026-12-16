@@ -382,6 +382,132 @@ Deno.test('a stale cached payload that did not refresh is suppressed from the sp
   assertEquals(history.length, 3);
 });
 
+Deno.test('an intuition-off turn (no model id) does not splice a FRESH cached payload', async () => {
+  // The intuition toggle's server contract: intuitionEnabled=false makes
+  // the browser omit the model ids while the priming stage still runs
+  // (context recall rides the same turn). The dormant-but-fresh cache
+  // must not inject - a disabled feature must not appear (the principle
+  // the pulse branch records); the cache branch keys on the model id
+  // like every other intuition branch.
+  const fresh = intuitionPayload({ synthesis: 'DORMANT SYNTH' });
+  const history = baseHistory();
+  const events: Record<string, unknown>[] = [];
+  const updates: Record<string, unknown>[] = [];
+  let intuitionRuns = 0;
+  await runServerPriming({
+    adminClient: makeAdmin({ intuition_payload: fresh, context_recall_payload: null }, updates),
+    userId: 'u',
+    threadId: 't',
+    apiKey: 'k',
+    history,
+    publisher: makePublisher(events),
+    priming: { contextRecallEnabled: true },
+    runId: 'test',
+    deps: makeDeps({
+      getCompoundSummary: () => Promise.resolve(null),
+      fireSamskaras: () => Promise.resolve(null),
+      runIntuitionPipeline: () => {
+        intuitionRuns += 1;
+        return Promise.resolve(intuitionPayload());
+      },
+    }),
+  });
+
+  assertEquals(intuitionRuns, 0, 'the intuition pipeline never runs');
+  assert(
+    !history.some((m) => (m.content ?? '').includes(INTUITION_THINK_MARKER)),
+    'a fresh intuition cache must not splice when the feature is off',
+  );
+  assert(
+    !history.some((m) => (m.content ?? '').includes(FALLBACK_LINE)),
+    'no fallback pulse with intuition off',
+  );
+  assertEquals(count(events, 'priming_start', 'intuition'), 0, 'no intuition liveness events');
+  // Recall rides the same turn (cold cache -> its trigger fires) and
+  // splices its own think block - "off intuition, on recall" holds.
+  assert(
+    history.some((m) => (m.content ?? '').includes(CONTEXT_RECALL_THINK_MARKER)),
+    'context recall still runs and splices on the intuition-off turn',
+  );
+  assertEquals(history.length, 4, 'recall think + the 3 base rows');
+});
+
+Deno.test('an intuition-off turn with no cache injects nothing for intuition', async () => {
+  // Pins the trivially-off shape: no ids, no cache -> no splice, no
+  // events. The matrix's off|none row.
+  const history = baseHistory();
+  const events: Record<string, unknown>[] = [];
+  await runServerPriming({
+    adminClient: makeAdmin({ intuition_payload: null, context_recall_payload: null }, []),
+    userId: 'u',
+    threadId: 't',
+    apiKey: 'k',
+    history,
+    publisher: makePublisher(events),
+    priming: {},
+    runId: 'test',
+    deps: makeDeps({
+      getCompoundSummary: () => Promise.resolve(null),
+      fireSamskaras: () => Promise.resolve(null),
+    }),
+  });
+  assert(
+    !history.some((m) => (m.content ?? '').includes(INTUITION_THINK_MARKER)),
+    'no intuition think block without ids or cache',
+  );
+  assertEquals(count(events, 'priming_start', 'intuition'), 0);
+});
+
+Deno.test('the mood snapshot rides an intuition-off turn - recall\'s mood trigger still fires', async () => {
+  // The mood input is SHARED between the pipelines' trigger evaluation
+  // and the pivot gate: gating intuition must not gate the mood, or a
+  // toggle-off turn would silently kill context recall's mood-shift
+  // refresh (and stretch the follow-ups ask cadence that rides the
+  // recall gather).
+  const recallCache = recallPayload({ computed_at_round: 0, computed_at_band: 1 });
+  const history = baseHistory();
+  const events: Record<string, unknown>[] = [];
+  const updates: Record<string, unknown>[] = [];
+  let recallRuns = 0;
+  let intuitionRuns = 0;
+  await runServerPriming({
+    adminClient: makeAdmin(
+      { intuition_payload: null, context_recall_payload: recallCache },
+      updates,
+    ),
+    userId: 'u',
+    threadId: 't',
+    apiKey: 'k',
+    history,
+    publisher: makePublisher(events),
+    priming: {
+      contextRecallEnabled: true,
+      intuitionMood: { band: 2, column: 'confident' },
+    },
+    runId: 'test',
+    deps: makeDeps({
+      getCompoundSummary: () => Promise.resolve(null),
+      fireSamskaras: () => Promise.resolve(null),
+      runContextRecallPipeline: () => {
+        recallRuns += 1;
+        return Promise.resolve(recallPayload({ computed_at_band: 2 }));
+      },
+      runIntuitionPipeline: () => {
+        intuitionRuns += 1;
+        return Promise.resolve(intuitionPayload());
+      },
+    }),
+  });
+
+  assertEquals(intuitionRuns, 0, 'intuition stays off');
+  assertEquals(recallRuns, 1, 'the mood shift fired recall despite intuition being off');
+  assertEquals(
+    count(events, 'priming_start', 'recall'),
+    1,
+    'recall liveness events still publish',
+  );
+});
+
 // --- The pregame deadline + fallback pulse -----------------------------------
 
 const FALLBACK_LINE = 'i need to focus on clear writing';
@@ -551,6 +677,46 @@ Deno.test('deadline race: a timed-out pipeline over a fresh cache splices the ca
   assert(
     !intuitionRows[0].content!.includes(FALLBACK_LINE),
     'no double-splice: the pulse must not join a fresh cache',
+  );
+});
+
+Deno.test('a fresh cache splices when no trigger fires (model id present) - D1b must not over-mask', async () => {
+  // Guards the intuition-off splice fix against over-masking: with the
+  // ids present and NO trigger firing (no mood, fresh cache past the
+  // debounce), the cache branch is the injection path - quiet turns
+  // serve the cache. Only the id-absent case suppresses it.
+  const cached = intuitionPayload({
+    synthesis: 'QUIET SYNTH',
+    computed_at_round: 0,
+  });
+  const history = baseHistory();
+  const events: Record<string, unknown>[] = [];
+  let intuitionRuns = 0;
+  await runServerPriming({
+    adminClient: makeAdmin({ intuition_payload: cached, context_recall_payload: null }, []),
+    userId: 'u',
+    threadId: 't',
+    apiKey: 'k',
+    history,
+    publisher: makePublisher(events),
+    priming: { intuitionModelId: 'fast' },
+    runId: 'test',
+    deps: makeDeps({
+      getCompoundSummary: () => Promise.resolve(null),
+      fireSamskaras: () => Promise.resolve(null),
+      runIntuitionPipeline: () => {
+        intuitionRuns += 1;
+        return Promise.resolve(intuitionPayload());
+      },
+    }),
+  });
+
+  assertEquals(intuitionRuns, 0, 'no trigger -> no pipeline run');
+  const intuitionRows = history.filter((m) => (m.content ?? '').includes(INTUITION_THINK_MARKER));
+  assertEquals(intuitionRows.length, 1, 'exactly one intuition think row');
+  assert(
+    intuitionRows[0].content!.includes('QUIET SYNTH'),
+    'the fresh cache spliced on a quiet turn',
   );
 });
 

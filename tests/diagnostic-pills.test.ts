@@ -18,6 +18,7 @@ function fullContext(): DiagnosticPillContext {
       isDefault: false,
     },
     intentsEnabled: true,
+    intuitionEnabled: true,
   };
 }
 
@@ -74,6 +75,21 @@ describe('visibleDiagnosticPills presence', () => {
     ]);
   });
 
+  it('drops the intuition pill when the settings toggle is off', () => {
+    // Mirror of the samskara drop above: a hidden pill collapses its
+    // slot entirely (a permanently faded pill would promise data that
+    // never arrives), regardless of whether a dormant cache exists.
+    expect(idsOf({ ...fullContext(), intuitionEnabled: false })).toEqual([
+      'recall',
+      'bias',
+      'samskara',
+      'intents',
+    ]);
+    expect(
+      idsOf({ ...fullContext(), intuitionEnabled: false, intuition: null })
+    ).toEqual(['recall', 'bias', 'samskara', 'intents']);
+  });
+
   it('keeps recall and intuition present even with no payload', () => {
     // They render disabled, not absent - the slot is held.
     expect(idsOf({ ...fullContext(), recall: null, intuition: null })).toContain(
@@ -109,6 +125,22 @@ describe('visibleDiagnosticPills positioning', () => {
       ['recall', '11.1rem'],
       ['intuition', '8.6rem'],
       ['bias', '6.1rem'],
+      ['intents', '3.6rem'],
+    ]);
+  });
+
+  it('re-flushes the column when the intuition pill drops (toggle off)', () => {
+    // Same collapse mechanics as the samskara case: intuition absent
+    // (toggle off) drops the column one step; the samskara drop test
+    // above is the template.
+    const positioned = visibleDiagnosticPills({
+      ...fullContext(),
+      intuitionEnabled: false,
+    });
+    expect(positioned.map((p) => [p.descriptor.id, p.bottom])).toEqual([
+      ['recall', '11.1rem'],
+      ['bias', '8.6rem'],
+      ['samskara', '6.1rem'],
       ['intents', '3.6rem'],
     ]);
   });

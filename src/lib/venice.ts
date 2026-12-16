@@ -333,7 +333,10 @@ export interface ChatRequest {
       /** Model id for the perception stage only (big-window). Falls
        *  back to `intuitionModelId` when absent. */
       intuitionPerceptionModelId?: string;
-      /** Live mood snapshot for the trigger evaluator + payload stamp. */
+      /** Live mood snapshot for the trigger evaluator + payload stamp.
+       *  Shared input: feeds BOTH pipelines' trigger evaluation and
+       *  the pivot gate - send it whenever priming runs, even when
+       *  `intuitionModelId` is absent. */
       intuitionMood?: {
         band: number;
         column: 'confident' | 'tentative';

@@ -1013,13 +1013,18 @@ interface StreamRequestBody {
   priming?: {
     intuitionModelId?: string;
     intuitionPerceptionModelId?: string;
+    /** Live mood snapshot for the trigger evaluator + payload stamp.
+     *  Shared input: feeds BOTH pipelines' trigger evaluation and the
+     *  pivot gate - send it whenever priming runs, even when
+     *  `intuitionModelId` is absent. */
     intuitionMood?: { band: number; column: 'confident' | 'tentative' } | null;
     contextRecallEnabled?: boolean;
     /** The active chat model's context window (tokens) - see
      *  PrimingInputs.recallContextWindowTokens in priming.ts. */
     recallContextWindowTokens?: number;
     /** Skip the standard priming stage - set by the second-thoughts
-     *  refinement turn (see PrimingInputs.skipPriming in priming.ts). */
+     *  refinement turn AND quick sends (see PrimingInputs.skipPriming
+     *  in priming.ts). */
     skipPriming?: boolean;
     /** The doubt note driving a refinement turn; enables the targeted
      *  read-only samskara probe (see PrimingInputs.refinementDoubtNote

@@ -120,6 +120,16 @@ export interface UserSettings {
    * quality must earn the toggle.
    */
   clearWritingEnabled?: boolean;
+
+  /**
+   * Intuition: when true, the server-side pregame pipeline (perception,
+   * drives, synthesis) runs ahead of each completion and injects its
+   * `<think>` monologue. Default-on - the feature shipped always-on,
+   * so this is an opt-out. When false, the browser omits the intuition
+   * model ids on the send; the server's no-model-id feature gate skips
+   * the pipeline, the cached-payload splice, and the fallback pulse.
+   */
+  intuitionEnabled?: boolean;
   /**
    * Opt-in: when a chat completion finishes in a thread the user isn't
    * currently viewing, surface it via an OS notification (if the tab is
@@ -357,6 +367,9 @@ export function coerceSettings(raw: unknown): UserSettings {
   }
   if (typeof r.clearWritingEnabled === 'boolean') {
     out.clearWritingEnabled = r.clearWritingEnabled;
+  }
+  if (typeof r.intuitionEnabled === 'boolean') {
+    out.intuitionEnabled = r.intuitionEnabled;
   }
   if (typeof r.notifyOnComplete === 'boolean') {
     out.notifyOnComplete = r.notifyOnComplete;

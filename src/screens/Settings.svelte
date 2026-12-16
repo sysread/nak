@@ -71,6 +71,7 @@
     persistDefaultLogLevel,
     persistEmphasisMarkdown,
     persistClearWritingEnabled,
+    persistIntuitionEnabled,
     persistNotifyOnComplete,
     persistWikiAutomaticEnabled,
     persistIntentsEnabled,
@@ -257,6 +258,12 @@
   // Opt-in clarity stage (off by default). Persisted on
   // `profiles.settings.clearWritingEnabled`.
   let clearWritingEnabled = $state<boolean>(app.clearWritingEnabled);
+  // Opt-OUT intuition toggle (on by default; the feature shipped
+  // always-on). Persisted on `profiles.settings.intuitionEnabled`;
+  // the browser send path reads it to gate the intuition model ids.
+  let intuitionEnabled = $state<boolean>(app.intuitionEnabled);
+  let intuitionError = $state<string | null>(null);
+  let intuitionInfo = $state<string | null>(null);
   // Opt-in intents toggle (off by default). Persisted on
   // `profiles.settings.intentsEnabled`; the minting/evaluation sweeps
   // and applyIntentPriming all read it server-side.
@@ -1422,6 +1429,20 @@
     }
   }
 
+  async function onToggleIntuition(next: boolean): Promise<void> {
+    intuitionError = null;
+    intuitionInfo = null;
+    const prev = intuitionEnabled;
+    intuitionEnabled = next;
+    try {
+      await persistIntuitionEnabled(next);
+      intuitionInfo = toggleNotice('intuition', next);
+    } catch (err) {
+      intuitionEnabled = prev;
+      intuitionError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
   async function onToggleEmphasis(next: boolean): Promise<void> {
     modelError = null;
     modelInfo = null;
@@ -1984,6 +2005,31 @@
           />
           <span>Rewrite unclear replies</span>
         </label>
+
+        <h3 class="pane-section">Intuition</h3>
+        <p class="subtle">
+          When on, Nak runs a quick subconscious pass before each
+          reply - a private read of the conversation that becomes its
+          inner monologue steering the response. You can see what it
+          produced in the brain pill's diagnostics. Turning it off
+          skips the pass (the pregame card loses its "Predicting"
+          step) and removes the brain pill from the diagnostics
+          column, on this device; nothing is deleted, and turning it
+          back on picks up where it left off.
+        </p>
+        <label class="form-row toggle-row">
+          <input
+            type="checkbox"
+            name="intuition-enabled"
+            checked={intuitionEnabled}
+            onchange={(e) =>
+              onToggleIntuition((e.currentTarget as HTMLInputElement).checked)}
+          />
+          <span>Run the subconscious pre-game before replies</span>
+        </label>
+        {#if intuitionError}<p class="error">{intuitionError}</p>{/if}
+        {#if intuitionInfo}<p class="subtle">{intuitionInfo}</p>{/if}
+
         <h3 class="pane-section">Working intentions</h3>
         <p class="subtle">
           When on, Nak forms standing intentions about how to help you

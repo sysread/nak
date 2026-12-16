@@ -27,6 +27,7 @@ export {
   persistDefaultLogLevel,
   persistEmphasisMarkdown,
   persistClearWritingEnabled,
+  persistIntuitionEnabled,
   persistNotifyOnComplete,
   persistUserName,
   persistUserLocation,

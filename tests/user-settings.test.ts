@@ -201,6 +201,19 @@ describe('coerceSettings', () => {
     expect(coerceSettings({ clearWritingEnabled: 'yes' })).toEqual({});
   });
 
+  it('passes through a boolean intuitionEnabled and drops the rest', () => {
+    expect(coerceSettings({ intuitionEnabled: true })).toEqual({
+      intuitionEnabled: true,
+    });
+    expect(coerceSettings({ intuitionEnabled: false })).toEqual({
+      intuitionEnabled: false,
+    });
+    // A corrupt value drops to ABSENCE, which hydration resolves to
+    // the default-on seed - the safe direction for a default-on
+    // opt-out (identical to every twin's coercer verdict).
+    expect(coerceSettings({ intuitionEnabled: 'yes' })).toEqual({});
+  });
+
   it('drops a non-boolean emphasisMarkdown value', () => {
     // Truthy strings must not coerce to true - the setting is a
     // hard boolean, and the coercer's job is to reject anything else

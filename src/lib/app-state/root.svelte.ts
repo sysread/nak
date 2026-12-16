@@ -130,6 +130,19 @@ interface AppState {
   emphasisMarkdown: boolean;
   clearWritingEnabled: boolean;
   /**
+   * Intuition: when true, the server-side pregame pipeline (perception,
+   * drives, synthesis) runs ahead of each completion and injects its
+   * `<think>` monologue. Default true - the feature shipped always-on,
+   * so the toggle is an opt-out that must not change behavior for
+   * anyone who never touches it. When off, the browser omits the
+   * intuition model ids on the send and the brain pill disappears;
+   * the mood snapshot still rides (it feeds context recall's trigger).
+   * Overwritten from `profiles.settings.intuitionEnabled` on unlock;
+   * per-device until the next settings fetch (no settings realtime
+   * sync). See intuition-send.ts + priming.ts.
+   */
+  intuitionEnabled: boolean;
+  /**
    * When true, completions that land in a thread other than the one the
    * user is currently viewing fire either an OS notification (document
    * hidden, permission granted) or an in-app unread dot on the sidebar
@@ -266,6 +279,7 @@ export const app = $state<AppState>({
   systemPrompts: [],
   emphasisMarkdown: false,
   clearWritingEnabled: false,
+  intuitionEnabled: true,
   notifyOnComplete: false,
   wikiAutomaticEnabled: true,
   intentsEnabled: false,

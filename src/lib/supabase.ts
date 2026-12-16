@@ -504,13 +504,6 @@ export class SupabaseService {
     return threadsApi.setThreadVerbosity(this.client, threadId, verbosity);
   }
 
-  async setThreadIntuitionPayload(
-    threadId: string,
-    payload: unknown
-  ): Promise<void> {
-    return threadsApi.setThreadIntuitionPayload(this.client, threadId, payload);
-  }
-
   async setThreadContextRecallPayload(
     threadId: string,
     payload: unknown
