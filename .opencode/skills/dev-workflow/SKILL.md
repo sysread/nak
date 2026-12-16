@@ -91,8 +91,14 @@ apply - this skill supplies the ORDER.
 15. **Clean up the worktree and local artifacts.** Remove the
     worktree (`tools.opencode.worktree_remove`), delete the feature
     branch, clear scratch files and stray screenshot artifacts from
-    the repo root. If required, sing the clean up song, but we don't
-    leave our mess for the maid.
+    the repo root. Close the playwright browser and shut down any
+    dev stack the session started (supabase stop; kill the dev
+    server). Verify each is actually DOWN by observing the system -
+    `pgrep` for the browser binary, `lsof` on the server ports,
+    `docker ps` for containers - never by a tool's return string
+    (`browser_close` reports "closed" while the browser is alive,
+    and a later tool call resurrects it). If required, sing the
+    clean up song, but we don't leave our mess for the maid.
 
 16. **Let Jeff know LOUDLY about follow-ups** - any future wake-up
     timers, armed watches, or prod-validation windows the change
