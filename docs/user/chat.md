@@ -122,11 +122,15 @@ copy doesn't count as that click, so highlighting a passage won't
 snap the panel shut.
 
 Sometimes the model thinks, then calls a tool (a search, a memory
-lookup) before writing any answer. When that happens the thinking
-panel moves onto the card that shows the tool running, and stays
-open while the tool runs,
-so you can keep reading why the model did what it did. It tucks away
-once the next part of the reply starts.
+lookup) before writing any answer. Those working steps collapse
+into a single quiet line - a status mark, what ran (for example
+`memory_search ×2, wiki_search`), and how long it took. While a
+tool is running, the line shows what it is doing right now
+("Searching your memories for notes about the dishwasher") with a
+small spinner, so a collapsed card still reads as alive. Tap the
+line to see the whole story: the model's thinking for that step,
+plus each tool call with its full details. Tap again (or click
+anywhere in the expanded body) to tuck it away.
 
 After the fact, every message that has saved reasoning shows a
 "Reasoning" header at the top of the bubble. Click
@@ -141,13 +145,13 @@ conversation later and the header shows without them.
 Nak has a `web_search` tool the model can reach for when a question
 benefits from live web data - news, prices, sports scores, releases
 past its training cutoff, today's weather. When the model invokes
-the tool, you see a tool-call card in the transcript for the
-search, then the final answer. Any sources the search surfaced
-come back as citations attached to the reply. Click a tool-call
-card to expand the details (what the tool did and what it
+the tool, you'll see the collapsed working line for the search in
+the transcript, then the final answer. Any sources the search
+surfaced come back as citations attached to the reply. Tap the
+working line to expand the details (what the tool did and what it
 returned); click anywhere on the
 expanded detail (except a link or button inside it) to collapse
-it again - no need to scroll back to the card's header row.
+it again - no need to scroll back to the summary row.
 Selecting text to copy won't collapse it.
 
 Sourced claims may be marked with small `^N^` superscripts in the

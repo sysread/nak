@@ -11,8 +11,9 @@ reasoning panel opens once, then yields"). Exercises
 and the open/collapse + pill wiring in `Chat.svelte`. Also covers the
 click-anywhere-to-collapse affordance on expanded panel bodies -
 `clickShouldCollapse` (`src/lib/ui/collapse-click.ts`) - which is
-shared between the reasoning block quote and the tool-call detail
-panel (`ToolCalls.svelte`), so steps 8-10 exercise both.
+shared between the reasoning block quote and the ActivityCard's
+tool-call detail panels (`ActivityCard.svelte`), so steps 8-10
+exercise both.
 
 ## Preconditions
 
@@ -51,10 +52,12 @@ panel (`ToolCalls.svelte`), so steps 8-10 exercise both.
    reasoning text body to collapse it, and keep watching as more
    thinking streams.
 10. Send a prompt that triggers a tool call (e.g. "What's the weather
-    in Tokyo right now?" for `web_search`). Expand the tool-call card,
-    then: (a) click the "view: json" toggle; (b) click a link in the
-    rendered result if one is present; (c) drag-select part of the
-    result; (d) click once on plain text inside the detail panel.
+    in Tokyo right now?" for `web_search`). Tap the round's collapsed
+    summary line (the ActivityCard) to expand it, then expand the
+    per-call row's detail panel, then: (a) click the "view: json"
+    toggle; (b) click a link in the rendered result if one is
+    present; (c) drag-select part of the result; (d) click once on
+    plain text inside the detail panel.
 11. On a reasoning-capable model, send a tool-call prompt again and
     watch the reasoning panel from the first thinking token through
     the round boundary (the model stops thinking and the tool call
@@ -95,15 +98,17 @@ panel (`ToolCalls.svelte`), so steps 8-10 exercise both.
 - (10) (a) the view toggle flips to raw JSON without collapsing the
   panel; (b) the link opens without collapsing the panel; (c) the
   drag-select leaves the panel open with the selection intact;
-  (d) the plain-text click collapses the detail back to the summary
-  row.
-- (11) The reasoning does NOT vanish at the round boundary: the
-  tool-group card delivers with its "Reasoning" header already
-  expanded (pills still on it), and the panel stays open through the
-  tool dispatch. It collapses on its own when the next round's
-  reasoning or answer starts - never two panels open at once. In the
-  repeat, the mid-thought click is respected: the delivered card's
-  panel arrives collapsed and stays that way.
+  (d) the plain-text click collapses the detail back to the per-call
+  summary row.
+- (11) At the round boundary the live panel closes and the round
+  delivers as a COLLAPSED ActivityCard: one summary line (spinner
+  while calls run, then the count phrase + duration pill). The
+  round's reasoning is not lost - tapping the card's summary expands
+  it, with the reasoning trace at the top of the body. Both the
+  mid-thought-click repeat and the no-click run deliver collapsed:
+  no automation re-opens the card after delivery. (Formerly the
+  round-handoff pin delivered the tool card's panel OPEN - retired
+  deliberately by the activity-card plan, accepted trade-off.)
 
 ## Cleanup
 
@@ -117,3 +122,4 @@ None - sends are normal turns; delete the test thread if desired.
 | 2026-08-03 | - | claude/message-card-collapse-29ho59 | not executed | steps 8-10 (body-click collapse on reasoning + tool-call panels) authored alongside the feature; cloud session has no browser - needs a manual local-stack run |
 | 2026-10-13 | - | (working tree, tool-round handoff) | not executed | step 11 (tool-round open handoff - delivered card's panel opens at the round boundary) authored alongside the change; local CLI session, local-stack browser pass not run yet |
 | 2026-10-13 | local dev stack, http://[::1]:5173, GLM 5.3 Flash | (working tree, tool-round handoff) | PASS with 1 fix | step 11 executed 5x live (Trondheim/Oslo/Lisbon/Stockholm/Bergen + Helsinki/Trondheim variants). Open handoff verified: tool card delivered panel-open with frozen pills, collapsed by the next round's first delta; user-collapse and auto-collapse-before-boundary both deliver collapsed; reasoning-less rounds deliver no panel; cold reopen renders all collapsed, no errors. First two runs exposed a real bug in the first cut: binding the map entry directly threw props_invalid_value when a tool round had no entry (undefined into a fallback bindable) - the reactive flush died and no further cards rendered. Fixed with the two-function bind form (get/set). No panels >1 open at a time at any sample. |
+| 2026-12-16 | local stack, worktree Vite :5174, GLM 5.3 Flash | activity-card-build bfd17752 | P (10a, 10c-guard, 10d-guard, 11 delivered-half; 8 covered incidentally) | Activity-card prototype run (the round-handoff retirement changes step 11's expected - updated above). 10a: view:json flip works inside the expanded card without collapsing it. 10c-guard variant: drag-selection over the card's reasoning body left the card open. 10d-guard variant: plain click on the reasoning body collapsed the CARD (not just the row). 11 delivered-half: every tool round delivered as a COLLAPSED one-line ActivityCard (spinner + activity sentence + ticking ms pill while dispatching; ✓ + count phrase + frozen pill after); reasoning folded inside, one tap away; no automation re-opened it. Live-panel steps (1-5, 9) not re-run this pass - that wiring is untouched by the branch and the 2026-10-13 pass stands. Live summary captured on desktop only; mobile (390px) verified collapsed + expanded layouts by screenshot. |

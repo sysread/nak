@@ -75,7 +75,7 @@
  *     the send/stop button re-renders when it flips back to null.
  *
  *   toolTimings - per-tool-call timing pills. Populated by onToolStart
- *     / onToolDone / onToolError; read by the ToolCalls component.
+ *     / onToolDone / onToolError; read by the ActivityCard component.
  *     `endedAt === undefined` is "still in flight" - the orphan
  *     finalizer (`finalizePendingToolTimings`) marks stragglers errored
  *     so a session-ending mid-tool doesn't leave a forever-spinning pill.

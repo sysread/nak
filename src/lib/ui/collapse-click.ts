@@ -1,7 +1,7 @@
 /**
  * Click-to-collapse guard for expanded message-card panels - the
  * reasoning block quote (ReasoningPanel.svelte) and the tool-call
- * detail (ToolCalls.svelte). A long expanded panel pushes its header
+ * detail (ActivityCard.svelte, tool-call rows). A long expanded panel pushes its header
  * toggle far off-screen, so the panel body itself accepts a click to
  * collapse; this module decides which clicks count.
  *

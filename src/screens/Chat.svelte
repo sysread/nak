@@ -279,7 +279,6 @@
     reasoningShouldCollapse,
     reasoningElapsedPill,
     reasoningCharPill,
-    reasoningSurvivesRoundHandoff,
   } from '$lib/ui/reasoning-panel';
   import {
     thinkingOffRejectedForModel,
@@ -290,7 +289,7 @@
   import ReasoningPicker from '../components/ReasoningPicker.svelte';
   import VerbosityPicker from '../components/VerbosityPicker.svelte';
   import Scanner from '../components/Scanner.svelte';
-  import ToolCalls from '../components/ToolCalls.svelte';
+  import ActivityCard from '../components/ActivityCard.svelte';
   import GeneratedImageCard from '../components/GeneratedImageCard.svelte';
   import {
     buildAskUserAnswerContent,
@@ -777,35 +776,6 @@
   // pills), so a background completion the user never watched doesn't
   // sprout pills on first view.
   let reasoningPillsById = $state<Record<string, { elapsed: string | null; chars: string | null }>>({});
-
-  // Delivered-open reasoning panels, keyed by message id. A tool-call
-  // round whose live panel was still streaming at the persist handoff
-  // delivers its card with the panel OPEN (reasoningSurvivesRoundHandoff)
-  // - otherwise the round's reasoning visibly vanishes at the boundary.
-  // The next round's first text/reasoning delta collapses the entry, so
-  // exactly one reasoning panel is ever open and the usual
-  // "thinking yields to the answer" rhythm holds one round later. Bindable
-  // through AssistantBody, so a user click writes back here and sticks.
-  // In-memory only, same elision as reasoningPillsById.
-  //
-  // The tool-group block binds through the two-function form (`bind:prop={
-  // get, set }`) rather than a plain member expression: rows with no entry
-  // would bind `undefined`, and Svelte throws props_invalid_value when a
-  // bindable with a fallback receives undefined - which took the whole
-  // Chat tree down on any thread that had a tool round delivered without
-  // a handoff entry (e.g. the user had collapsed the live panel).
-  let reasoningOpenById = $state<Record<string, boolean>>({});
-
-  // Close every delivered-open panel. Called on the first content or
-  // reasoning delta of a new round, so the previous round's panel tucks
-  // away as the model's next output takes over - never while the tools
-  // it called are still dispatching (the window where the reasoning is
-  // the only thing on screen explaining what's happening).
-  function collapseDeliveredReasoning(): void {
-    for (const id of Object.keys(reasoningOpenById)) {
-      if (reasoningOpenById[id]) reasoningOpenById[id] = false;
-    }
-  }
 
   // --- Per-user-message samskara diagnostics --------------------------
   // The cohort fires + substrate that the modal used to render in its
@@ -1327,14 +1297,14 @@
   // Tool timings live per-slot on `slot.toolTimings`. Each thread owns
   // its own ledger, so switching threads no longer wipes the previous
   // thread's pills - the slot keeps them through the visit and the
-  // ToolCalls component reads them off the active slot. The slot's
+  // ActivityCard component reads them off the active slot. The slot's
   // `finalizePendingToolTimings` is called from runExchange's outer
   // finally to mark any startedAt-only entries errored, so a stream
   // that dies mid-tool doesn't leave a forever-spinning pill.
   /**
    * Live monotonic clock, driven by rAF while any tool is in flight on
    * the active slot and frozen when everything is idle. Drives the
-   * live-duration pill in ToolCalls. Using performance.now() because
+   * live-duration pill in ActivityCard. Using performance.now() because
    * Date.now() is clamped on a 1ms boundary and can go backwards.
    */
   let nowMs = $state<number>(typeof performance !== 'undefined' ? performance.now() : 0);
@@ -4862,10 +4832,6 @@
               // so only the first text delta schedules it.
               if (!slot.streamingContentStarted) {
                 slot.streamingContentStarted = true;
-                // This round's first output arriving closes any panel the
-                // previous round's handoff left open on its delivered
-                // card - one open reasoning panel at a time.
-                collapseDeliveredReasoning();
                 // Reasoning has yielded to the answer: freeze the
                 // elapsed-ms pill at the final thinking duration. Only
                 // when this round actually thought (reasoningStartedAt
@@ -4921,9 +4887,9 @@
               // open within ~50ms. The user's explicit collapse now
               // sticks because nothing re-opens behind it.
               if (slot.reasoningStartedAt === null) {
-                // New round's thinking starting: tuck the previous
-                // round's delivered-open panel before opening this one.
-                collapseDeliveredReasoning();
+                // New round's thinking starting. Stamp the start (the
+                // elapsed-ms pill reads it) and open the panel unless
+                // the user has taken manual control of it this round.
                 slot.reasoningStartedAt = performance.now();
                 if (!slot.reasoningUserToggled) slot.streamingReasoningOpen = true;
               }
@@ -4964,31 +4930,19 @@
                 // start/end stamps; the char count from the persisted
                 // reasoning text (msg.reasoning), which is the same string
                 // the card renders. Only rows that actually thought get an
-                // entry.
-                if (slot.reasoningStartedAt !== null) {
+                // entry, and only TERMINAL rows: tool rounds render their
+                // reasoning inside the collapsed ActivityCard, which has
+                // no pills header to feed.
+                if (
+                  slot.reasoningStartedAt !== null &&
+                  (msg.tool_calls?.length ?? 0) === 0
+                ) {
                   const end = slot.reasoningEndedAt ?? performance.now();
                   const elapsed = reasoningElapsedPill(slot.reasoningStartedAt, end, end);
                   const chars = reasoningCharPill((msg.reasoning ?? '').length);
                   if (elapsed !== null || chars !== null) {
                     reasoningPillsById[msg.id] = { elapsed, chars };
                   }
-                }
-                // Tool-round open handoff: a round whose panel was still
-                // open here delivers its card with the panel OPEN, so the
-                // reasoning the user was just reading survives the
-                // boundary on the card above instead of snapping shut.
-                // Terminal rows keep collapse-at-delivery - their
-                // reasoning already yielded to the answer via the 600ms
-                // close, and a final answer shouldn't open with a wall of
-                // thinking above it.
-                if (
-                  reasoningSurvivesRoundHandoff(
-                    slot.streamingReasoningOpen,
-                    (msg.tool_calls?.length ?? 0) > 0,
-                    msg.reasoning
-                  )
-                ) {
-                  reasoningOpenById[msg.id] = true;
                 }
                 // Only a completed terminal answer gets a second-thoughts
                 // verdict (the reviewer runs on `terminalKind==='completed'`,
@@ -8470,10 +8424,13 @@
           )}
             {#if block.kind === 'tool-group'}
               <!-- Tool-group bubble: reuse AssistantBody for the markdown
-                   / reasoning / citations triad, with `<ToolCalls>`
-                   snippet-slotted between the body and the action bar.
-                   The bubble itself still lives here so the component
-                   stays focused on per-message body concerns. -->
+                   / citations triad, with the `<ActivityCard>` snippet-
+                   slotted between the body and the action bar. The
+                   round's reasoning does NOT go to AssistantBody (null
+                   suppresses its ReasoningPanel) - it renders inside
+                   the ActivityCard's expanded body, keeping one
+                   collapsed wrapper per round for reasoning + tool
+                   calls alike. -->
               <div
                 class="msg assistant"
                 class:regen-target={pendingDeleteSet.has(block.assistant.id) || hoverRegenerateSet.has(block.assistant.id)}
@@ -8482,13 +8439,7 @@
               >
                 <AssistantBody
                   content={block.assistant.content}
-                  reasoning={block.assistant.reasoning}
-                  bind:reasoningOpen={
-                    () => reasoningOpenById[block.assistant.id] ?? false,
-                    (v) => { reasoningOpenById[block.assistant.id] = v; }
-                  }
-                  reasoningElapsed={reasoningPillsById[block.assistant.id]?.elapsed ?? null}
-                  reasoningChars={reasoningPillsById[block.assistant.id]?.chars ?? null}
+                  reasoning={null}
                   citations={block.assistant.citations}
                   secondThoughts={block.assistant.second_thoughts}
                   contextWindow={currentProfile.contextWindow}
@@ -8500,12 +8451,13 @@
                   onRegeneratePreviewEnter={() => previewRegenerateFrom(block.assistant.id)}
                   onRegeneratePreviewLeave={clearRegeneratePreview}
                 >
-                  <ToolCalls
+                  <ActivityCard
                     calls={block.assistant.tool_calls ?? []}
                     resultsByCallId={block.resultsByCallId}
                     timings={activeSlot?.toolTimings ?? {}}
                     nowMs={nowMs}
                     sending={activeSlot?.sending ?? false}
+                    reasoning={block.assistant.reasoning}
                   />
                 </AssistantBody>
               </div>

@@ -1,0 +1,261 @@
+<script lang="ts">
+  /*
+   * ActivityCard - the collapsed wrapper for one tool round's
+   * machinery. Replaces the old always-expanded ToolCalls card: a
+   * single summary line (status glyph + count phrase + duration pill
+   * + failed note + chevron) that expands in place into the round's
+   * reasoning trace and the per-call rows. The collapsed shapes and
+   * transitions are pinned by the state matrix in
+   * docs/dev/plans/activity-card-plan.md; the summary builder is the
+   * pure module src/lib/ui/activity-summary.ts.
+   *
+   *   [spinner] Searching your memories for notes about the dishwasher
+   *   [✓] memory_search ×2, wiki_search        [800 ms] [▾]
+   *
+   * Collapsed by default, always - including at the round-handoff
+   * moment (the old round-handoff pin that delivered panels open is
+   * retired). A tap is sticky: no automation opens or closes the card
+   * after delivery. While the round's calls are still dispatching the
+   * summary stays live (spinner + current activity sentence ticking
+   * over), so the collapsed card still reads as "working".
+   *
+   * Per-call rows keep their own expand/collapse (arguments + result
+   * detail panels), unchanged from the ToolCalls card this component
+   * replaces. The round's reasoning renders as a blockquote section
+   * at the top of the expanded body - the same treatment as
+   * ReasoningPanel's body, without a second header. Reasoning lives
+   * here only on tool rounds; plain assistant rows keep the
+   * standalone ReasoningPanel.
+   *
+   * Status sources (per call, via statusFor):
+   *   - In-session calls have a timings entry (startedAt + endedAt +
+   *     error flag) - that's how we know duration and the live ticker.
+   *   - Replayed history (no timings) parses the result content - a
+   *     payload with an `error` key renders as failure.
+   *   - Orphaned calls (no timings and no result, or an open timing
+   *     once the session is idle) are cut-off leftovers; parent
+   *     signals via `sending === false`. A result row landing late
+   *     (server-side dispatch outlives a Stop) reclassifies the card
+   *     reactively from the row's content.
+   *
+   * Timings disappear on navigation (they're in-memory, owned by
+   * Chat.svelte); reopening a conversation shows the collapsed
+   * summary without the pill. That's intentional - historical
+   * latency wasn't worth persisting.
+   */
+  import { cubicOut } from 'svelte/easing';
+  import type { OpenAIToolCall } from '$lib/tools';
+  import type { Message } from '$lib/supabase';
+  import Markdown from './Markdown.svelte';
+  import { clickShouldCollapse } from '$lib/ui/collapse-click';
+  import { safeSlide } from '$lib/ui/safe-slide';
+  import {
+    activityFor,
+    DEFAULT_DETAIL_VIEW,
+    durationPill,
+    flipDetailView,
+    formattersFor,
+    renderArgs,
+    renderResult,
+    statusFor,
+    type CallTiming,
+    type DetailView,
+  } from '$lib/ui/tool-calls';
+  import { buildActivitySummary } from '$lib/ui/activity-summary';
+
+  interface Props {
+    /** The tool_calls array from the assistant message that invoked them. */
+    calls: OpenAIToolCall[];
+    /** Persisted tool-result rows, keyed by their tool_call_id. */
+    resultsByCallId: Record<string, Message>;
+    /** Session-local timings for in-flight / recently-completed calls. */
+    timings: Record<string, CallTiming>;
+    /**
+     * Monotonic "now" value the parent ticks while any call in the
+     * whole message list is in flight. Drives the live ms counter;
+     * doesn't advance when everything is idle, so we're not chewing
+     * through frames on static history.
+     */
+    nowMs: number;
+    /**
+     * True iff the chat session is actively streaming right now. Used
+     * to distinguish "still in flight" from "stream died and never
+     * produced a result" - a call with no timing and no result reads
+     * as pending while a turn is running (brief window before the
+     * first onToolStart fires) and as errored once the session is
+     * idle (orphaned cutoff).
+     */
+    sending: boolean;
+    /**
+     * The round's reasoning trace (assistant row's `reasoning`).
+     * Rendered as a blockquote section inside the expanded body.
+     * Absent on rounds that didn't think; the summary line never
+     * shows reasoning (its timing isn't persisted, so history
+     * renders couldn't keep the promise).
+     */
+    reasoning?: string | null;
+  }
+  let {
+    calls,
+    resultsByCallId,
+    timings,
+    nowMs,
+    sending,
+    reasoning = null,
+  }: Props = $props();
+
+  // Card-level expand/collapse. Internal on purpose - no caller pins
+  // it: delivered cards start collapsed and only the user opens them.
+  let open = $state(false);
+
+  // Per-call detail expansion within the expanded body. Keyed by
+  // call.id so a row's mode survives collapse/expand of the CARD
+  // (Svelte destroys the {#if open} subtree; the state maps live on
+  // the component, not the DOM).
+  let expanded = $state<Record<string, boolean>>({});
+  let viewMode = $state<Record<string, DetailView>>({});
+
+  const summary = $derived(
+    buildActivitySummary(calls, resultsByCallId, timings, sending, nowMs)
+  );
+
+  function toggle(callId: string): void {
+    expanded[callId] = !expanded[callId];
+  }
+
+  function flipView(callId: string): void {
+    const current = viewMode[callId] ?? DEFAULT_DETAIL_VIEW;
+    viewMode[callId] = flipDetailView(current);
+  }
+</script>
+
+<div class="tool-calls activity-card" class:card-open={open}>
+  <button
+    type="button"
+    class="activity-summary"
+    onclick={() => (open = !open)}
+    aria-expanded={open}
+    aria-label={open ? 'Hide tool activity' : 'Show tool activity'}
+    title={open ? 'Hide tool activity' : 'Show tool activity'}
+  >
+    <span class="tool-status status-{summary.glyph}" aria-hidden="true">
+      {#if summary.glyph === 'pending'}
+        ↻
+      {:else if summary.glyph === 'ok'}
+        ✓
+      {:else}
+        ✗
+      {/if}
+    </span>
+    <!-- The phrase (count list or live activity sentence) takes the
+         remaining width and wraps freely; the pill + chevron group
+         wraps as ONE unit to a second line on narrow viewports
+         instead of squeezing the phrase. -->
+    <span class="activity-phrase">{summary.phrase}</span>
+    <span class="activity-tail">
+      {#if summary.pill}
+        <span class="tool-pill">{summary.pill}</span>
+      {/if}
+      {#if summary.failedNote}
+        <span class="activity-failed">{summary.failedNote}</span>
+      {/if}
+      <span class="tool-chevron" aria-hidden="true">{open ? '▾' : '▸'}</span>
+    </span>
+  </button>
+  {#if open}
+    <!-- safeSlide, not the raw `slide` transition: the summary state
+         can flip while the chat shell is display:none behind an open
+         modal, where plain slide measures NaN height and floods the
+         console - see src/lib/ui/safe-slide.ts. -->
+    <!-- Clicking anywhere on the expanded body collapses the CARD -
+         a long round pushes the summary row far off-screen, so
+         collapsing from the bottom shouldn't require scrolling back
+         up. The guard leaves the per-call row toggles, the view-mode
+         toggle, links in markdown-rendered results, and the
+         drag-selection that ends a copy operation to their own
+         behavior. Pointer convenience only: the summary button above
+         stays the accessible, keyboard-reachable toggle. -->
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class="activity-body"
+      title="Click to collapse"
+      transition:safeSlide={{ duration: 220, easing: cubicOut }}
+      onclick={(event) => {
+        if (!clickShouldCollapse(event.target, window.getSelection())) return;
+        open = false;
+      }}
+    >
+      {#if reasoning}
+        <blockquote class="activity-reasoning">{reasoning}</blockquote>
+      {/if}
+      {#each calls as call (call.id)}
+        {@const status = statusFor(call.id, timings, resultsByCallId, sending)}
+        {@const isOpen = expanded[call.id] === true}
+        {@const activity = activityFor(call)}
+        {@const pill = durationPill(call.id, timings, nowMs)}
+        <div class="tool-call">
+          <button
+            type="button"
+            class="tool-call-row"
+            class:open={isOpen}
+            onclick={() => toggle(call.id)}
+            aria-expanded={isOpen}
+          >
+            {#if activity}
+              <span class="tool-activity">{activity}</span>
+            {/if}
+            <span class="tool-call-summary">
+              <span class="tool-status status-{status}" aria-hidden="true">
+                {#if status === 'pending'}
+                  ↻
+                {:else if status === 'ok'}
+                  ✓
+                {:else}
+                  ✗
+                {/if}
+              </span>
+              {#if activity}
+                <span class="tool-name-sub">{call.function.name}</span>
+              {:else}
+                <span class="tool-name">{call.function.name}</span>
+              {/if}
+              {#if pill}
+                <span class="tool-pill">{pill}</span>
+              {/if}
+              <span class="tool-chevron" aria-hidden="true">{isOpen ? '▾' : '▸'}</span>
+            </span>
+          </button>
+          {#if isOpen}
+            {@const view = viewMode[call.id] ?? DEFAULT_DETAIL_VIEW}
+            {@const formatters = formattersFor(call.function.name)}
+            <div
+              class="tool-detail"
+              title="Click to collapse"
+              onclick={(event) => {
+                if (clickShouldCollapse(event.target, window.getSelection())) {
+                  toggle(call.id);
+                }
+              }}
+            >
+              <div class="tool-detail-header">
+                <h3 class="tool-detail-label">arguments</h3>
+                <button
+                  type="button"
+                  class="tool-detail-view-toggle"
+                  onclick={() => flipView(call.id)}
+                  aria-label="Switch tool-call view"
+                >
+                  view: {view === 'markdown' ? 'json' : 'pretty'}
+                </button>
+              </div>
+              <Markdown content={renderArgs(call, view, formatters)} />
+              <h3 class="tool-detail-label">result</h3>
+              <Markdown content={renderResult(call.id, resultsByCallId, view, formatters)} />
+            </div>
+          {/if}
+        </div>
+      {/each}
+    </div>
+  {/if}
+</div>

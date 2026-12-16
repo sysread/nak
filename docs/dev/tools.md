@@ -450,16 +450,18 @@ Edge dispatch (`supabase/functions/venice/`):
   required `activity: string` property bolted on at the
   `toOpenAIToolDef` seam in `wire.ts`. The model fills it with a
   short present-tense sentence narrating the call, the chat UI
-  renders the sentence above the tool name in `ToolCalls.svelte`,
-  and the corresponding system-prompt block primes the model to
-  write a useful one. `ToolDef.parameters` stays pristine - the
-  injection happens at projection time - and handlers never read
-  `args.activity`. Older persisted calls predate the injection;
-  `ToolCalls.svelte` falls back to the legacy tool-name primary
-  line when the key is missing. The venice function's agent runner
-  injects the same parameter for progress-observed agent runs (see
-  below); the two schemas must stay mirrored so the model sees one
-  contract whichever side composed the wire.
+  renders the sentence above the tool name in the ActivityCard's
+  per-call rows (and as the collapsed summary line while the round
+  dispatches), and the corresponding system-prompt block primes
+  the model to write a useful one. `ToolDef.parameters` stays
+  pristine - the injection happens at projection time - and
+  handlers never read `args.activity`. Older persisted calls
+  predate the injection; `ActivityCard.svelte` falls back to the
+  legacy tool-name primary line when the key is missing. The
+  venice function's agent runner injects the same parameter for
+  progress-observed agent runs (see below); the two schemas must
+  stay mirrored so the model sees one contract whichever side
+  composed the wire.
 - `buildToolList(mcpToolboxes?): OpenAIToolDef[]` - canonical way
   to build the request's `tools` array. Every static tool plus
   every connected MCP integration's tools; duplicates across

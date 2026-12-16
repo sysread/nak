@@ -3,8 +3,10 @@
   EXCEPT the in-progress streaming branch (which is rendered directly
   in Chat.svelte because it wires up live state). Used in two places:
   the plain-text assistant block and the tool-group block; in the tool
-  case the `children` snippet slots the `<ToolCalls>` card between the
-  markdown and the action bar.
+  case the `children` snippet slots the `<ActivityCard>` card between
+  the markdown and the action bar (the round's reasoning renders
+  inside that card - pass `reasoning={null}` so this component's
+  ReasoningPanel stays suppressed).
 
   What this component owns:
 
@@ -25,7 +27,7 @@
       "reasoning arrived first, then content started" timing that only
       exists during streaming.
     - The outer `.msg.assistant` wrapper — the tool-group path needs
-      to share that wrapper with `<ToolCalls>` cards, so the bubble
+      to share that wrapper with `<ActivityCard>` cards, so the bubble
       is rendered by the parent.
 -->
 <script lang="ts">
@@ -109,7 +111,7 @@
      * response was received in the user's local zone.
      */
     createdAt?: string | null;
-    /** Tool-group card (ToolCalls component). Rendered between body and actions. */
+    /** Tool-group card (ActivityCard component). Rendered between body and actions. */
     children?: Snippet;
     /**
      * Set true when the user can't trigger a mutating/parallel

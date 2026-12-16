@@ -2,7 +2,7 @@
  * UI-behavior primitives for the nested tool-call display
  * rendered inside an assistant bubble. Pure functions only - no
  * runes, no Svelte imports, no DOM. The companion
- * `src/components/ToolCalls.svelte` composes these with its own
+ * `src/components/ActivityCard.svelte` composes these with its own
  * framework-native reactivity (the `expanded` per-call rune,
  * the click-to-toggle handler) and the markup.
  *
@@ -136,7 +136,7 @@ export function prettyJson(raw: string): string {
  * TOML-ish output, or a per-tool override when the tool's
  * schema declared one); `json` is the raw pretty-printed JSON
  * fence, useful when the user wants the wire shape. The toggle
- * lives in `ToolCalls.svelte` and is per-call - one row can be
+ * lives in `ActivityCard.svelte` and is per-call - one row can be
  * in markdown view while another sits in JSON.
  */
 export type DetailView = 'markdown' | 'json';

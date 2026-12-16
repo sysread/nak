@@ -4278,12 +4278,98 @@ button.top-bar-pinned {
   font-size: 0.9rem;
 }
 
-.tool-calls-heading {
+/* The collapsed summary row - the ActivityCard's always-visible
+   line. Same hover lift as the reasoning header: the affordance is
+   obvious without shouting. The summary IS the toggle (like
+   .reasoning-header), so it needs the comfortable tap-target padding
+   on mobile. */
+.activity-summary {
+  display: flex;
+  align-items: baseline;
+  /* Wrap the tail (pill + failed note + chevron) as ONE unit to a
+     second line when the row is too narrow (mobile); the phrase
+     wraps freely within its own span. Harmless on wide viewports -
+     everything fits on one line so no wrap occurs. */
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.3rem 0.45rem;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-md);
   color: var(--muted);
-  font-size: 0.75rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  padding: 0.1rem 0.2rem 0.25rem;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.activity-summary:hover,
+.activity-summary:focus-visible {
+  background: var(--surface);
+  color: var(--text);
+}
+
+/* Opened card: the summary reads as pressed. */
+.activity-card.card-open .activity-summary {
+  color: var(--text);
+}
+
+/* The count phrase or live activity sentence. Takes the remaining
+   width but refuses to shrink below a readable minimum - that is
+   what pushes the tail to a second line on a narrow viewport
+   instead of crushing the phrase. Wraps freely; overflow-wrap lets
+   long tokens (URLs quoted into an activity narration) break inside
+   the card. Mono matches the card's terminal identity and the
+   tool-name rows below. */
+.activity-phrase {
+  flex: 1 1 auto;
+  min-width: 12ch;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  font-family: var(--font-mono);
+}
+
+/* Pill + failed-note + chevron travel together: the group wraps as
+   one unit or not at all, so the ms counter never strands apart
+   from its chevron. */
+.activity-tail {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex: 0 0 auto;
+}
+
+.activity-failed {
+  color: var(--danger);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.activity-body {
+  padding: 0.25rem 0.2rem 0.2rem;
+  /* The whole expanded panel collapses on click (ActivityCard.svelte);
+     the pointer signals the affordance. Text inside stays
+     drag-selectable regardless - the click guard skips a finishing
+     drag-selection. */
+  cursor: pointer;
+}
+
+/* The round's reasoning trace inside the expanded body. Same
+   block-quote treatment as ReasoningPanel's body (the model's inner
+   monologue reads as "someone else's voice"): left accent border +
+   muted italic prose, pre-wrap to keep the streamed linebreaks. */
+.activity-reasoning {
+  cursor: pointer;
+  margin: 0.25rem 0 0.5rem;
+  padding: 0.35rem 0 0.35rem 0.75rem;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+  font-style: italic;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .tool-call + .tool-call {
@@ -4420,7 +4506,7 @@ button.top-bar-pinned {
 
 .tool-detail {
   padding: 0.4rem 0.5rem 0.5rem;
-  /* The whole expanded panel collapses on click (ToolCalls.svelte);
+  /* The whole expanded panel collapses on click (ActivityCard.svelte);
      the pointer signals the affordance. Text inside stays
      drag-selectable regardless. */
   cursor: pointer;

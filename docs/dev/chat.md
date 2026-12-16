@@ -68,6 +68,12 @@ A chat turn goes:
   screen already used (`completion-status`, `streaming-bubble`,
   ...); the split contract
   is [frontend-organization.md](./frontend-organization.md).
+- `src/lib/ui/activity-summary.ts` - the collapsed summary line
+  of the ActivityCard (one per tool-group block): state
+  precedence (pending > error > ok), the count phrase, the live
+  activity sentence, and the round-total duration pill. Pure
+  builder; the state shapes it returns are pinned by the state
+  matrix in `docs/dev/plans/activity-card-plan.md`.
 - `src/lib/ui/message-queue.ts` - the send-while-streaming queue's
   primitives: the `QueuedMessage` shape, the three-mode
   `sendButtonState` (send / stop / continue) that resolves the
@@ -1081,24 +1087,23 @@ A chat turn goes:
   which `AssistantBody` reads so the pills survive the handoff from
   streaming bubble to persisted card and stay on the row for as long as
   the thread is loaded. A cold reopen has no in-memory entry and renders
-  the header bare - same elision as the tool-duration pills.
-- **A tool-call round hands its OPEN state to the delivered card.** The
-  close paths above never fire in a round that goes thinking ->
-  tool_calls (no answer delta to yield to), so before this handoff the
-  round's reasoning visibly vanished at `round_committed`: open panel at
-  the bottom of the transcript replaced by a collapsed header on the
-  tool-group card above. Now `onAssistantPersisted` consults
-  `reasoningSurvivesRoundHandoff` (same module as the pills) and sets
-  `reasoningOpenById[msg.id]` when the live panel was still open, the row
-  carries reasoning, and the row has tool_calls. The tool-group block
-  two-way binds that entry through AssistantBody's `reasoningOpen` into
-  ReasoningPanel's `open`, so the delivered card's panel renders open and
-  a user click writes back through the map and sticks. The next round's
-  FIRST text or reasoning delta collapses all delivered-open entries
-  (`collapseDeliveredReasoning` in Chat.svelte) - one open panel at a
-  time, and the yield-to-answer rhythm holds one round later, while the
-  tools keep the panel open through the dispatch window. Terminal rows
-  keep collapse-at-delivery. In-memory only, same elision as the pills.
+  the header bare - same elision as the tool-duration pills. Terminal
+  rows only: tool rounds render their reasoning inside the collapsed
+  ActivityCard, which has no pills header to feed.
+- **A tool round's reasoning delivers COLLAPSED inside its
+  ActivityCard.** The old round-handoff pin
+  (`reasoningSurvivesRoundHandoff` + `reasoningOpenById`) delivered the
+  tool-group card with its ReasoningPanel OPEN when the user was
+  mid-read of the live panel at the round boundary - a fix for the
+  reasoning visibly vanishing at handoff. The ActivityCard replaces
+  that surface: each tool round renders as ONE collapsed summary line
+  (state matrix in `docs/dev/plans/activity-card-plan.md`), the round's
+  reasoning folds INSIDE the card's expanded body, and no automation
+  opens the card after delivery. The trade-off, accepted in that plan:
+  a user mid-read of the live panel sees it close at the boundary and
+  re-opens it with one tap on the delivered card's summary. The old
+  vanish-bug cannot recur - the reasoning is never destroyed, only
+  tucked away.
 - **The queue drains from two turn-settled tails, not one.**
   `maybeDrainQueuedMessages(threadId)` is called after the
   try/catch/finally of BOTH `runExchange` and
@@ -1256,7 +1261,7 @@ A chat turn goes:
 - `./tools.md` - the tool registry + two executors pattern.
 - `./memory.md` - recall is a tool invocation from here; this is
   the other end of that wire.
-- `./components.md` - `<Markdown>`, `<ToolCalls>`,
+- `./components.md` - `<Markdown>`, `<ActivityCard>`,
   `<ContextRing>`, `<ReasoningPicker>` are all mounted here.
 - `./architecture.md` - the boot flow that gets us to this
   screen.

@@ -591,7 +591,7 @@ export function buildToolList(
 /**
  * Look up the optional pretty-formatter overrides a tool may
  * declare on its schema. Used by the tool-call detail panel
- * (`src/components/ToolCalls.svelte` via `src/lib/ui/tool-calls.ts`)
+ * (`src/components/ActivityCard.svelte` via `src/lib/ui/tool-calls.ts`)
  * to render args/results in a tool-specific shape when one is
  * available, falling back to the generic JSON-as-markdown
  * formatter otherwise. Unknown names return `undefined` so the

@@ -45,8 +45,9 @@ interface Props { content: string; }
   handler.
 
 Consumers: `Chat.svelte` (user + assistant messages), `Help.svelte`
-(rendered docs), `ToolCalls.svelte` (tool-call detail panel - the
-generic JSON-as-markdown formatter is in `src/lib/ui/tool-format.ts`,
+(rendered docs), `ActivityCard.svelte` (the collapsed per-round
+activity card - its tool-call detail panel uses the generic
+JSON-as-markdown formatter from `src/lib/ui/tool-format.ts`,
 with per-tool overrides as optional `formatArgs` / `formatResult`
 schema fields on `ToolDef`).
 
@@ -409,21 +410,39 @@ and the markup.
 
 Consumers: assistant turns in `Chat.svelte` (both the plain
 content branch and the tool-group branch that slots
-`<ToolCalls>` between body and actions via the `children`
+`<ActivityCard>` between body and actions via the `children`
 snippet).
 
-## `<ToolCalls>`
+## `<ActivityCard>`
 
-File: `src/components/ToolCalls.svelte`.
+File: `src/components/ActivityCard.svelte`.
 
-Collapsible tool-call log rendered inside an assistant bubble
-when that turn invoked tools. One row per call: status glyph,
-tool name, plus a duration or live-ticker pill. Clicking a row
-expands into a detail panel with the arguments and result.
-Clicking anywhere on the expanded detail collapses it again - guarded by `clickShouldCollapse` (`src/lib/ui/collapse-click.ts`)
-so links, the view-mode toggle, and text drag-selections keep
-their own behavior. The row button stays the accessible keyboard
-toggle; the body click is pointer-only convenience.
+The collapsed wrapper for one tool round's machinery, rendered
+inside the tool-group bubble via AssistantBody's `children`
+snippet. Collapsed by default to ONE summary line: status glyph
+(aggregated across the round's calls - spinner while any call is
+in flight), a count phrase (tool names with repeat counts, or
+the total past three distinct names), a round-total duration
+pill, and a "N failed" note on error. While the round's calls
+are dispatching the summary stays live: the spinner plus the
+first still-pending call's activity sentence, advancing as calls
+complete.
+
+Expanding (tap the summary) reveals the round's reasoning trace
+as a blockquote section, then one row per call: status glyph,
+tool name, duration or live-ticker pill. Clicking a row expands
+into a detail panel with the arguments and result. Clicking
+anywhere on the expanded body collapses the CARD again -
+guarded by `clickShouldCollapse` (`src/lib/ui/collapse-click.ts`)
+so the per-row toggles, links, the view-mode toggle, and text
+drag-selections keep their own behavior. The summary button
+stays the accessible keyboard toggle; the body click is
+pointer-only convenience.
+
+The collapsed state and phrase shapes are the pure builder
+`src/lib/ui/activity-summary.ts` (unit tests at
+`tests/activity-summary.test.ts`), pinned by the state matrix
+in `docs/dev/plans/activity-card-plan.md`.
 
 The detail panel renders in one of two views, per-call:
 
@@ -444,14 +463,17 @@ The detail panel renders in one of two views, per-call:
   is ignored in this view; what you see is exactly what the
   model sent or received.
 
-The toggle is per-call - one card can sit in JSON while
-another sits in markdown.
+The toggle is per-call - one row's detail panel can sit in JSON
+while another sits in markdown.
 
 ```ts
 interface Props {
   calls: OpenAIToolCall[];
   resultsByCallId: Record<string, Message>;  // role='tool' rows keyed by tool_call_id
-  timings?: Record<string, CallTiming>;      // in-memory, per-session
+  timings: Record<string, CallTiming>;       // in-memory, per-session
+  nowMs: number;                             // monotonic now, rAF-driven while tools run
+  sending: boolean;                          // distinguishes in-flight from orphaned calls
+  reasoning?: string | null;                 // the round's reasoning trace (expanded body)
 }
 ```
 
@@ -479,9 +501,11 @@ extractor that tolerates partial streaming JSON) lives in
 formatter that powers the default "markdown" view lives in
 `src/lib/ui/tool-format.ts` (unit tests at
 `tests/tool-format.test.ts`). The `.svelte` file owns the
-per-call `expanded` and `viewMode` runes and the markup.
+card-level `open` rune, the per-call `expanded` and `viewMode`
+runes, and the markup.
 
-Consumers: assistant bubble in `Chat.svelte`.
+Consumers: the tool-group bubble in `Chat.svelte` (via
+AssistantBody's `children` snippet).
 
 ## `<GeneratedImageCard>`
 
