@@ -4736,18 +4736,21 @@ button.top-bar-pinned {
   color: var(--muted);
 }
 /* Classic ring spinner: a faint full ring with one brighter quadrant
-   that rotates. Sized to sit on the cap height of the 0.85rem label
-   beside it. */
-.subconscious-status > .spinner {
+   that rotates. SHARED - any element can drop `.spinner` in as its
+   label (thread rows swap it in for the `...` while the thread is
+   getting a response). Sized to sit on the cap height of the 0.85rem
+   labels it rides beside. */
+.spinner {
+  display: inline-block;
   width: 0.8rem;
   height: 0.8rem;
   flex: 0 0 auto;
   border: 2px solid var(--border);
   border-top-color: var(--muted);
   border-radius: var(--radius-round);
-  animation: subconscious-spin 0.7s linear infinite;
+  animation: spinner-rotate 0.7s linear infinite;
 }
-@keyframes subconscious-spin {
+@keyframes spinner-rotate {
   to { transform: rotate(360deg); }
 }
 /* Checkmark pops in when a row flips done - the Svelte {#if} swaps the
@@ -4766,7 +4769,7 @@ button.top-bar-pinned {
   to   { transform: scale(1); opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .subconscious-status > .spinner { animation: none; }
+  .spinner { animation: none; }
   .subconscious-status > .check { animation: none; }
 }
 

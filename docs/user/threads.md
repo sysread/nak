@@ -168,7 +168,11 @@ working.
 The lock is per-conversation, not global. If your laptop is
 producing a reply in thread A and you switch your phone to thread
 B, the phone's composer is fully active there - only the
-conversation that's currently being responded to is gated.
+conversation that's currently being responded to is gated. You can
+even run two responses at once: start a new conversation and send
+while another reply is still streaming, and both run in parallel
+(they share your rate limit, so a very fast back-to-back pair can
+meet it - either turn would show its own waiting indicator).
 
 If the device producing the response crashes, loses its
 connection, or you close its tab mid-reply, the other devices
@@ -176,6 +180,17 @@ detect the silence within about a minute and re-enable their
 composer automatically. You can also start a fresh response on
 another device once that timeout elapses - the new reply takes
 over from where things were left.
+
+## The row spinner
+
+While a conversation is getting a response, its row in the drawer
+swaps the `...` actions button for a small spinner. This works
+across devices too - a reply your phone is producing shows the
+spinner on your laptop's list as well. Clicking the spinner still
+opens the actions menu, exactly like the `...` button. When the
+response finishes, the spinner turns back into `...`. (A
+conversation paused on a clarifying question is waiting for you,
+not producing, so its row stays `...`.)
 
 ## Where to go next
 

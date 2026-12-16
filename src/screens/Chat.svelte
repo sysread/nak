@@ -268,6 +268,8 @@
     subconsciousLabel,
   } from '$lib/ui/subconscious-status';
   import { streamingCardHasContent } from '$lib/ui/streaming-bubble';
+  import { sendGuardDecision } from '$lib/ui/send-guard';
+  import { rowShowsSpinner } from '$lib/ui/row-spinner';
   import {
     sendButtonState,
     quickSendButtonState,
@@ -3067,15 +3069,22 @@
   // idle threads pay nothing.
   let claimNowTick = $state(0);
   $effect(() => {
-    const t = currentThread;
     // Armed for a foreign-held claim (the respondingElsewhere TTL
-    // check) and for a live server-side in-flight stamp (the
-    // incompleteTurnTail suppression below) - both are time-based
-    // verdicts that must eventually flip even if no realtime event
-    // ever arrives to re-run their deriveds.
-    const foreignClaim =
-      t?.response_holder_id != null && t.response_holder_id !== holderId;
-    if (!foreignClaim && !t?.stream_heartbeat_at) return;
+    // check), for a live server-side in-flight stamp (the
+    // incompleteTurnTail suppression below), and - widened for the
+    // row spinner - for ANY rendered row whose thread carries a
+    // heartbeat stamp or a live claim, not just the active thread:
+    // a hard-killed background turn posts no terminal event, so the
+    // tick is the only thing that flips its staleness verdict. Draft
+    // rows carry null stamps and never arm it. The effect deliberately
+    // does NOT read claimNowTick - the deriveds below do; this effect
+    // only re-arms when the rows' signals change.
+    const hasTimeBasedSignal = loadedThreads.some(
+      (t) =>
+        t.stream_heartbeat_at != null ||
+        (t.response_holder_id != null && t.response_claim_expires_at != null)
+    );
+    if (!hasTimeBasedSignal) return;
     const id = window.setInterval(() => {
       claimNowTick = claimNowTick + 1;
     }, 5000);
@@ -3729,6 +3738,25 @@
     }
   }
 
+  /**
+   * Whether this thread's row swaps the `...` label for a spinner.
+   * Wraps the pure predicate ($lib/ui/row-spinner) with the row's live
+   * inputs; reads `claimNowTick` (in the tracked template context) so
+   * staleness verdicts flip on background rows even when no realtime
+   * event arrives - the hard-killed-turn case. Scope is any device:
+   * see the DECISIONS in the parallel-streams plan.
+   */
+  function rowGettingResponse(t: Thread): boolean {
+    void claimNowTick;
+    return rowShowsSpinner({
+      slotSending: exchangeStore.peek(t.id)?.sending === true,
+      heartbeatAt: t.stream_heartbeat_at,
+      claimHolderId: t.response_holder_id,
+      claimExpiresAt: t.response_claim_expires_at,
+      nowMs: Date.now(),
+    });
+  }
+
   function toggleRowMenu(id: string): void {
     openMenuThreadId = openMenuThreadId === id ? null : id;
   }
@@ -3917,29 +3945,44 @@
     if (!payload) return;
     const text = payload.text;
 
-    // Two-layer synchronous guard:
+    // Two-layer synchronous guard, resolved by sendGuardDecision
+    // ($lib/ui/send-guard - the semantics live there and are unit-
+    // tested; this call site feeds it the live inputs):
     //
     //   1. Per-thread: if the active thread already has an in-flight
     //      exchange (slot.sending true on its slot), refuse the click.
     //      Lets concurrent sends across different threads coexist while
     //      blocking a double-click on the same thread.
-    //   2. Screen-level: `sendSetupInFlight` covers the brief window
+    //   2. Screen-level: `sendSetupInFlight` covers the setup window
     //      where threadId isn't known yet (no active thread, or an
     //      unmaterialized draft). Without this, a second click during
     //      the createThread / materializeIfDraft await would also pass
     //      the per-thread check (no slot exists yet) and both would
-    //      mint a thread, leaving two rows in the drawer.
+    //      mint a thread, leaving two rows in the drawer. The window
+    //      CLOSES at the runExchange handoff below - it must not span
+    //      the exchange, or every cross-thread send while any turn is
+    //      running would be silently swallowed (the parallel-streams
+    //      regression this shape once was).
     //
     // We track `claimedSlot` so the finally can clear the sending flag
     // if anything between claim and runExchange-takeover throws. Once
     // runExchange is on the stack we null it out - runExchange owns the
     // flag's lifecycle from there.
     const knownThreadId = active && !active.isDraft ? active.id : null;
-    if (knownThreadId) {
-      const existingSlot = exchangeStore.peek(knownThreadId);
-      if (existingSlot?.sending) return;
+    const guard = sendGuardDecision({
+      targetIsDraft: knownThreadId === null,
+      targetSlotSending: knownThreadId
+        ? exchangeStore.peek(knownThreadId)?.sending === true
+        : false,
+      setupInFlight: sendSetupInFlight,
+    });
+    if (!guard.allowed) {
+      // The guard's early returns were silent for years; a swallowed
+      // send with no trail cost an hour to diagnose (see the
+      // parallel-streams plan). Log the refusal and its reason.
+      log.debug(`send blocked reason=${guard.reason} thread=${knownThreadId ?? 'draft'}`);
+      return;
     }
-    if (sendSetupInFlight) return;
     sendSetupInFlight = true;
     let claimedSlot: { sending: boolean } | null = null;
     if (knownThreadId) {
@@ -4075,7 +4118,16 @@
       // Hand off to runExchange. Clear the claim reference so the
       // finally below doesn't flip sending false while runExchange is
       // running - runExchange's own finally manages the flag from here.
+      //
+      // Release the setup flag at the same boundary: past this point
+      // per-thread dedup (slot.sending) owns same-thread blocking, and
+      // a send to a DIFFERENT thread must pass - holding the flag for
+      // the whole exchange swallowed every cross-thread send while any
+      // turn ran. The setup window's own protection (one send per
+      // draft materialization) only needs the flag while the awaits
+      // above are in flight.
       claimedSlot = null;
+      sendSetupInFlight = false;
       await runExchange({
         threadId,
         currentUserId,
@@ -4129,12 +4181,27 @@
    */
   function queueMessage(): void {
     const active = activeThreadId ? findThread(activeThreadId) ?? null : null;
-    if (!active || active.isDraft || active.archived) return;
+    if (!active || active.isDraft || active.archived) {
+      // A submit chord that routes here while the composer sits on a
+      // draft is a swallow - the composer keeps its text and nothing
+      // else reacts. Log it; queueing only makes sense against an
+      // in-flight turn on a materialized thread.
+      log.debug(
+        `queue swallowed: no queue target (draft=${active?.isDraft === true} archived=${active?.archived === true})`
+      );
+      return;
+    }
     const slot = exchangeStore.peek(active.id);
-    if (!slot?.sending) return;
+    if (!slot?.sending) {
+      log.debug('queue swallowed: no in-flight turn on the target thread');
+      return;
+    }
     const profile = resolveModelProfile(app.modelProfiles, active.model ?? null);
     const payload = readComposerPayload(profileModelSpec(profile));
-    if (!payload) return;
+    if (!payload) {
+      log.debug('queue swallowed: composer payload empty or attachments not ready');
+      return;
+    }
     slot.queued = [...slot.queued, { id: newLocalId(), ...payload }];
     composer = '';
     pendingAttachments = [];
@@ -7571,9 +7638,9 @@
               onclick={(e) => { e.stopPropagation(); toggleRowMenu(t.id); }}
               aria-haspopup="menu"
               aria-expanded={openMenuThreadId === t.id}
-              title="Actions"
+              title={rowGettingResponse(t) ? 'Getting a response - actions' : 'Actions'}
               aria-label="Thread actions"
-            >⋯</button>
+            >{#if rowGettingResponse(t)}<span class="spinner" aria-hidden="true"></span>{:else}⋯{/if}</button>
             {#if openMenuThreadId === t.id}
               <div class="thread-menu" role="menu">
                 {#if t.archived}

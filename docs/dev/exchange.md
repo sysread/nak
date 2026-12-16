@@ -400,7 +400,13 @@ order is deterministic.
   streaming + tool execution. The exchange module is the screen's
   state container; the chat loop is the producer. Every
   `handlers.X` callback in the `runChatLoop` call writes through
-  the slot.
+  the slot. The thread-list row spinner
+  (`src/lib/ui/row-spinner.ts`, wired in `Chat.svelte`) also reads
+  this module: a row whose thread is getting a response (any
+  device) swaps the `...` actions label for a spinner, from the
+  per-row `slot.sending` plus the row's heartbeat/claim fields;
+  the widened claim tick retires a hard-killed turn's spinner on
+  staleness.
 - **Supabase realtime** - `subscribeToMessages(activeThreadId)`
   feeds `appendMessage` for cross-device row arrivals.
   `subscribeToThreads(userId)` updates the threads row used by the
@@ -523,10 +529,16 @@ elsewhere", disabling our own composer mid-turn.
 The `if (existingSlot?.sending) return;` guard at the top of
 `send()` blocks per-thread, not globally. A user on thread A
 which is mid-stream can switch to thread B and send there - both
-exchanges run in parallel against their own slots. A later
-phase of the refactor intentionally removed the global
-serialization (the phase's plan history, if ever needed, is in
-the git history of `docs/dev/planned-changes.md`).
+exchanges run in parallel against their own slots. The screen-level
+`sendSetupInFlight` flag covers ONLY the setup window (createThread /
+materializeIfDraft / the pre-exchange persists) and releases at the
+runExchange handoff (`sendGuardDecision` in `src/lib/ui/send-guard.ts`
+owns the decision; refusals log to the `chat` source). Holding it
+past the handoff was the swallowed-cross-thread-send bug the
+parallel-streams plan fixed: every send in B while A streamed died
+silently at the guard. The original per-thread refactor removed
+global serialization everywhere except this flag's lifecycle - the
+docs said "per-thread" while the code held it for the whole exchange.
 
 ### Orphan-draft banner
 

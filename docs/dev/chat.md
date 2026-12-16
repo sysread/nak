@@ -644,6 +644,19 @@ A chat turn goes:
 
 ## Gotchas
 
+- **A send that "does nothing" - check the guard's refusal log
+  first.** `send()`'s entry guard (`sendGuardDecision` in
+  `src/lib/ui/send-guard.ts`) refuses silently to the USER (the
+  composer keeps its text, nothing reacts), so a swallowed send
+  looks identical to a dead click. Every refusal logs its reason to
+  the Logs drawer (source `chat`): `thread-streaming` (that
+  thread's exchange is running), `setup-in-flight` (a send is
+  between entry and its runExchange handoff - the
+  createThread/materialize/pre-exchange-persist window), and
+  `queueMessage`'s own swallows log the same way. The flag releases
+  at the runExchange handoff so cross-thread sends pass; if
+  cross-thread sends start refusing again with `setup-in-flight`,
+  the handoff release regressed.
 - **The mobile on-screen keyboard is handled twice, once per
   platform family.** Android Chrome overlays the keyboard on the
   page by default (it stopped resizing the layout viewport in
