@@ -52,7 +52,8 @@ landing tab move together.
   and italicises phrases), the "Clear writing" opt-in (B8: a
   decision-model clarity judge per reply plus an automatic
   rewrite below any reply that scores poorly; also adds a
-  positive clarity block to the chat + wiki prompts - see
+  positive clarity block to the chat + wiki prompts and the
+  librarian's prose-conformance pass - see
   [clarity](clarity.md)), reply notifications (an opt-in
   completion notification persisted on
   `profiles.settings.notifyOnComplete`; enabling prompts for the

@@ -230,9 +230,13 @@ prototype codebase): the pinned
   touches the cadence stamp), and the registered `wiki_librarian`
   ToolDef (the chat model's only path to wiki writes; always the
   custom-instructions prompt variant). One prompt builder
-  (`buildWikiLibrarianPrompt` - standard five-step sweep body or the
+  (`buildWikiLibrarianPrompt` - standard eight-step sweep body or the
   bounded custom-instructions variant, parameterised on the invoking
-  surface) and one toolbox (`buildLibrarianToolbox`) built from the
+  surface; both variants append the shared clarity baseline block
+  when the user's `clearWritingEnabled` setting is on, and the
+  standard body's step 6 brings article prose into conformance
+  with it - see [./clarity.md](./clarity.md)) and one toolbox
+  (`buildLibrarianToolbox`) built from the
   REGISTERED tool ports via `asAgentTool` /
   `asAgentToolNoThread`. Per-run knobs: model
   `z-ai-glm-5-3-flash` (mirror of `agentModel('wikiLibrarian')`),
@@ -617,7 +621,7 @@ Tests:
   reads plus wiki op=save / wiki op=delete; no create form, no memory
   writes, no `ask_user`), the prompt's variant selection (custom
   instructions swap in the bounded body; whitespace falls back to
-  the standard five-step sweep), and the corrective profile-block
+  the standard eight-step sweep), and the corrective profile-block
   rules.
 - `supabase/functions/tests/wiki_behavior.test.ts` - behavioral
   coverage for the wiki agent's retry path, driven through the
@@ -708,7 +712,7 @@ Docs:
   `runWikiLibrarianSweepTick(adminClient)`. One user per tick:
   `claim_next_user_for_wiki_librarian` stamps the cadence column for
   the most-overdue eligible user and the tick runs the standard
-  five-step review for them. The dev shim ticks this route too.
+  eight-step review for them. The dev shim ticks this route too.
   **Self-report verification**: the librarian's final reply is stored
   verbatim as the durable audit row; `runLibrarianReviewVerified`
   (the wrapper all three librarian paths share) counts the user's
@@ -1566,6 +1570,16 @@ mental model (wiki editing covers articles and records alike).
   `wikiLibrarianEnabled` by the librarian sweep. `displayTimezone`
   (owned by the journal pane) is consumed server-side by the
   day-gate.
+- **Clarity** (`docs/dev/clarity.md`) - the shared writing standard
+  (`CLARITY_BLOCK` in `_shared/clarity.ts`) rides all four wiki
+  agents' prompts, the librarian included, each gated per user by
+  `claritySettingOn` reading `clearWritingEnabled`. The librarian's
+  standard body adds the prose-conformance step: background sweeps
+  heal existing articles' prose into conformance - sentences and
+  lead-paragraph shape only; facts, date markers, and records are
+  untouched, and locked articles stay skipped. Every heal save
+  fires `clear_wiki_embedding_on_change` and the embedding backfill
+  re-embeds the article (bounded by the backfill's claim drain).
 - **Local stack** (`docs/dev/local-stack.md`) - no pg_cron / pg_net
   locally; `scripts/dev-backfill-cron.mjs` ticks `/wiki-sweep`,
   `/wiki-records-sweep`, and `/wiki-librarian-sweep` alongside

@@ -68,8 +68,8 @@ const TOGGLE_NOTICES = {
     off: 'Emphasis markdown disabled.',
   },
   clearWriting: {
-    on: 'Clear writing enabled. Replies that score poorly for clarity or for smoothing get a plainer or straighter rewrite below the original.',
-    off: 'Clear writing disabled. Replies stop being scored; nothing is rewritten.',
+    on: "Clear writing enabled. Replies that score poorly for clarity or for smoothing get a plainer or straighter rewrite below the original, and the same writing standard shapes your wiki articles - the librarian's background passes bring existing articles into conformance.",
+    off: 'Clear writing disabled. Replies stop being scored, nothing is rewritten, and wiki articles stop being conformed.',
   },
   wikiAutomatic: {
     on: 'Automatic wiki enabled.',

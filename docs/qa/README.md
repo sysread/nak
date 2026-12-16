@@ -187,6 +187,10 @@ One file per use-case under [`use-cases/`](./use-cases/), named
 - [wiki-fleet](./use-cases/wiki-fleet.md) - autonomous wiki sweep,
   skipped-thread retry, librarian sweep + manual run with live
   narration.
+- [wiki-clarity-self-heal](./use-cases/wiki-clarity-self-heal.md) -
+  the librarian's prose-conformance pass: the heal, the
+  facts-survive arm, the locked-article arm, and the toggle
+  notices.
 - [wiki-chat-crud](./use-cases/wiki-chat-crud.md) - the chat model's
   direct article + record writes (the `wiki` and `records`
   combination tools), with the changelog audit.

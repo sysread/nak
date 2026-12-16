@@ -16,7 +16,7 @@
 //     (claim_next_user_for_wiki_librarian - a global SECURITY DEFINER
 //     claim that stamps profiles.wiki_librarian_last_run_at, enforcing
 //     the 12h minimum interval and the Settings toggle) and runs the
-//     standard five-step review for them. One user per tick.
+//     standard eight-step review for them. One user per tick.
 //   - runWikiLibrarianManual: the Wiki panel's sparkles button. POST
 //     /wiki-librarian-run with the user's JWT and optional custom
 //     instructions. Does NOT touch the cadence stamp - manual runs
@@ -66,6 +66,7 @@ import {
   withProgressNarration,
 } from './_run.ts';
 import { WIKI_LIBRARIAN_MODEL } from '../../_shared/agent-models.ts';
+import { CLARITY_BLOCK, claritySettingOn } from '../../_shared/clarity.ts';
 
 // Mirror of the browser librarian's knobs: 400-char excerpts keep a
 // hundred-article prompt inside the window; wikis below 3 articles
@@ -456,7 +457,7 @@ function buildLibrarianToolbox(): Toolbox {
 
 // ---------------------------------------------------------------------------
 // Prompt. Ported from src/lib/agents/wiki-librarian/prompt.ts -
-// the standard five-step sweep body, the custom-instructions variant,
+// the standard eight-step sweep body, the custom-instructions variant,
 // and the librarian's own profile block (which carries CORRECTIVE
 // wording on top of the per-conversation agent's anti-fabrication
 // rules: the librarian fixes wrong names already on disk). The one
@@ -621,7 +622,7 @@ const WIKI_LIBRARIAN_DISCIPLINE_BLOCK = `**Discipline**:
   (wiki op=save) for any reason - consolidation, fact-correction, name-fix,
   scope-cleanup link-in - do not drop a dated line from the body.
   If you are reducing a body to current-state prose, the dated
-  entries must first be migrated into records (step 7b); only then
+  entries must first be migrated into records (step 8b); only then
   may a dated line leave the body. A current-state body still
   carries ONE freshness date anchor ("As of November 2026, ...");
   any new statement you add during a librarian update carries a
@@ -813,7 +814,7 @@ ${WIKI_LIBRARIAN_TOOLS_BLOCK}
      leave the article alone - undated or old-dated facts
      without contradiction are just current state, not stale.
    - Never strip a dated entry from the body without first
-     migrating it into a record (step 7b) - relocate, don't
+     migrating it into a record (step 8b) - relocate, don't
      discard.
 5. **Tighten subject boundaries.** When two articles cover
    adjacent topics that confusingly bleed into each other (a
@@ -822,7 +823,24 @@ ${WIKI_LIBRARIAN_TOOLS_BLOCK}
    for which facts and save both (wiki op=save) to clarify the split.
    Do not delete in this case - both articles still have a
    reason to exist; you just made the boundary cleaner.
-6. **Step back and ask the from-scratch question.** The
+6. **Bring the prose into conformance with the writing standard
+   (appended below the workflow).** The standard rides this
+   prompt; when you save an article for ANY reason, the
+   replacement prose follows it - the same facts, in
+   sentences that pass the standard. Beyond the articles you are
+   already touching, use the list excerpts as the triage: the
+   excerpt is the article's opening, where answer-first and
+   lead-paragraph faults show, so an excerpt that fails the
+   standard earns the article a full read and a save (op=save)
+   to heal it. Open at most TWO further articles this cycle for
+   conformance alone.
+
+   The standard governs PROSE SHAPE - sentences, paragraphs, and
+   what leads - and nothing else. Every fact, date marker, and
+   record reference survives a heal untouched; the encyclopedic
+   third-person voice stays (read the standard's "you"-directed
+   rules as "the article"). A conformant article gets no edit.
+7. **Step back and ask the from-scratch question.** The
    previous steps were local - per-article scope, pair-wise
    duplicates, individual fact freshness, neighbouring
    boundary. This step is global, and runs LAST so the
@@ -937,7 +955,7 @@ ${WIKI_LIBRARIAN_TOOLS_BLOCK}
    uniqueness per user; if the from-scratch title you would
    pick is already taken by another article, that is itself
    a signal the two articles overlap and step 2 (consolidate
-   duplicates) is the right tool, not step 6. Pick a
+   duplicates) is the right tool, not step 7. Pick a
    different title or merge instead.
 
    Watch for outbound references. If another article
@@ -957,10 +975,10 @@ ${WIKI_LIBRARIAN_TOOLS_BLOCK}
    RECORDS, not the body. So do not DISCARD dated history;
    relocate it. You MAY reduce a body to current-state prose,
    but only after migrating its dated entries into records
-   (step 7). Until then, carry every dated line across a
+   (step 8). Until then, carry every dated line across a
    reorganisation verbatim - never drop one with no record to
    catch it.
-7. **Promote learnings, migrate inline dated history, and clean the
+8. **Promote learnings, migrate inline dated history, and clean the
    records up.** Each article has a linked set of dated RECORDS -
    the topic's journey (specific events, experiments, observations
    the user logged or the extraction agent captured). The two
@@ -1130,7 +1148,7 @@ export function buildWikiLibrarianPrompt(opts: {
   articleList: string;
   userProfile?: WikiLibrarianUserProfile | null;
   /**
-   * When non-null/non-empty, swap the standard five-step workflow
+   * When non-null/non-empty, swap the standard eight-step workflow
    * body for the custom-instructions variant. The scheduled sweep
    * never supplies this; the manual route passes the textarea
    * contents; the chat tool always supplies it.
@@ -1138,6 +1156,16 @@ export function buildWikiLibrarianPrompt(opts: {
   customInstructions?: string | null;
   /** Names the surface in the custom variant's intro. */
   invokedFrom?: LibrarianInvocationSource;
+  /**
+   * When true, append the shared writing standard (CLARITY_BLOCK)
+   * after the workflow body - both variants, so a run's prose
+   * (including the standard variant's conformance step, which
+   * references "the writing standard appended below the workflow")
+   * follows one definition. The run wiring reads the user's
+   * clearWritingEnabled setting per run; the block is absent when
+   * the setting is off.
+   */
+  clarity?: boolean;
 }): string {
   const { articleList } = opts;
   const profileBlock = renderUserProfileBlock(opts.userProfile ?? null);
@@ -1181,7 +1209,13 @@ export function buildWikiLibrarianPrompt(opts: {
   const body = custom
     ? buildWikiLibrarianCustomBody(custom, invokedFrom)
     : WIKI_LIBRARIAN_BODY;
-  return intro.join('\n') + '\n\nArticles in the wiki:\n\n' + articleList + body;
+  return (
+    intro.join('\n') +
+    '\n\nArticles in the wiki:\n\n' +
+    articleList +
+    body +
+    (opts.clarity ? `\n\n${CLARITY_BLOCK}` : '')
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1379,6 +1413,7 @@ async function runLibrarianReview(args: LibrarianReviewArgs): Promise<LibrarianR
     userProfile: profile,
     customInstructions: args.customInstructions,
     invokedFrom: args.invokedFrom,
+    clarity: await claritySettingOn(adminClient, userId),
   });
 
   const variant =

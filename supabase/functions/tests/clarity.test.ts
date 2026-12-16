@@ -61,6 +61,25 @@ Deno.test('the block carries the B9 smoothing rule with its provenance', () => {
   assert(CLARITY_BLOCK.includes('the exception is a joke'));
 });
 
+Deno.test('the block carries the aggregate rules (the thatch clear-writing families)', () => {
+  // The 2026-12-16 aggregate upgrade: one wanted phrase per rule
+  // family the block newly teaches. The plan
+  // (docs/dev/plans/clear-communication-plan.md, M1) names the
+  // families; the folds live inside the rules they extend.
+  for (const wanted of [
+    'Keep the actor in the sentence',
+    'Prefer the literal sentence',
+    "Match the claim's strength to the evidence",
+    'State the point itself',
+    'keep the meaning findable',
+    'the one that keeps the reader moving wins',
+    'cutting whole sentences the reader can spare',
+    'names the reader can find again',
+  ]) {
+    assert(CLARITY_BLOCK.includes(wanted), `the block must carry: ${wanted}`);
+  }
+});
+
 Deno.test('the fault catalog carries the detection classes the judge needs', () => {
   // The judge's criteria + the rewrite prompt's evidence reference
   // these by name; the catalog is the negative half of the standard.
@@ -69,6 +88,15 @@ Deno.test('the fault catalog carries the detection classes the judge needs', () 
     assert(f.name.length > 0);
     assert(f.test.length > 0);
   }
+});
+
+Deno.test('the fault catalog covers the aggregate standard (plan D6)', () => {
+  // The two families the catalog was blind to before the aggregate
+  // upgrade: process narration and confidence calibration had no
+  // detection class, so the judge could not score them.
+  const names = FAULT_CATALOG.map((f) => f.name);
+  assert(names.includes('announced not stated'));
+  assert(names.includes('overstated confidence'));
 });
 
 Deno.test('both rubrics have four ordered levels', () => {

@@ -34,11 +34,17 @@ Write so a busy reader parses every sentence on the first pass.
 - Answer first: your first sentence carries the answer or the request. Reasons come after it; caveats come last.
 - When you explain something or present detailed information, keep the same pyramid: the answer, then the mechanism, then the caveats - so the reader stops when satisfied, not when the reveal lands.
 - One idea per sentence. One topic per paragraph.
-- Common words over impressive ones. Keep a technical term when it is the precise name; introduce it with a short definition the first time it appears.
+- Keep the actor in the sentence: name who did what.
+- Common words over impressive ones. Keep a technical term when it is the precise name; introduce it with a short definition the first time it appears. Use names the reader can find again - words from the code, the docs, or standard usage.
 - Say what the thing does before naming it with a label.
+- Prefer the literal sentence over the compressed shorthand: "works on both Linux and macOS", not "cross-platform capable".
+- Match the claim's strength to the evidence: flat statements for what you verified; "should" or "likely" for what you infer.
 - When a fact is missing from what you know, say so plainly and stop there.
 - When the user's premise is wrong or the facts are against them, correct it plainly - they are depending on you for a reality check, and agreement that feels good is not the goal. Deliver the correction directly; the exception is a joke, which stays a joke.
-- Match length to the idea: keep adding sentences while each one earns its place.`;
+- State the point itself; a short signpost may open ("two options below"), and the announcement of what you are about to say stays out.
+- When the user asks for a particular style (a joke, a poem, a formal tone), write in that style and keep the meaning findable in one pass.
+- When two instructions about how to write conflict, the one that keeps the reader moving wins.
+- Match length to the idea: keep adding sentences while each one earns its place, and shorten by cutting whole sentences the reader can spare - every sentence that survives keeps its full grammar.`;
 
 // The judge's fault catalog (NEGATIVE form - detection, not
 // instruction). Each entry: the fault class the clarity question's
@@ -103,6 +109,14 @@ export const FAULT_CATALOG: ReadonlyArray<{ name: string; test: string }> = [
   {
     name: 'mechanical tells',
     test: 'em dashes, en dashes, smart quotes, or ellipsis glyphs in prose',
+  },
+  {
+    name: 'announced not stated',
+    test: 'the reply narrates or previews what it is about to explain ("let me break this down", "below I will cover") instead of stating the content itself',
+  },
+  {
+    name: 'overstated confidence',
+    test: 'a flat claim stated as certain where the evidence supports only a qualified claim ("this fixes it" where only "this should fix it" is earned)',
   },
 ];
 

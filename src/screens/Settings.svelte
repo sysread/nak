@@ -1969,7 +1969,10 @@
           and, when a reply scores poorly, posts a plainer or
           straighter rewrite below the original - the original stays.
           Also asks the model (chat and wiki writers) to write to the
-          same standard from the start. Off by default.
+          same standard from the start, and the wiki librarian's
+          background passes bring existing wiki articles into
+          conformance (favorited articles are never touched). Off by
+          default.
         </p>
         <label class="form-row toggle-row">
           <input

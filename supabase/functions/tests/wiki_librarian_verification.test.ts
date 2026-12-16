@@ -20,7 +20,7 @@
 // args - so its behavior is pinned by the wrapper-level coverage here
 // and the sweep tick's wiring test, plus deno check on the call site.
 
-import { assertEquals } from '@std/assert';
+import { assertEquals, assertStringIncludes } from '@std/assert';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   runWikiLibrarianManual,
@@ -43,6 +43,8 @@ interface Harness {
   consoleWarns: string[];
   /** Ordering events: 'before-count' / 'run' / 'after-count' / 'log-insert'. */
   events: string[];
+  /** The system prompt the run's first model round saw (wiring pins). */
+  systemPrompt?: string;
 }
 
 // Three rows so the tick's min-articles check (LIBRARIAN_MIN_ARTICLES)
@@ -64,6 +66,8 @@ async function makeEnv(opts: {
   finalText: string;
   changelogCounts: QueueEntry[];
   mode: 'sweep' | 'manual';
+  /** Overrides the profiles FIFO (profile read, then claritySettingOn). */
+  profilesQueue?: QueueEntry[];
 }): Promise<Harness> {
   const queues: Record<string, QueueEntry[]> = {
     wiki_changelog: [...opts.changelogCounts],
@@ -71,7 +75,7 @@ async function makeEnv(opts: {
     message_attachments: [{ data: [], error: null }],
     wiki_articles: [{ data: ARTICLES, error: null }],
     wiki_records: [{ data: [], error: null }],
-    profiles: [{ data: null, error: null }],
+    profiles: opts.profilesQueue ?? [{ data: null, error: null }],
   };
   const counters: Record<string, number> = {};
   const agentLogInserts: Record<string, unknown>[] = [];
@@ -140,8 +144,15 @@ async function makeEnv(opts: {
   console.warn = (...args: unknown[]) => {
     consoleWarns.push(args.map(String).join(' '));
   };
-  const complete = async () => {
+  const harness: Harness = { agentLogInserts, consoleWarns, events };
+  const complete = async (completeOpts: {
+    messages?: ReadonlyArray<{ role: string; content: unknown }>;
+  }) => {
     events.push('run');
+    const first = completeOpts?.messages?.[0];
+    if (first && first.role === 'system' && typeof first.content === 'string') {
+      harness.systemPrompt = first.content;
+    }
     return {
       text: opts.finalText,
       reasoning: '',
@@ -154,7 +165,8 @@ async function makeEnv(opts: {
   try {
     if (opts.mode === 'sweep') {
       const summary = await runWikiLibrarianSweepTick(adminClient, { complete });
-      return { summary, agentLogInserts, consoleWarns, events };
+      harness.summary = summary;
+      return harness;
     }
     const manualResult = await runWikiLibrarianManual(
       adminClient,
@@ -163,7 +175,8 @@ async function makeEnv(opts: {
       undefined,
       { complete },
     );
-    return { manualResult, agentLogInserts, consoleWarns, events };
+    harness.manualResult = manualResult;
+    return harness;
   } finally {
     console.warn = originalWarn;
   }
@@ -298,4 +311,33 @@ Deno.test('matcher: affirmative edit claims vs honest no-ops and reference-style
     claims("One duplicate was already merged into the Maya article by yesterday's run"),
     true,
   );
+});
+
+Deno.test('wiring: setting on -> the writing standard + conformance step ride the run prompt', async () => {
+  // The FIFO profiles queue serves two reads per run: the librarian
+  // profile first, then claritySettingOn. Entry 2 scripts the setting
+  // on; the run's first model round must carry the block AND the
+  // standard body's conformance step.
+  const h = await makeEnv({
+    finalText: 'No edits - wiki is small and coherent.',
+    changelogCounts: [{ data: null, error: null, count: 4 }, { data: null, error: null, count: 4 }],
+    mode: 'sweep',
+    profilesQueue: [
+      { data: null, error: null },
+      { data: { settings: { clearWritingEnabled: true } }, error: null },
+    ],
+  });
+  assertStringIncludes(h.systemPrompt ?? '', 'parses every sentence on the first pass');
+  assertStringIncludes(h.systemPrompt ?? '', 'Bring the prose into conformance');
+});
+
+Deno.test('wiring: setting off or drifted -> no block in the run prompt', async () => {
+  // The default profiles queue (data null) is claritySettingOn's
+  // fail-open arm: no block, byte-for-byte the pre-feature prompt.
+  const h = await makeEnv({
+    finalText: 'No edits - wiki is small and coherent.',
+    changelogCounts: [{ data: null, error: null, count: 4 }, { data: null, error: null, count: 4 }],
+    mode: 'sweep',
+  });
+  assertEquals(h.systemPrompt?.includes('parses every sentence on the first pass'), false);
 });

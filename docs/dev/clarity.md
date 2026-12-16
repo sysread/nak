@@ -23,10 +23,22 @@ and in the wiki agents' prompts. Every rule names the trigger the model
   is a joke), derived from the Accuracy system prompt's anti-smoothing
   contract (the Accuracy prompt is the library prompt that
   demands straight talk) and shipped to every agent on the decision that
-  honesty is a fleet property, not a personal style. The block is defined once, in
+  honesty is a fleet property, not a personal style. The 2026-12-16
+  **aggregate upgrade** grew the block from eight to fourteen
+  rules, folding in the thatch clear-writing skill's remaining
+  rule families (actor naming, literal phrasing over compressed
+  idiom, confidence matched to evidence, no process narration, a
+  requested-register exception, and a clarity-wins-conflicts meta
+  rule). The block is defined once, in
   `supabase/functions/_shared/clarity.ts` (aliased into the
   browser's import path via `$shared`, the same mechanism
-  `venice-stream.ts` uses).
+  `venice-stream.ts` uses). The wiki librarian carries the block
+  in both of its prompt variants, plus a prose-conformance
+  workflow step that brings existing articles into conformance
+  (see [./wiki.md](./wiki.md)); the judge's `FAULT_CATALOG` grew
+  the two detection classes the upgrade added ("announced not
+  stated", "overstated confidence") so the gate scores the full
+  standard.
 - **The judge** - after the final streamed response commits, one
   batched
   decision call (`clef-api`) asks three questions: is the response
@@ -110,3 +122,25 @@ own bias).
 code, off, and failure arms, plus the B9 composite arms
 (smoothing-only, both-fail, the per-check fail-open, the backfill
 echo-drop arm, and the wiki embed arm).
+[`wiki-clarity-self-heal`](../qa/use-cases/wiki-clarity-self-heal.md) -
+the librarian conformance pass: the heal, the facts-survive arm,
+the locked-article arm, and the toggle notices.
+
+## Interactions
+
+- **Wiki** (`docs/dev/wiki.md`) - the baseline block rides the
+  autonomous wiki agent, the manual per-article agent, the
+  record-extraction agent, and the librarian (all gated per user
+  by `claritySettingOn`); the librarian's standard body adds the
+  prose-conformance step, so background sweeps heal existing
+  articles into conformance. Every heal save fires
+  `clear_wiki_embedding_on_change` and the embedding backfill
+  re-embeds the article.
+- **Second thoughts** (`docs/dev/second-thoughts.md`) - the
+  reviewer targets the rewrite automatically when one exists (the
+  turn's final row); no sequencing code, and this feature's changes
+  do not touch it.
+- **Settings** (`docs/dev/settings.md`) - the single
+  `clearWritingEnabled` toggle gates all three layers plus the
+  librarian's conformance step; the toggle's notices name both
+  the reply and wiki surfaces.

@@ -162,6 +162,8 @@ changing a contract that other features depend on.
   post-message judge (clarity + smoothing
   scores, with the samskara-built per-user rubric), and the
   auto-rewrite posted as a second message below the original.
+  The librarian's background passes also bring existing wiki
+  articles into conformance with the block.
 - [Intuition](./intuition.md) - the subconscious layer. A
   perception agent + five drives + a synthesis agent that
   produces a `<think>`-tagged internal monologue, injected

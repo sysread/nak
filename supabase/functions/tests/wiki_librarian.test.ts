@@ -8,10 +8,14 @@
 //     wiki_create (the librarian consolidates, never invents), no
 //     memory writes, no ask_user. conversation_get is what lets the
 //     attribution pass read who-said-what, not just a topic summary.
-//   - Custom instructions swap the five-step sweep body for the
+//   - Custom instructions swap the eight-step sweep body for the
 //     bounded "do this and the coherency fallout, nothing else"
 //     variant; an empty/whitespace instructions string falls back to
 //     the standard sweep.
+//   - The shared writing standard (CLARITY_BLOCK) rides both prompt
+//     variants only when the user's clearWritingEnabled setting is
+//     on; the prose-conformance workflow step rides the standard
+//     body only.
 //   - The profile block carries the librarian's CORRECTIVE name rules
 //     (fixing fabricated names already on disk), and the prompt
 //     advertises source_thread_ids rather than inline citations.
@@ -76,7 +80,7 @@ Deno.test('every librarian tool carries a wire schema whose name matches', () =>
   }
 });
 
-Deno.test('empty instructions select the standard five-step sweep body', () => {
+Deno.test('empty instructions select the standard eight-step sweep body', () => {
   for (const instructions of [undefined, null, '', '   \n  ']) {
     const prompt = __test.buildWikiLibrarianPrompt({
       articleList: '- `Nak` - an app',
@@ -179,6 +183,53 @@ Deno.test('prompt tells the librarian that favorited articles are locked', () =>
   assertStringIncludes(prompt, 'Favorited articles are locked');
   assertStringIncludes(prompt, 'will refuse the call');
   assertStringIncludes(prompt, 'consolidate INTO the non-locked');
+});
+
+Deno.test('the writing standard rides both prompt variants only when the setting is on', () => {
+  // The run wiring reads clearWritingEnabled per run (see the
+  // wiring pins in wiki_librarian_verification.test.ts); here the
+  // builder's contract: clarity=true appends CLARITY_BLOCK to BOTH
+  // variants, clarity=false/undefined appends nothing.
+  for (const customInstructions of [undefined, 'merge the two Maya articles']) {
+    const on = __test.buildWikiLibrarianPrompt({
+      articleList: '- `Nak` - an app',
+      customInstructions,
+      clarity: true,
+    });
+    assertStringIncludes(on, 'parses every sentence on the first pass');
+    const off = __test.buildWikiLibrarianPrompt({
+      articleList: '- `Nak` - an app',
+      customInstructions,
+    });
+    assertEquals(off.includes('parses every sentence on the first pass'), false);
+  }
+});
+
+Deno.test('the prose-conformance step rides the standard body only', () => {
+  const standard = __test.buildWikiLibrarianPrompt({
+    articleList: '- `Nak` - an app',
+    clarity: true,
+  });
+  // Whitespace-flattened: the prompt's prose is column-wrapped, so a
+  // pin on a full sentence must not depend on where the wrapping fell.
+  const flat = standard.replace(/\s+/g, ' ');
+  assertStringIncludes(flat, 'Bring the prose into conformance');
+  // The heal's load-bearing clauses: content immutability and the
+  // no-op contract for an already-conformant article.
+  assertStringIncludes(
+    flat,
+    'Every fact, date marker, and record reference survives a heal untouched',
+  );
+  assertStringIncludes(flat, 'A conformant article gets no edit');
+  // The custom variant keeps the user's instructions as the whole
+  // agenda: the standard rides (test above), the conformance sweep
+  // step does not.
+  const custom = __test.buildWikiLibrarianPrompt({
+    articleList: '- `Nak` - an app',
+    customInstructions: 'merge the two Maya articles',
+    clarity: true,
+  });
+  assertEquals(custom.includes('Bring the prose into conformance'), false);
 });
 
 Deno.test('standard sweep body carries the same-event record-dedup discipline', () => {

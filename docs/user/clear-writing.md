@@ -51,6 +51,20 @@ counts.
 - **Failures change nothing.** If the checking service is down, the
   reply stands as written.
 
+## Your wiki articles
+
+The same standard shapes the articles in your [wiki](./wiki.md).
+With the setting on, the assistant writes article prose to it, and
+the wiki librarian - the background helper that tidies your wiki on
+its own schedule - brings existing articles into conformance. That
+includes articles you wrote by hand: the librarian reshapes
+sentences, never facts, dates, or what an article covers. Every
+change lands in the wiki's changelog, so nothing happens silently.
+
+Favoriting an article is the opt-out. A favorited (locked) article
+is never touched by the agents, the conformance pass included;
+remove the star to let it participate again.
+
 ## The instincts connection
 
 The straight-talk check learns from your [instincts](./samskara.md):
