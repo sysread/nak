@@ -68,6 +68,7 @@ import {
   displayArchiveName,
 } from './lib/pcloud-backup.mjs';
 import { defaultKeyFilePath, decryptFile } from './lib/age.mjs';
+import { parseNakTarget, targetStatusLine, checkTargetViability } from './lib/target.mjs';
 import {
   VAULT_SECRETS,
   vaultSecretsPresentSql,
@@ -85,10 +86,9 @@ const BACKUPS_DIR = join(REPO_ROOT, 'backups');
 // directory. This prevents drift if buckets are added or removed
 // between backup and restore time.
 
-const target = (process.env.NAK_TARGET || 'local').trim();
-if (target !== 'local' && target !== 'linked') {
-  bail(`NAK_TARGET must be "local" or "linked", got "${target}"`);
-}
+const parsedTarget = parseNakTarget(process.env);
+if (!parsedTarget.ok) bail(parsedTarget.message, parsedTarget.recovery);
+const target = parsedTarget.target;
 const targetFlag = `--${target}`;
 const targetLabel = target === 'linked' ? 'LINKED CLOUD PROJECT' : 'local stack';
 
@@ -244,6 +244,14 @@ async function runVaultSeedStep() {
 }
 
 banner(`Nak — restore (${targetLabel})`);
+
+// State the resolved target, then prove it is reachable before any
+// work - the same contract backup follows (see scripts/lib/target.mjs).
+// Restore's local path needs the stack up too: it stops and restarts
+// it for a clean slate, which requires a stack to start.
+info(targetStatusLine(target, parsedTarget.defaulted));
+const viability = await checkTargetViability({ target, command: 'restore' });
+if (!viability.ok) bail(viability.message, viability.recovery);
 
 // Preflight.
 if (!(await which('supabase'))) {

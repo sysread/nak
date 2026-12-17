@@ -29,12 +29,24 @@ import { banner, step, ok, warn, bail, style } from './lib/ui.mjs';
 import { remoteBase, isRemoteConfigured, parseLsjson, rcloneBin, remoteName } from './lib/rclone.mjs';
 import { ageBin, defaultKeyFilePath, recipientFromKeyFileText, encryptFile } from './lib/age.mjs';
 import { filterArchivesForTarget, pickNewestNewArchive, verifyUploadedSize } from './lib/pcloud-backup.mjs';
+import { parseNakTarget, targetStatusLine, checkTargetViability } from './lib/target.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
 const BACKUPS_DIR = join(REPO_ROOT, 'backups');
 const GIB = 1024 ** 3;
 
 banner('Nak - backup push (pCloud)');
+
+// Target first: state what this run resolves to, then prove it is
+// reachable before ANY work (preflight included). The dump runs as a
+// child later; a dead local stack must be caught here with the fix
+// named, not as a raw pg_dump error mid-child.
+const parsedTarget = parseNakTarget(process.env);
+if (!parsedTarget.ok) bail(parsedTarget.message, parsedTarget.recovery);
+const target = parsedTarget.target;
+info(targetStatusLine(target, parsedTarget.defaulted));
+const viability = await checkTargetViability({ target, command: 'backup --push' });
+if (!viability.ok) bail(viability.message, viability.recovery);
 
 // --- Preflight: every failure here is cheaper before a 300 MB dump ---
 // (binary names follow the env overrides; test-support fakes rely on
@@ -44,11 +56,6 @@ if (!(await which(rcloneBin()))) {
 }
 if (!(await which(ageBin()))) {
   bail(`age not found (${ageBin()})`, 'Install it: brew install age');
-}
-
-const target = (process.env.NAK_TARGET || 'local').trim();
-if (target !== 'local' && target !== 'linked') {
-  bail(`NAK_TARGET must be "local" or "linked", got "${target}"`);
 }
 
 const recipient = process.env.NAK_AGE_RECIPIENT?.trim() || (() => {

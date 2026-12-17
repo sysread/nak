@@ -11,6 +11,10 @@
 // our argv. Unknown flags bail with usage rather than being silently
 // ignored (a mistyped flag on an unattended push must not mean "push
 // nothing and exit 0").
+//
+// NAK_TARGET is resolved, echoed, and validated in the target-aware
+// sub-scripts (scripts/lib/target.mjs) - not here: --auth never
+// touches a target, so an invalid NAK_TARGET must not block it.
 import { bail } from './lib/ui.mjs';
 
 const args = process.argv.slice(2);

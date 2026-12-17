@@ -11,6 +11,30 @@ Design decisions and the off-site strategy live in
 [the backup-infra plan](./plans/backup-infra-plan.md); this page is
 the "how it works now" picture.
 
+## Target resolution and validation
+
+Every target-aware run (`backup`, `backup --push`, `restore`) resolves
+`NAK_TARGET` (`local` | `linked`, default `local`) through
+`scripts/lib/target.mjs` and prints the result before any work starts:
+`target: local (default; NAK_TARGET=linked selects the cloud project)`.
+It then validates viability before touching anything:
+
++ **local** - a TCP probe of 127.0.0.1:54322 answers "is anything
+  listening" (the probe never starts the stack). Down = bail naming
+  both fixes: start the stack (`mise run dev-start`) or use the cloud
+  project instead (`NAK_TARGET=linked mise run backup --push`).
++ **linked** - nak's own linkage record must exist: a project ref
+  (`SUPABASE_PROJECT_REF`, else `supabase.projectRef` in
+  `.nak/state.json`, which `mise run supabase-init` writes) plus a
+  usable access token (`SUPABASE_ACCESS_TOKEN`, else the token
+  `supabase login` stored). The error names the missing piece.
+
+Unknown `NAK_TARGET` values are rejected loudly at the top of the run
+instead of falling through to the archive-suffix filter, where they
+match nothing. `backup --auth` is target-agnostic and skips all of
+this - which is why the dispatcher (`backup-cli.mjs`) does not
+validate the variable itself.
+
 ## The archive
 
 `scripts/backup.mjs` writes `backups/<timestamp>-<target>.tar.gz`
@@ -101,6 +125,9 @@ the vault-seed walk.
 
 + `tests/backup-pcloud.test.ts` - the parsers and picker logic with
   mocked runners (no rclone/age/pCloud needed).
++ `tests/backup-target.test.ts` - NAK_TARGET parsing, the target
+  status line, the local-stack probe (real TCP), and viability
+  validation with injected fakes (no stack or network needed).
 + `scripts/test-support/` - fake `rclone` (a local directory posing
   as the cloud drive), fake `age`/`age-keygen`. See its README: they
   let `--auth`, `--push`, and the pCloud restore path run end to end
@@ -121,6 +148,11 @@ the vault-seed walk.
 + **The push keeps the newest archive matching the target** by
   diffing `backups/` before and after the child run - don't run two
   pushes concurrently on the same tree.
++ **Linked validation checks nak's own linkage record**
+  (`.nak/state.json` / `SUPABASE_PROJECT_REF` + access token), not
+  the supabase CLI's project link. A CLI-linked checkout without
+  state.json bails by design; `mise run supabase-init` (re)writes
+  the record.
 + **Restoring a pCloud archive needs the private key**; a machine
   without `~/.config/nak/backup-age-key.txt` (or `NAK_AGE_KEY_FILE`)
   cannot decrypt, by design.

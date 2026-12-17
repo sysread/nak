@@ -41,6 +41,7 @@ import { runCapture, which } from './lib/shell.mjs';
 import { banner, step, info, ok, warn, bail, style } from './lib/ui.mjs';
 import { getAuthConfig } from './lib/supabase.mjs';
 import { loadState } from './lib/state-file.mjs';
+import { parseNakTarget, targetStatusLine, checkTargetViability } from './lib/target.mjs';
 import { redactAuthConfig } from './lib/auth-config.mjs';
 import { parseBucketList } from './lib/storage-buckets.mjs';
 
@@ -67,10 +68,9 @@ async function listBuckets(targetFlag) {
   return parseBucketList(stdout);
 }
 
-const target = (process.env.NAK_TARGET || 'local').trim();
-if (target !== 'local' && target !== 'linked') {
-  bail(`NAK_TARGET must be "local" or "linked", got "${target}"`);
-}
+const parsedTarget = parseNakTarget(process.env);
+if (!parsedTarget.ok) bail(parsedTarget.message, parsedTarget.recovery);
+const target = parsedTarget.target;
 const targetFlag = `--${target}`;
 const targetLabel = target === 'linked' ? 'linked cloud project' : 'local stack';
 
@@ -84,6 +84,13 @@ async function resolveLinkedRef() {
 }
 
 banner(`Nak — backup (${targetLabel})`);
+
+// State the resolved target, then prove it is reachable - a dump
+// against a dead local stack otherwise surfaces as a raw pg_dump
+// "connection refused" with no hint the stack is the problem.
+info(targetStatusLine(target, parsedTarget.defaulted));
+const viability = await checkTargetViability({ target, command: 'backup' });
+if (!viability.ok) bail(viability.message, viability.recovery);
 
 // Preflight: supabase CLI must be available.
 if (!(await which('supabase'))) {
