@@ -180,6 +180,13 @@ and read; the family accounts get the tool declared on the wire
 
 ## Gotchas
 
+- **The desk skill carries a supervision contract** (.opencode/
+  skills/feedback-desk: "Supervision"): probe a poll watcher's
+  both exit paths by hand before trusting it; treat timed wake-ups
+  as fallible (verify `automation.list` after the due time); track
+  dispatched delegates in the task list and verify done-reports
+  against the repo; recurring alert automations embed an error
+  counter so they neither spam nor die silently.
 - **The gate is per-call, not per-session** - an allowlist change
   takes effect on the very next dispatch. It also means the gate
   read is an extra query per feedback call; acceptable because

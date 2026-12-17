@@ -56,6 +56,37 @@ the repo flow) and reply on the thread with the landed SHA. The
 promise this closes: Nak reports the bug, the desk fixes it and
 tells him, he says merge it, the thread shows what landed.
 
+## Supervision (the desk is not passive)
+
+The desk owns a queue that must keep moving without anyone staring
+at it. Four standing disciplines:
+
+1. **Probe a watcher before trusting it.** Arming
+   `thatch_watch_command_create` on `mise run feedback poll` (with
+   `exit_codes: [0, 3]`) is not enough: run the poll command BY
+   HAND once against a known state and prove both exit paths (0
+   with news filed, 1 with the queue quiet). A watcher whose
+   failure branch can never fire is a silent no-op that looks
+   armed - a dead poll has hidden for hours (an Invalid Date parse
+   kept one from firing for 7 hours).
+2. **Timed wake-ups are fallible.** For delayed follow-ups (re-check
+   the queue in N minutes, confirm a fix landed later), arm a
+   one-shot automation (`{ type: 'at', at: 'in N minutes' }`) and
+   CHECK `automation.list` after the due time when the wake
+   matters - a missed trigger has happened before (one was missed
+   2026-12-03 during plugin churn). The wake-up is a plan, not a
+   guarantee.
+3. **Delegates are tracked, not assumed.** When the desk dispatches
+   subordinate work: track each delegate in the task list, drain
+   chat mail every turn, and arm a timed wake-up to confirm the
+   delegate is still on task. A delegate terminated mid-work is
+   re-dispatched once or escalated to Jeff. A done-report is
+   verified against the actual repo state before being believed.
+4. **Recurring alerts carry an error counter.** An alert
+   automation that can break must count its own failures
+   (state.errs) and surface the count - a broken alert must not
+   spam, and must not die silently either.
+
 ## Guards
 
 - **Never blind-write status.** The set command reads the row's
