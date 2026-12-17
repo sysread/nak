@@ -310,7 +310,19 @@ export type PrimingEvent =
   | { type: 'priming_start'; op: PrimingOp }
   | { type: 'priming_end'; op: PrimingOp }
   | { type: 'intuition_payload'; payload: unknown }
-  | { type: 'context_recall_payload'; payload: unknown };
+  | { type: 'context_recall_payload'; payload: unknown }
+  | { type: 'rules_fired'; payload: unknown };
+
+/**
+ * The rules_fired payload shape the priming stage publishes (the
+ * rendered set: exactly the rules the block carried). Carried as
+ * `unknown` on the wire like the other payload events - the browser
+ * coercer (coerceRulesFiredPayload in stream-transport.ts) owns the
+ * drift guard.
+ */
+export interface RulesFiredPayload {
+  rules: Array<{ id: string; statement: string }>;
+}
 
 /**
  * Full event union published over the Broadcast channel. Consumers

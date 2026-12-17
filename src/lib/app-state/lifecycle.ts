@@ -55,6 +55,7 @@ function seedProfileDefaults(): void {
   app.intentsEnabled = false;
   app.wikiRecordExtractionEnabled = true;
   app.intuitionEnabled = true;
+  app.rulesEnabled = true;
   app.wikiLibrarianEnabled = true;
   app.memoryLibrarianEnabled = true;
   app.displayTimezone = detectTimezone();

@@ -18370,6 +18370,486 @@ end
 $cron$;
 
 -- ---------------------------------------------------------------------------
+-- Rules ----------------------------------------------------------------------
+--
+-- Per-user rules for how Nak should behave: a one-line statement bound
+-- to a situation, adapted from thatch's locutus engine (the drafting-
+-- voice rules model; see docs/dev/plans/rules-plan.md). The SITUATION
+-- is the semantic match surface: the priming fire embeds it (verbatim,
+-- via the `rules` EMBED_SOURCES entry) and matches it against each
+-- turn's user-message embedding; surviving rules ride into the model's
+-- context as a system-role block. The user and the chat model both
+-- write the store; there is no background maintenance in v1 (no decay,
+-- no sweeps) - the embedding backfill is the only background writer,
+-- same as every embeddable table.
+--
+-- The confidence column is thatch's posterior:
+--   confidence = (confirm_count + k*p0) / (confirm_count +
+--                disconfirm_count + k),  k=5, p0=0.5,
+-- recomputed atomically in rules_adjust_confidence. It moves ONLY
+-- through the explicit confirm/disconfirm signals (the chat tool's op
+-- and the panel buttons) - no judge, no reaction classifier, no decay.
+-- REAL counts, not int: the posterior's pseudo-counts are fractional.
+--
+-- `enabled` is the user's per-row kill switch (panel-only in v1):
+-- disabled rows never fire and render gray but stay editable, so a
+-- misfiring rule can be paused without losing its history.
+--
+-- `last_author` records who last wrote the CONTENT (panel 'user' /
+-- chat tool 'assistant', the skills pattern). Signal ops and the
+-- enable toggle change no content and leave it alone.
+create table if not exists public.rules (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  statement text not null,
+  situation text not null,
+  rationale text,
+  enabled boolean not null default true,
+  confidence real not null default 0.5,
+  confirm_count real not null default 0,
+  disconfirm_count real not null default 0,
+  fire_count int not null default 0,
+  last_fired_at timestamptz,
+  embedding vector(2048),
+  embedding_model text,
+  embedding_claim_holder text,
+  embedding_claim_expires timestamptz,
+  last_author text not null default 'user'
+    check (last_author in ('user', 'assistant')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- Browse list + changelog paging (most-recent first, range scan).
+create index if not exists rules_user_created_idx
+  on public.rules (user_id, created_at desc);
+
+-- Pending-embed claim probe for the backfill (the memories pattern):
+-- tiny in steady state (0 unembedded rows is the common case).
+create index if not exists rules_pending_embed_idx
+  on public.rules (user_id) where embedding is null;
+
+-- DELETE realtime events: a DELETE's WAL record carries only the
+-- table's replica identity, and the default (primary key) omits
+-- user_id - the realtime filter on user_id then cannot match and
+-- silently drops the event, so a chat-driven rule delete never
+-- refreshes an open Rules panel. This index exists to carry user_id
+-- in the old tuple; the alter below makes it the replica identity.
+-- Dropping either silently breaks DELETE replication (the memories
+-- gotcha, docs/dev/memory.md).
+create unique index if not exists rules_replident_idx
+  on public.rules (id, user_id);
+alter table public.rules replica identity using index rules_replident_idx;
+
+-- Null the embedding when the text that produced it changes. The
+-- embed input is the SITUATION text verbatim (the fire path matches
+-- user-message embeddings against it), so only a situation change
+-- invalidates the vector - a statement or rationale edit keeps it.
+-- Claim columns clear too: an in-flight backfill save would otherwise
+-- land a now-stale embedding (the memories trigger's rationale).
+create or replace function public.clear_rules_embedding_on_change()
+  returns trigger language plpgsql as $$
+begin
+  if new.situation is distinct from old.situation then
+    new.embedding := null;
+    new.embedding_model := null;
+    new.embedding_claim_holder := null;
+    new.embedding_claim_expires := null;
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists clear_rules_embedding_on_change on public.rules;
+create trigger clear_rules_embedding_on_change
+  before update on public.rules
+  for each row execute function public.clear_rules_embedding_on_change();
+
+-- Stamp updated_at on every UPDATE. Rules are written from two
+-- surfaces (the browser panel and the server-side chat tool) and
+-- neither can be trusted to set it - the touch_skill_updated_at
+-- pattern.
+create or replace function public.touch_rule_updated_at()
+  returns trigger language plpgsql as $$
+begin
+  new.updated_at := now();
+  return new;
+end $$;
+
+drop trigger if exists touch_rule_updated_at on public.rules;
+create trigger touch_rule_updated_at
+  before update on public.rules
+  for each row execute function public.touch_rule_updated_at();
+
+alter table public.rules enable row level security;
+
+drop policy if exists "rules are self-selectable" on public.rules;
+create policy "rules are self-selectable" on public.rules
+  for select using (auth.uid() = user_id);
+
+drop policy if exists "rules are self-insertable" on public.rules;
+create policy "rules are self-insertable" on public.rules
+  for insert with check (auth.uid() = user_id);
+
+drop policy if exists "rules are self-updatable" on public.rules;
+create policy "rules are self-updatable" on public.rules
+  for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists "rules are self-deletable" on public.rules;
+create policy "rules are self-deletable" on public.rules
+  for delete using (auth.uid() = user_id);
+
+-- Realtime publication membership (guarded do-block, the skills
+-- pattern): panel and tool writes reach open Rules surfaces through
+-- postgres_changes, DELETEs included (the replica identity above).
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'rules'
+  ) then
+    alter publication supabase_realtime add table public.rules;
+  end if;
+end $$;
+
+-- The centering mean, computed INLINE over the user's embedded rules
+-- (ALL embedded rules - enabled and disabled alike - so toggling a
+-- rule never shifts the match statistics; firing filters on enabled
+-- separately). No materialized table, unlike samskara_centering:
+-- rules has no background maintenance in v1, and the corpus is small
+-- by design, so a per-fire average is cheap. ZERO VECTOR when the
+-- count is below the readiness floor, so "centered" cosine degrades
+-- to raw there - callers that must not run on raw cosine (the dedup
+-- lookup) gate on _rules_centering_ready and SKIP instead (raw
+-- gte-small cosine occupies [0.67, 1.0] regardless of meaning, which
+-- would read the 0.50 dedup bar as "everything is a duplicate" and
+-- brick the store from its first save). The zero literal is built by
+-- text - pgvector has no 2048-wide zero-valued constructor (the
+-- _samskara_centering_mean pattern).
+create or replace function public._rules_center_min()
+returns int
+language sql immutable as $$
+  select 3;
+$$;
+
+create or replace function public._rules_centering_mean(
+  p_user_id uuid
+) returns vector(2048)
+language sql stable as $$
+  select coalesce(
+    case
+      when (select count(*) from public.rules
+             where user_id = p_user_id
+               and embedding is not null) >= public._rules_center_min()
+      then (select avg(embedding) from public.rules
+             where user_id = p_user_id and embedding is not null)
+      else null
+    end,
+    ('[' || array_to_string(array_fill(0::float4, array[2048]), ',') || ']')::vector
+  );
+$$;
+
+create or replace function public._rules_centering_ready(
+  p_user_id uuid
+) returns boolean
+language sql stable as $$
+  select (select count(*) from public.rules
+           where user_id = p_user_id and embedding is not null)
+         >= public._rules_center_min();
+$$;
+
+-- Fire the top-k rules for a turn. The samskara_fire_top_k shape
+-- (centered-cosine ramp to saturation over [0, 0.30], sqrt(confidence)
+-- quality term, sample-size bonus) minus the health term - rules have
+-- no verdict posterior, only the signal posterior. security invoker +
+-- the b-strict p_user_id overload: the priming fire passes the JWT
+-- user id explicitly (service-role client has no auth.uid());
+-- authenticated callers omit it and fall back to auth.uid().
+--
+-- Below the center floor (cold start) the mean is the zero vector, so
+-- scores run on raw cosine and saturate the ramp - harmless there: a
+-- corpus too small for statistics has no relevance ordering to lose,
+-- and firing every embedded enabled rule (up to k) is the honest
+-- answer. The SCORE floor is the caller's (rules-format.ts applies
+-- RULES_FIRE_SCORE_FLOOR only when the corpus is at/above the center
+-- floor); this RPC only ranks.
+create or replace function public.rules_fire_top_k(
+  p_query_embedding vector(2048),
+  p_k_max int,
+  p_user_id uuid default null
+) returns table (
+  id uuid,
+  statement text,
+  situation text,
+  rationale text,
+  enabled boolean,
+  confidence real,
+  confirm_count real,
+  disconfirm_count real,
+  fire_count int,
+  last_fired_at timestamptz,
+  last_author text,
+  created_at timestamptz,
+  updated_at timestamptz,
+  score real,
+  -- Whether the mean was trusted for this result set (the corpus is at
+  -- or above _rules_center_min()). The caller reads it off the top row
+  -- to decide whether the score floor applies - the cold-start raw
+  -- fallback saturates the ramp, and dropping rows there would break
+  -- the "fire every embedded enabled rule up to k" promise. Computed
+  -- once in the scored CTE; identical on every row.
+  centered boolean
+)
+language sql stable security invoker as $$
+  with v_count as (
+    select count(*) as n
+      from public.rules
+     where user_id = coalesce(p_user_id, auth.uid())
+       and embedding is not null
+  ),
+  v_mean as (
+    select public._rules_centering_mean(coalesce(p_user_id, auth.uid())) as v,
+           (select n >= public._rules_center_min() from v_count) as centered
+  ),
+  scored as (
+    select r.id,
+           r.statement,
+           r.situation,
+           r.rationale,
+           r.enabled,
+           r.confidence,
+           r.confirm_count,
+           r.disconfirm_count,
+           r.fire_count,
+           r.last_fired_at,
+           r.last_author,
+           r.created_at,
+           r.updated_at,
+           m.centered,
+           (
+             (least(greatest(
+                1 - ((r.embedding - m.v) <=> (p_query_embedding - m.v)),
+                0.0)::double precision / 0.30, 1.0)
+             * sqrt(greatest(r.confidence, 0.0))
+             * (1 + 0.1 * ln(1 + r.confirm_count + r.disconfirm_count)))
+           )::real as score
+      from public.rules r cross join v_mean m
+     where r.user_id = coalesce(p_user_id, auth.uid())
+       and r.enabled
+       and r.embedding is not null
+  )
+  select sc.id, sc.statement, sc.situation, sc.rationale, sc.enabled,
+         sc.confidence, sc.confirm_count, sc.disconfirm_count,
+         sc.fire_count, sc.last_fired_at, sc.last_author,
+         sc.created_at, sc.updated_at, sc.score, sc.centered
+    from scored sc
+   order by sc.score desc
+   limit p_k_max
+$$;
+
+-- Fire bookkeeping: bump fire_count and last_fired_at for the
+-- RENDERED set (the caller passes exactly the rules the formatter
+-- kept - samskara sizes k to the rendered set for the same reason).
+-- jsonb array of ids; one UPDATE, atomic.
+create or replace function public.rules_stamp_fires(
+  p_rule_ids jsonb,
+  p_user_id uuid default null
+) returns void
+language plpgsql security invoker as $$
+begin
+  if coalesce(p_user_id, auth.uid()) is null then
+    return;
+  end if;
+  if jsonb_typeof(p_rule_ids) <> 'array' or jsonb_array_length(p_rule_ids) = 0 then
+    return;
+  end if;
+  update public.rules r
+     set fire_count = r.fire_count + 1,
+         last_fired_at = now()
+   where r.user_id = coalesce(p_user_id, auth.uid())
+     and r.id = any (select e::uuid from jsonb_array_elements_text(p_rule_ids) e);
+end $$;
+
+-- The D5 near-duplicate lookup: the closest existing rule by CENTERED
+-- cosine on situation_embedding. Cold-start contract (the
+-- samskara_nearest_by_prediction shape): gated on centering readiness
+-- via a WHERE branch (language sql has no IF) - not ready returns no
+-- rows, which every caller reads as "skip the check and proceed",
+-- never as "no duplicates". No index: expression ordering bypasses
+-- any vector index anyway, and this corpus is small by design.
+drop function if exists public.rules_nearest_by_statement(vector, int);
+drop function if exists public.rules_nearest_by_statement(vector, int, uuid);
+create or replace function public.rules_nearest_by_statement(
+  p_query_embedding vector(2048),
+  p_k_max int default 1,
+  p_user_id uuid default null
+) returns table (
+  id uuid,
+  cosine real
+)
+language sql stable security invoker as $$
+  with v_mean as (
+    select public._rules_centering_mean(coalesce(p_user_id, auth.uid())) as v
+  )
+  select r.id,
+         (1 - ((r.embedding - m.v) <=> (p_query_embedding - m.v)))::real as cosine
+    from public.rules r cross join v_mean m
+   where public._rules_centering_ready(coalesce(p_user_id, auth.uid()))
+     and r.user_id = coalesce(p_user_id, auth.uid())
+     and r.embedding is not null
+   order by (r.embedding - m.v) <=> (p_query_embedding - m.v) asc
+   limit p_k_max
+$$;
+
+-- The explicit-signal posterior (D4): one atomic UPDATE recomputing
+-- confidence from the PRE-update counts (Postgres evaluates SET
+-- expressions against the pre-update row, so this is race-free
+-- without a read-modify-write). No soft term in v1 - a parameter no
+-- input can reach is dead config; re-adding one later is additive.
+-- RETURNING scalars INTO scalars, deliberately NOT the whole row
+-- (a plpgsql whole-row `returning <alias> into <rowtype>` tries to
+-- parse the composite as the first member's type and dies on the
+-- uuid cast - caught live in the M5 QA pass).
+create or replace function public.rules_adjust_confidence(
+  p_rule_id uuid,
+  p_signal text,
+  p_user_id uuid default null
+) returns jsonb
+language plpgsql security invoker as $$
+declare
+  v_uid uuid := coalesce(p_user_id, auth.uid());
+  v_conf real;
+  v_confirm real;
+  v_disconfirm real;
+begin
+  if v_uid is null then
+    return null;
+  end if;
+  if p_signal not in ('confirm', 'disconfirm') then
+    raise exception 'invalid signal: %', p_signal;
+  end if;
+  update public.rules r
+     set confirm_count = r.confirm_count + (case when p_signal = 'confirm' then 1 else 0 end),
+         disconfirm_count = r.disconfirm_count + (case when p_signal = 'disconfirm' then 1 else 0 end),
+         confidence = (
+           (r.confirm_count + (case when p_signal = 'confirm' then 1 else 0 end))
+           + 2.5::real
+         ) / (
+           (r.confirm_count + (case when p_signal = 'confirm' then 1 else 0 end))
+           + (r.disconfirm_count + (case when p_signal = 'disconfirm' then 1 else 0 end))
+           + 5.0::real
+         )
+   where r.id = p_rule_id
+     and r.user_id = v_uid
+  returning r.confidence, r.confirm_count, r.disconfirm_count
+    into v_conf, v_confirm, v_disconfirm;
+  if not found then
+    return null;
+  end if;
+  return jsonb_build_object(
+    'confidence', v_conf,
+    'confirm_count', v_confirm,
+    'disconfirm_count', v_disconfirm
+  );
+end $$;
+
+-- Embedding backfill claim/save pair (the claim_next_pending_memory
+-- pattern): security definer with no auth.uid() filter because the
+-- cron backfill has no user session; the revoke/grant below is the
+-- security boundary. A claim failure skips the row this tick (the
+-- drain loop's contract), which is why a missing pair fails silently
+-- rather than loudly.
+drop function if exists public.claim_next_pending_rule(text, int);
+create or replace function public.claim_next_pending_rule(
+  p_holder_id text,
+  p_ttl_seconds int
+) returns table (id uuid, situation text, user_id uuid)
+language sql security definer
+set search_path = public as $$
+  with candidate as (
+    select r.id
+      from public.rules r
+     where r.embedding is null
+       and (r.embedding_claim_expires is null
+            or r.embedding_claim_expires < now())
+     order by r.updated_at desc
+     limit 1
+     for update skip locked
+  )
+  update public.rules r
+     set embedding_claim_holder = p_holder_id,
+         embedding_claim_expires = now() + make_interval(secs => p_ttl_seconds)
+    from candidate c
+   where r.id = c.id
+  returning r.id, r.situation, r.user_id;
+$$;
+
+drop function if exists public.save_rule_embedding_if_claimed(uuid, text, vector, text);
+create or replace function public.save_rule_embedding_if_claimed(
+  p_id uuid,
+  p_holder_id text,
+  p_embedding vector(2048),
+  p_embedding_model text
+) returns boolean
+language plpgsql security definer
+set search_path = public as $$
+declare
+  updated int;
+begin
+  update public.rules
+     set embedding = p_embedding,
+         embedding_model = p_embedding_model,
+         embedding_claim_holder = null,
+         embedding_claim_expires = null
+   where id = p_id
+     and embedding_claim_holder = p_holder_id
+     and embedding_claim_expires > now();
+  get diagnostics updated = row_count;
+  return updated > 0;
+end $$;
+
+revoke all on function public.claim_next_pending_rule(text, int) from public, anon, authenticated;
+revoke all on function public.save_rule_embedding_if_claimed(uuid, text, vector, text) from public, anon, authenticated;
+grant execute on function public.claim_next_pending_rule(text, int) to service_role;
+grant execute on function public.save_rule_embedding_if_claimed(uuid, text, vector, text) to service_role;
+
+-- The rules changelog: append-only audit trail of mutations and
+-- explicit signals (memory_changelog twin). One deliberate
+-- divergence, stated here so a future reader does not "fix" it: the
+-- memory changelog EXCLUDES confidence-only ops as nudge churn;
+-- rules log confirm/disconfirm because an explicit signal is the
+-- rule's evidence history - the thing the history surface exists to
+-- show. Fires are NOT logged (they'd swamp the signal history);
+-- they live on the rule row's fire_count / last_fired_at.
+--
+-- RLS is select + insert only - no update/delete policy. Writes are
+-- best-effort: a failed changelog insert never rolls back the
+-- mutation that already landed.
+create table if not exists public.rules_changelog (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  rule_id uuid references public.rules(id) on delete set null,
+  kind text not null check (kind in ('create', 'update', 'delete', 'confirm', 'disconfirm')),
+  statement_at_change text not null,
+  message text not null check (char_length(message) between 1 and 200),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists rules_changelog_user_created_idx
+  on public.rules_changelog (user_id, created_at desc);
+
+alter table public.rules_changelog enable row level security;
+
+drop policy if exists "rules changelog is self-selectable" on public.rules_changelog;
+create policy "rules changelog is self-selectable" on public.rules_changelog
+  for select using (auth.uid() = user_id);
+
+drop policy if exists "rules changelog is self-insertable" on public.rules_changelog;
+create policy "rules changelog is self-insertable" on public.rules_changelog
+  for insert with check (auth.uid() = user_id);
+
+-- ---------------------------------------------------------------------------
 -- Data API reachability grants
 -- ---------------------------------------------------------------------------
 --

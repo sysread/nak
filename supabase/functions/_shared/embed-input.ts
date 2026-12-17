@@ -248,6 +248,17 @@ export const EMBED_SOURCES: EmbedSource[] = [
     buildInput: (row) => buildFollowupEmbedInput(str(row.question), str(row.context)),
   },
   {
+    name: 'rules',
+    claimRpc: 'claim_next_pending_rule', // returns (id, situation, user_id)
+    saveRpc: 'save_rule_embedding_if_claimed',
+    // Verbatim, like samskara-predictions: the fire path embeds the
+    // bare situation text (the match surface) and the mint-side dedup
+    // check embeds the same text the save wrote - any composition here
+    // would put the retrieval index in a different space from the fire
+    // query and silently break both.
+    buildInput: (row) => str(row.situation),
+  },
+  {
     name: 'thread-chunks',
     claimRpc: 'claim_next_pending_thread_chunk', // returns (id, content, user_id)
     saveRpc: 'save_thread_chunk_embedding_if_claimed',

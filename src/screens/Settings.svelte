@@ -75,6 +75,7 @@
     persistNotifyOnComplete,
     persistWikiAutomaticEnabled,
     persistIntentsEnabled,
+    persistRulesEnabled,
     persistWikiRecordExtractionEnabled,
     persistWikiLibrarianEnabled,
     persistMemoryLibrarianEnabled,
@@ -270,6 +271,13 @@
   let intentsEnabled = $state<boolean>(app.intentsEnabled);
   let intentsError = $state<string | null>(null);
   let intentsInfo = $state<string | null>(null);
+  // Rules toggle (on by default - the D9 polarity). Persisted on
+  // `profiles.settings.rulesEnabled`; the priming fire reads it
+  // server-side with `!== false` semantics, so an absent key keeps
+  // firing for existing profiles.
+  let rulesEnabled = $state<boolean>(app.rulesEnabled);
+  let rulesError = $state<string | null>(null);
+  let rulesInfo = $state<string | null>(null);
   // Opt-in completion-notification toggle. Persisted on
   // `profiles.settings.notifyOnComplete`. Flipping on triggers a
   // browser permission prompt via onToggleNotifyOnComplete - if the
@@ -1443,6 +1451,20 @@
     }
   }
 
+  async function onToggleRules(next: boolean): Promise<void> {
+    rulesError = null;
+    rulesInfo = null;
+    const prev = rulesEnabled;
+    rulesEnabled = next;
+    try {
+      await persistRulesEnabled(next);
+      rulesInfo = toggleNotice('rules', next);
+    } catch (err) {
+      rulesEnabled = prev;
+      rulesError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
   async function onToggleEmphasis(next: boolean): Promise<void> {
     modelError = null;
     modelInfo = null;
@@ -2054,6 +2076,29 @@
         </label>
         {#if intentsError}<p class="error">{intentsError}</p>{/if}
         {#if intentsInfo}<p class="subtle">{intentsInfo}</p>{/if}
+
+        <h3 class="pane-section">Rules</h3>
+        <p class="subtle">
+          When on, Nak checks each message against your standing rules -
+          one-line instructions for how it should treat you, captured
+          from chat or written on the Rules drawer tab - and silently
+          applies the matches to its reply. The pill next to the
+          messages shows which rules fired on each turn. Turning this
+          off stops the firing; your rules are kept and stay editable
+          on the Rules tab.
+        </p>
+        <label class="form-row toggle-row">
+          <input
+            type="checkbox"
+            name="rules-enabled"
+            checked={rulesEnabled}
+            onchange={(e) =>
+              onToggleRules((e.currentTarget as HTMLInputElement).checked)}
+          />
+          <span>Apply your standing rules to replies</span>
+        </label>
+        {#if rulesError}<p class="error">{rulesError}</p>{/if}
+        {#if rulesInfo}<p class="subtle">{rulesInfo}</p>{/if}
 
         <h3 class="pane-section">Reply notifications</h3>
         <p class="subtle">

@@ -196,10 +196,18 @@ the lease-era schema applied.
 
 ## Interactions with other features
 
-- **Memory** - `memories` is one of the backfill sources. The
-  `clear_memory_embedding_on_change` trigger reselects edited rows.
+- **Memory** - `memories` is one of the backfill sources. The  `clear_memory_embedding_on_change` trigger reselects edited rows.
   `memory_search`'s vector path reads `memories.embedding`; ILIKE
   fallback covers unembedded rows. See `./memory.md`.
+- **Rules** - the `rules` source (added with the rules feature):
+  the embed input is the situation text VERBATIM (the fire path
+  matches user-message embeddings against it, and the tool's
+  create-time dedup check embeds the same text the save wrote -
+  any composition would split the space; the
+  samskara-predictions verbatim lesson). The situation-edit
+  trigger nulls the vector and the rule silently stops firing
+  until the next drain - accepted, stated in `./rules.md`
+  Gotchas.
 - **Summaries** - no longer an embedding input. `threads` used to be
   a source, vectorizing `title + summary`; that column and its
   trigger are gone. Summaries survive as the text a search hit shows

@@ -18,13 +18,14 @@ describe('routing: parseUrl', () => {
       document_id: null,
       samskara_id: null,
       skill: null,
+      rule: null,
       digest: null,
     });
   });
 
   it('reads every routed key', () => {
     const r = parseUrl(
-      '?cid=abc&drawer=recipes&modal=help&recipe=xyz&doc=user/foo.md&memory=mem1&wiki_article_id=art1&document_id=doc1&samskara_id=sam1&skill=sk1&digest=1'
+      '?cid=abc&drawer=recipes&modal=help&recipe=xyz&doc=user/foo.md&memory=mem1&wiki_article_id=art1&document_id=doc1&samskara_id=sam1&skill=sk1&rule=rl1&digest=1'
     );
     expect(r).toEqual({
       cid: 'abc',
@@ -37,6 +38,7 @@ describe('routing: parseUrl', () => {
       document_id: 'doc1',
       samskara_id: 'sam1',
       skill: 'sk1',
+      rule: 'rl1',
       digest: '1',
     });
   });
@@ -69,6 +71,22 @@ describe('routing: parseUrl', () => {
     expect(drawer.skill).toBe('sk1');
   });
 
+  it('accepts rules as a drawer tab with its per-row param', () => {
+    // Same convention as skills: plural drawer value, singular
+    // per-row param. The deep-link contract is
+    // ?drawer=rules&rule=<id> - the param rides its drawer tab.
+    const drawer = parseUrl('?drawer=rules&rule=rl1');
+    expect(drawer.drawer).toBe('rules');
+    expect(drawer.rule).toBe('rl1');
+  });
+
+  it('accepts rules as the fired-rules modal', () => {
+    // The diagnostic pill opens this turn's fired-rules list as a
+    // modal overlay (the recall-pill pattern); the modal value is
+    // distinct from the drawer value of the same name.
+    expect(parseUrl('?modal=rules').modal).toBe('rules');
+  });
+
   it('ignores unknown keys (share=pending etc.)', () => {
     const r = parseUrl('?share=pending&cid=abc');
     expect(r.cid).toBe('abc');
@@ -96,7 +114,7 @@ describe('routing: buildSearch', () => {
 
   it('emits only the keys that are set', () => {
     const out = buildSearch(
-      { cid: 'abc', drawer: null, modal: 'settings', recipe: null, doc: null, memory: null, wiki_article_id: null, document_id: null, samskara_id: null, skill: null, digest: null },
+      { cid: 'abc', drawer: null, modal: 'settings', recipe: null, doc: null, memory: null, wiki_article_id: null, document_id: null, samskara_id: null, skill: null, rule: null, digest: null },
       '',
     );
     expect(out).toBe('?cid=abc&modal=settings');
@@ -107,7 +125,7 @@ describe('routing: buildSearch', () => {
     // to ?share=pending, and our routing pushes must not strip that
     // flag before Chat.svelte's share-drain has a chance to read it.
     const out = buildSearch(
-      { cid: 'abc', drawer: null, modal: null, recipe: null, doc: null, memory: null, wiki_article_id: null, document_id: null, samskara_id: null, skill: null, digest: null },
+      { cid: 'abc', drawer: null, modal: null, recipe: null, doc: null, memory: null, wiki_article_id: null, document_id: null, samskara_id: null, skill: null, rule: null, digest: null },
       '?share=pending&foo=bar',
     );
     expect(out).toContain('share=pending');
@@ -118,7 +136,7 @@ describe('routing: buildSearch', () => {
   it('overwrites stale routed keys on the current search', () => {
     // Old value for a routed key must be replaced, not duplicated.
     const out = buildSearch(
-      { cid: 'new', drawer: null, modal: null, recipe: null, doc: null, memory: null, wiki_article_id: null, document_id: null, samskara_id: null, skill: null, digest: null },
+      { cid: 'new', drawer: null, modal: null, recipe: null, doc: null, memory: null, wiki_article_id: null, document_id: null, samskara_id: null, skill: null, rule: null, digest: null },
       '?cid=old&share=pending',
     );
     // URLSearchParams.set overwrites, URLSearchParams.append would not.
@@ -129,7 +147,7 @@ describe('routing: buildSearch', () => {
 
   it('clears routed keys when the field goes null', () => {
     const out = buildSearch(
-      { cid: null, drawer: null, modal: null, recipe: null, doc: null, memory: null, wiki_article_id: null, document_id: null, samskara_id: null, skill: null, digest: null },
+      { cid: null, drawer: null, modal: null, recipe: null, doc: null, memory: null, wiki_article_id: null, document_id: null, samskara_id: null, skill: null, rule: null, digest: null },
       '?cid=was-here&share=pending',
     );
     expect(out).not.toContain('cid=');

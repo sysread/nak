@@ -21,8 +21,23 @@
  */
 import type { ContextRecallPayload } from '../context-recall';
 import type { IntuitionPayload } from '../intuition';
+import type { FiredRulePayload } from '../venice';
 import type { Modal } from '../routing.svelte';
 import { DEFAULT_EMOJI, type MoodVisual } from './samskara-toasts';
+
+/**
+ * This turn's fired-rules state, as the rules pill reads it.
+ * Structurally the `rulesFiredState` rune (src/lib/rules-fired.svelte.ts)
+ * minus the methods: `threadId` null means no active thread (the
+ * brand-new-chat screen - the pill is ABSENT there, it has no turn to
+ * describe); `rules` null means the turn's rules_fired event hasn't
+ * arrived (the pill holds its slot, present-but-disabled - the
+ * recall-pill pattern).
+ */
+export interface RulesPillState {
+  threadId: string | null;
+  rules: FiredRulePayload[] | null;
+}
 
 /**
  * Everything the pills need to decide presence, enabled state, glyph,
@@ -37,6 +52,13 @@ export interface DiagnosticPillContext {
   intentsEnabled: boolean;
   /** The intuition settings toggle - off hides the brain pill. */
   intuitionEnabled: boolean;
+  /**
+   * The rules toggle (default ON - the D9 polarity). When off, the
+   * server never fires rules, so the pill's disabled state reads
+   * "turned off in Settings" rather than "nothing matched".
+   */
+  rulesEnabled: boolean;
+  rulesFired: RulesPillState;
 }
 
 export type DiagnosticPillId =
@@ -44,6 +66,7 @@ export type DiagnosticPillId =
   | 'intuition'
   | 'bias'
   | 'samskara'
+  | 'rules'
   | 'intents';
 
 export interface DiagnosticPillDescriptor {
@@ -54,8 +77,8 @@ export interface DiagnosticPillDescriptor {
    *  are always present (recall merely renders disabled when its
    *  payload is missing; the intents pill hosts follow-ups too,
    *  which every account has); intuition is present only when the
-   *  settings toggle is on; samskara is present only on an active
-   *  thread. */
+   *  settings toggle is on; samskara and rules are present only on
+   *  an active thread. */
   present: (ctx: DiagnosticPillContext) => boolean;
   /** Whether the pill is interactive. A present-but-disabled pill still
    *  holds its slot but ignores clicks (no data to open yet). */
@@ -77,7 +100,8 @@ function recallHasData(ctx: DiagnosticPillContext): boolean {
 
 /**
  * The pills, in column order top-to-bottom: recall at the top, intents
- * at the bottom (directly above the scroll-to-bottom arrow). The mobile
+ * at the bottom (directly above the scroll-to-bottom arrow). The rules
+ * pill sits with the other per-turn payload pills. The mobile
  * wharf reads the same order top-to-bottom. Changing this order is the
  * one edit that reorders BOTH surfaces.
  */
@@ -148,6 +172,32 @@ export const DIAGNOSTIC_PILLS: readonly DiagnosticPillDescriptor[] = [
       ctx.moodVisual === null || ctx.moodVisual.isDefault
         ? 'Open Samskara diagnostics. No mood data yet for this conversation.'
         : `Samskara mood: ${ctx.moodVisual.label}. Open diagnostics.`,
+  },
+  {
+    id: 'rules',
+    modal: 'rules',
+    // Present on an active thread (per-turn diagnostics need a turn to
+    // describe), absent on the brand-new-chat screen. Disabled until
+    // this turn's rules_fired event publishes the rendered set - the
+    // recall-pill pattern: rendered, inert. The copy distinguishes
+    // "off in Settings" (nothing can fire) from "nothing matched"
+    // (firing is on, this turn had no matches) so a user who disabled
+    // rules isn't told their corpus came up empty.
+    present: (ctx) => ctx.rulesFired.threadId !== null,
+    enabled: (ctx) => ctx.rulesFired.rules !== null,
+    emoji: () => '\u{1F4CB}', // clipboard
+    title: (ctx) =>
+      ctx.rulesFired.rules !== null
+        ? `View rules fired this turn - ${ctx.rulesFired.rules.length} ${
+            ctx.rulesFired.rules.length === 1 ? 'rule' : 'rules'
+          } matched and injected`
+        : ctx.rulesEnabled
+          ? 'Rules - nothing fired on this turn yet'
+          : 'Rules - turned off in Settings',
+    ariaLabel: (ctx) =>
+      ctx.rulesFired.rules !== null
+        ? `Open fired-rules diagnostics (${ctx.rulesFired.rules.length} this turn)`
+        : 'Fired-rules diagnostics (nothing fired this turn yet)',
   },
   {
     id: 'intents',

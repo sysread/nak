@@ -52,6 +52,15 @@ import type { OpenAIToolDef, OpenAIToolCall } from './tools/types';
 // free - those modules carry only type-level imports.
 import type { IntuitionPayload } from './intuition/types';
 import type { ContextRecallPayload } from './context-recall/types';
+
+/** One rendered rule in the rules_fired event (id + flattened
+ * statement, in render order - the same pairs the block spliced).
+ * Defined here (the browser-side event vocabulary) and mirrored
+ * structurally by the coercer in chat/stream-transport.ts. */
+export interface FiredRulePayload {
+  id: string;
+  statement: string;
+}
 // Re-export so callers consuming a ChatCompletion (ChatCompletion.toolCalls
 // is OpenAIToolCall[]) can pull the type from the same module without
 // reaching into ./tools/types.
@@ -426,6 +435,10 @@ export type StreamEvent =
   | { type: 'priming_end'; op: 'samskara' | 'intuition' | 'recall' }
   | { type: 'intuition_payload'; payload: IntuitionPayload }
   | { type: 'context_recall_payload'; payload: ContextRecallPayload }
+  // The rules block the priming stage spliced this turn, rendered set
+  // (id + flattened statement) in render order. Drives the rules
+  // diagnostic pill; empty-until-fired, never cached.
+  | { type: 'rules_fired'; rules: FiredRulePayload[] }
   // Server-driven events from the function-side round chain. The
   // Broadcast channel publishes the wire shape from
   // $shared/venice-stream and we translate to these for the browser

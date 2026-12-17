@@ -1557,6 +1557,16 @@ to fold in.
   a source missing from EMBED_SOURCES is the 2026-08 outage's
   failure shape, and the name-list test pins membership.
 
+- **Rules** (see `./rules.md`) - the D3 shared-embed hoist: the
+  think-chain stage starts ONE localEmbed call for the user text and
+  hands the promise to both `fireSamskaras` and `fireRules`
+  (`queryFiredSamskaras` takes the optional precomputed embed; the
+  refinement probe shares ITS composite embed the same way). The
+  hoist changes the fire pair's signature - the fire-pair unit test
+  (samskara-fire.test.ts) pins the embed-reuse semantics. The rules
+  fire adds one cheap RPC to the pregame race; the samskara bundle's
+  timing, cohort bookkeeping, and splice position are unchanged.
+
 - **Chat** - two seams. The compound + fire reads happen
   server-side: `runServerPriming`'s think chain
   (`supabase/functions/venice/priming.ts`) reads them per turn

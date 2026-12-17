@@ -13,6 +13,7 @@ import type { VeniceClient, VeniceMessage } from '../venice';
 import type { OpenAIToolCall, Toolbox } from '../tools';
 import type { IntuitionPayload } from '../intuition';
 import type { ContextRecallPayload } from '../context-recall';
+import type { FiredRulePayload } from '../venice';
 
 /**
  * Which subconscious-priming pipeline a status signal refers to. These
@@ -81,6 +82,13 @@ export interface ChatLoopHandlers {
    * as-is.
    */
   onContextRecallUpdate?(payload: ContextRecallPayload): void;
+  /**
+   * The priming stage spliced the rules block this turn: the rendered
+   * (id, statement) pairs in render order. Per-turn only - there is no
+   * rules cache, so "no event" means nothing fired and the pill stays
+   * inert. M4's pill consumes this.
+   */
+  onRulesFired?(rules: FiredRulePayload[]): void;
   /**
    * A subconscious-priming pipeline started (`...Start`) or settled
    * (`...End`) for this turn. A liveness pair, like

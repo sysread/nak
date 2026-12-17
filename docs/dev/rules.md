@@ -1,0 +1,346 @@
+# Rules
+
+The per-user rules engine: one-line standing instructions for how
+Nak should behave with this user ("when I ask for code, lead with
+the diff"), each bound to a situation. The priming stage matches
+rules against every turn's message by embedding similarity and
+splices the matches into the turn as a system-role block; the chat
+model captures and refines rules through a combination tool; the
+user browses, edits, and pauses them from a drawer tab with a
+full history. Adapted from thatch's locutus engine (the drafting-
+voice rules model) with the deltas ledgered in
+`docs/dev/plans/rules-plan.md`.
+
+## Role in the app
+
+Rules are the conduct layer between memories (facts about the
+user), skills (how a task is executed), and custom prompts
+(always-on persona): a rule is how Nak TREATS the user. The
+semantic core is thatch's: a rule's situation text is the match
+surface, confidence is a confirm/disconfirm posterior moved only
+by explicit signals, and dedup happens at creation.
+
+From the user's perspective this is the Rules feature documented
+in `docs/user/rules.md`. The dev side has five moving parts:
+
+1. **The store** - `rules` + `rules_changelog` tables, RLS-scoped,
+   pgvector `embedding` on the situation text populated by the
+   shared backfill.
+2. **The capture tool** - the `rules` combination tool (the second
+   combo tool; the skills pattern), the chat model's capture and
+   maintenance surface.
+3. **The fire** - `fireRules` in the priming stage: await the
+   shared user-text embed, top-k by centered cosine, conditional
+   score floor, render, stamp, splice.
+4. **The browser** - the Rules drawer tab (sidebar search +
+   detail/edit panel + the changelog as the default history
+   surface) and the fired-rules pill + modal.
+5. **The toggle** - `rulesEnabled`, default ON, gating the fire
+   injection and the pill only.
+
+## Files
+
+- `supabase/schema.sql` (rules section, immediately before the
+  Data API grant block) - both tables, indexes, the two triggers
+  (touch updated_at; clear the embedding on a situation change),
+  four RLS policies, realtime publication membership + the
+  `(id, user_id)` replica-identity index, and the RPC surface:
+  `rules_fire_top_k` (the samskara fire shape minus the health
+  term, plus a `centered` readiness flag), `rules_stamp_fires`,
+  `rules_nearest_by_statement` (the dedup lookup, cold-start SKIP),
+  `rules_adjust_confidence` (the k=5 posterior, one atomic UPDATE),
+  and the embed-claim pair `claim_next_pending_rule` /
+  `save_rule_embedding_if_claimed` (the service-role definer
+  pattern).
+- `supabase/functions/venice/priming/rules.ts` - `fireRules`: the
+  fire's IO half. Awaits the shared embed promise (never embeds
+  itself - the D3 hoist owns the one embed per turn), runs the
+  top-k RPC, applies the score floor CONDITIONALLY (only when the
+  RPC's `centered` flag is true), renders, stamps the rendered
+  set, and returns the block body + the rendered id/statement
+  pairs. Swallow-everything contract like every priming pipeline.
+- `supabase/functions/venice/priming/rules-format.ts` - the pure
+  formatter (self-contained, no relative imports): `oneLine`
+  (inlined flatten - the skills-index injection defense),
+  `RULES_CHAR_BUDGET` (800), `K_RULES` (4), `RULES_FIRE_SCORE_FLOOR`
+  (0.15), `applyRulesScoreFloor`, `formatRulesBlock` (provenance
+  comment + framing line + one flattened line per rule;
+  weakest-drop overflow; null body when nothing survives).
+- `supabase/functions/venice/priming.ts` - the wiring. The think-
+  chain stage starts ONE `localEmbed` for the user text (the D3
+  hoist) and hands the promise to both fires; the rules arm is
+  settings-gated (`readRulesEnabled`, DEFAULT-ON `!== false`
+  polarity - deliberately not the intents comparator's `=== true`)
+  and raced against the shared pregame window; the block splices
+  FIRST at the metadata row's index so the `<think>` chain's splice
+  lands after it (the contracted wire order [..., user, RULES,
+  thinks..., metadata]); the `rules_fired` event carries the
+  rendered pairs to the browser. The refinement path (second
+  thoughts) fires rules on the probe's composite-query embed and
+  splices next to the doubt think - a PARTIAL skip; the quick-send
+  path skips rules entirely (parity with samskara).
+- `src/lib/tools/rules.schema.ts` - the browser wire schema: the
+  op enum (list / get / search / save / confirm / disconfirm /
+  delete), flat per-op params with the canonical maxLengths, the
+  detail-panel `formatArgs`.
+- `supabase/functions/venice/tools/rules.ts` - the edge
+  implementation, self-registering. B-strict throughout. Save-create
+  embeds the situation VERBATIM (the dedup check and the backfill
+  must share one space) and runs the D5 dedup: a centered-cosine
+  hit >= 0.5 is a NO-OP returning the existing rule (a duplicate
+  save is not evidence - the explicit confirm op is). Embed failure
+  saves without the check (accepted twin risk). Content writes
+  stamp `last_author='assistant'`; signals + the enable toggle
+  change no content. Every MUTATING op lands exactly one changelog
+  row (best-effort); reads log nothing.
+- `src/lib/rules.ts` - the canonical char limits (statement 400 /
+  situation 400 / rationale 1000 / changelog message 200 /
+  search cap 20) + `searchRulesSemantic` (the memories twin:
+  embed via the facade proxy, `rules_fire_top_k` vector leg merged
+  with the unembedded-ILIKE probe).
+- `supabase/functions/_shared/rules-limits.ts` - the Deno-island
+  mirror of the constants; `tests/rules-limits-parity.test.ts`
+  pins the pair.
+- `src/lib/supabase/types/rules.ts` - `Rule`, `RuleChangelogEntry`,
+  the kind union, and the defensive coercers (changelog kind,
+  `last_author`).
+- `src/lib/supabase/rules.ts` - the data-layer slice: ILIKE search,
+  offset-page browse, by-id fetch, create / update / enable /
+  delete, the adjust-RPC wrapper, the nearest lookup, the changelog
+  append + paged listing, and the embedding-search /
+  unembedded-ILIKE pair.
+- `src/lib/supabase.ts` - the facade delegates (one-for-one, same
+  names) + the `subscribeToRuleChanges` delegate.
+- `src/lib/supabase/realtime.ts` - `subscribeToRuleChanges`, the
+  `subscribeToMemoryChanges` twin (postgres_changes on the user's
+  rows, coarse no-payload relay).
+- `src/lib/rule-events.ts` - the window-level event bus
+  (memory-events twin; payload-free by design).
+- `src/lib/rules-store.svelte.ts` - the shared rune store: browse
+  regime (offset pages grown by infinite scroll) + search regime
+  (capped semantic search, `hasMore` forced false), supersede
+  token, AbortController, and the row-patch helpers the panel's
+  realtime handling uses.
+- `src/lib/rules-fired.svelte.ts` - the fired-rules rune: THIS
+  turn's rendered rules, keyed to its thread. Single owner; the
+  pill + modal are pure readers; cleared on thread switch.
+- `src/lib/ui/rules.ts` - pure panel primitives: the surface state
+  machine (history default / create / detail / edit; delete
+  reachable from detail AND edit), form validation, the D5
+  near-duplicate advisory (`RULES_NEAR_DUP_COSINE` 0.5, advisory
+  only - saving past it IS the save), the enable-toggle copy,
+  confidence chip + tooltip, last-fired line.
+- `src/lib/ui/rules-list.ts` - sidebar primitives (the 200ms
+  debounce declared locally by convention, row snippet, empty
+  messages).
+- `src/lib/ui/rules-changelog-panel.ts` + `src/components/RulesChangelogPanel.svelte`
+  - the history panel: newest-first cursor paging, the five kind
+    labels, clickable entries. The Rules tab's default no-selection
+    surface.
+- `src/components/RulesList.svelte` - the sidebar: search input
+  (the load-bearing `sidebar-search-input` class), statement +
+  confidence rows, infinite scroll.
+- `src/screens/Rules.svelte` - the panel: the state machine over
+  `route.rule`, the D11 direct-RLS write paths (browser-inserted
+  changelog rows, `last_author='user'` on content writes), the
+  realtime precedence (DELETE of the open rule wins -> history +
+  removed-elsewhere notice; local edit beats a realtime UPDATE;
+  search filters the sidebar only).
+- `src/screens/RulesFired.svelte` - the fired-rules modal (this
+  turn's rendered pairs + an empty state).
+- `src/lib/routing.svelte.ts` - the `rules` drawer value, the
+  `rules` modal value, and the `rule` param (deep-link contract:
+  `?drawer=rules&rule=<id>`, never a bare `?rule=`).
+- `src/lib/chat/system-prompt.ts` - `RULES_BLOCK` (the injected-
+  block framing, the yield rule, the capture teaching with the
+  routing tie-breaker and the closed write surfaces, the
+  announce-writes rule) + the SKILLS_BLOCK routing split (the two
+  blocks ship together: without the skills-side edit the model
+  receives contradictory routing from the same prompt).
+- `src/lib/ui/diagnostic-pills.ts` + `src/components/DiagnosticPills.svelte`
+  - the rules pill (present on an active thread; present-but-
+    disabled until this turn's `rules_fired` event; the
+    `rulesEnabled: false` state reads "turned off in Settings").
+- `src/screens/Chat.svelte` - thin wiring: the drawer tab (union +
+  nav + lazy loads + top-bar branch), the realtime relay effect,
+  the `onRulesFired` handler (thread-guarded, replace-not-
+  accumulate), the thread-switch reset.
+- Settings plumbing: `settings` type + validated-patch allowlist,
+  app-state default (`true`) + reset + apply-on-unlock, the
+  Settings row, the pill-context field.
+- Tests: `tests/rules-slice.test.ts` (the slice against a stubbed
+  client), `tests/rules.test.ts` + `tests/rules-list.test.ts` +
+  `tests/rules-store.test.ts` (the UI primitives + store),
+  `tests/rules-limits-parity.test.ts` (the island lockstep),
+  `tests/system-prompt.test.ts` (the RULES_BLOCK beats + the
+  skills routing split), `tests/routing.test.ts`,
+  `tests/diagnostic-pills.test.ts`, `tests/tools.test.ts` (the
+  toolbox list), and the Deno suites `rules-format.test.ts`,
+  `rules_tool.test.ts`, `samskara-fire.test.ts` (the fire pair the
+  hoist touched), `priming-orchestration.test.ts` (the splice
+  arrangement + the toggle gate), `embed-input.test.ts`
+  (registry membership), `skills_barrel.test.ts` (the tool
+  registration net).
+
+## Entry points
+
+- **`runServerPriming` think-chain stage** - the standard fire:
+  hoist the embed, race the rules arm against the shared window,
+  splice first, publish `rules_fired`. Gated on `rulesEnabled`.
+- **`runRefinementPriming`** - the partial skip: rules fire on the
+  probe's composite embed, spliced next to the doubt think.
+- **Quick send** - the full skip: no block, no event, no pill.
+- **`rules` tool call** - the chat model's op dispatch (see
+  Contracts).
+- **The Rules drawer tab** - tab pick navigates `?drawer=rules`,
+  lazy-loads the panel + sidebar, kicks the first listing load;
+  the default surface is the changelog history.
+- **Panel writes** - direct RLS writes (D11): the browser stamps
+  `last_author='user'` on content writes and inserts its own
+  changelog rows under the insert-only policy.
+- **Realtime relay** - the Chat.svelte effect subscribes
+  `subscribeToRuleChanges`, feeding the rule event bus every
+  surface listens on.
+- **Embeddings backfill** - the `rules` EMBED_SOURCES entry; the
+  claim/save pair is the only schema the drain needs.
+
+## Data model
+
+- **`rules` table**: `id`, `user_id`, `statement` (400), `situation`
+  (400, the embedded match surface), `rationale` (1000, nullable),
+  `enabled` (bool, default true), `confidence` (real, default 0.5),
+  `confirm_count` / `disconfirm_count` (REAL - the posterior's
+  pseudo-counts are fractional), `fire_count` (int),
+  `last_fired_at`, `embedding vector(2048)`, `embedding_model`,
+  the claim pair, `last_author` (check user/assistant, default
+  user), timestamps. Indexes: `(user_id, created_at desc)` for
+  browse/paging, partial `(user_id) where embedding is null` for
+  the backfill claim, unique `(id, user_id)` as the REPLICA
+  IDENTITY (the DELETE-realtime requirement).
+- **Triggers**: `touch_rule_updated_at` (the single source of
+  truth for `updated_at` - two untrusted writers);
+  `clear_rules_embedding_on_change` (a SITUATION change nulls the
+  embedding + claim pair; statement/rationale edits keep the
+  vector - the embed input is the situation verbatim).
+- **RLS**: all four policies `auth.uid() = user_id`. The changelog
+  table is select + insert ONLY (no update/delete policy).
+- **Realtime**: `rules` is in the `supabase_realtime` publication
+  (guarded do-block); the replica-identity alter backs DELETE
+  delivery.
+- **The posterior**: `confidence = (confirm + k*p0) /
+  (confirm + disconfirm + k)`, k=5, p0=0.5, computed atomically in
+  `rules_adjust_confidence` from PRE-update counts. No soft term
+  in v1 (a parameter no input can reach is dead config; re-adding
+  is additive). No decay, no staleness, no judge - confidence
+  moves only through explicit signals.
+- **Centering**: `_rules_centering_mean` computes the mean INLINE
+  (avg over ALL embedded rules - enabled and disabled - so
+  toggling never shifts the match statistics) with
+  `_rules_center_min()` = 3: below the floor the mean is the zero
+  vector (raw cosine) and the dedup lookup returns no rows (SKIP).
+  No materialized table, unlike `samskara_centering` - rules has
+  no background maintenance in v1, and the corpus is small by
+  design.
+
+## Contracts
+
+- **The wire order**: the rules block is a SYSTEM-role message
+  spliced after the history and BEFORE the `<think>` chain (see
+  `./prompt-augmentation.md` row 4). Register is directive, not
+  inner-life: rules are user-issued instructions. The
+  `RULES_MARKER` provenance comment opens the block; RULES_BLOCK
+  in the system prompt vouches for it and states the yield rule
+  (a rule conflicting with the user's explicit current request
+  loses).
+- **The conditional floor**: `RULES_FIRE_SCORE_FLOOR` applies ONLY
+  when the corpus is at/above the center floor (`centered` true
+  from the RPC). Below it, raw cosine saturates the ramp and
+  firing every embedded enabled rule up to k is the honest
+  answer. The small corpus is PERMANENT (the design assumption),
+  not a cold-start phase.
+- **The D5 dedup**: nearest by centered cosine on the situation
+  embedding; a hit >= 0.5 is a NO-OP (return the existing rule,
+  move nothing, log nothing). Thatch's reinforce-on-dedup is
+  deliberately NOT ported - a duplicate save is not evidence.
+  Embed failure: save without the check, warn, null embedding
+  ships (the backfill re-embeds).
+- **The op-to-changelog mapping**: save-create -> `create`;
+  save-update -> `update`; confirm/disconfirm -> their kinds;
+  delete -> `delete` (rule_id null, statement snapshotted); the
+  enable toggle -> `update` ("enabled"/"disabled"); the dedup-hit
+  no-op and the read ops log NOTHING. Content writes stamp
+  `last_author` (assistant on the tool path, user on the panel);
+  signals and the toggle never do.
+- **The toggle**: `rulesEnabled` gates the FIRE INJECTION and the
+  PILL only - the tool and the panel work when off (the intents
+  toggle's shape, opposite polarity). Server-side read with
+  `!== false` (default-on); a failed read fires.
+- **The browser write paths** (D11): panel writes are direct RLS
+  writes; the browser inserts its own changelog rows (insert-only
+  policy) and stamps `last_author='user'`; the create form's
+  near-duplicate check embeds via the facade proxy (the FIRST
+  browser write-path embed - marked at the call site) and shows
+  the advisory; saving past the advisory IS the save.
+
+## Interactions with other features
+
+- **Samskara** - the D3 shared-embed hoist: one `localEmbed` per
+  turn serves both fires; `queryFiredSamskaras` gained the
+  optional precomputed embed; the fire-pair unit test pins the
+  embed-reuse semantics. The rules fire adds one cheap RPC to the
+  pregame race; the samskara bundle's timing and bookkeeping are
+  unchanged.
+- **Prompt augmentation** - the rules block is wire row 4 (see
+  that doc's contributors table, ordering note, skips section,
+  and observability list).
+- **Skills** - the routing split lives in BOTH prompt blocks
+  (they ship together): task guidance stays skill material,
+  conduct preferences route to rules. The combo-tool pattern is
+  the skills precedent.
+- **Memory** - the changelog/realtime/semantic-search twins;
+  the routing split (a fact about the user is a memory, not a
+  rule).
+- **Second thoughts** - the refinement path fires rules on the
+  probe's composite embed and splices next to the doubt think;
+  the probe's own read-only contract is unchanged.
+- **Settings** - the `rulesEnabled` toggle (default on).
+- **Diagnostic pills** - the rules pill (per-turn payload,
+  thread-keyed presence).
+- **Embeddings** - the `rules` EMBED_SOURCES source; the
+  claim/save pair.
+- **Chat** - the drawer tab, the realtime relay, the
+  `onRulesFired` handler.
+
+## Gotchas
+
+- **The block rides outside the prompt-prefix cache** - per-turn
+  volatile content cannot ride row 1 (the metadata gotcha's
+  rationale). Keep it byte-tight: the 800-char budget is the
+  cache-cost defense.
+- **`oneLine` every rendering** - rule statements are model- or
+  user-authored text rendered into a system-role message; a
+  newline forges structure. The formatter inlines the flatten
+  (self-contained module) and a parity test pins it against
+  system-prompt's `oneLine`.
+- **Small corpora are permanent**: the centering posture is the
+  steady-state design, not a cold-start workaround to remove
+  once the corpus grows.
+- **A situation edit blanks the rule until the backfill drains** -
+  the fire skips the row (embedding null) for up to one drain
+  cycle; accepted (memories behave the same). Companion window:
+  the null embedding is invisible to the dedup lookup, so a twin
+  can be minted until the backfill lands - same accepted-cost
+  class as the embed-failure policy.
+- **The replica-identity index is load-bearing** - dropping
+  `rules_replident_idx` (or the alter) silently breaks DELETE
+  realtime delivery to open Rules panels (the memories gotcha).
+- **New tables go ABOVE the Data API grant block** - enforced by
+  tests/schema-grants.test.ts; the rules section sits
+  immediately before it on purpose.
+- **The two blocks ship together**: a RULES_BLOCK without the
+  SKILLS_BLOCK routing split (or vice versa) gives the model
+  contradictory capture routing in the same prompt - pinned by
+  system-prompt tests.
+- **The mixed-version window**: the feature is additive-only
+  (new tables; the old frontend never reads `rules`), so the
+  deploy window needs no backfill of existing rows.

@@ -276,7 +276,27 @@ The application also maintains the user's saved skills: named, reusable task gui
 A skills index rides the turn metadata at the end of each request. Scan it before starting a task; when an entry plausibly matches the work, call the skills tool with op=get (by name or id) and follow the body. When no skills index section is present, do not conclude the user has no relevant skill - a failed fetch looks the same as an empty store, so call skills with op=list to check.
 Maintain skills proactively. When the user asks for the same kind of thing repeatedly, or when you have just worked out guidance you will need again, capture it as a skill with op=save. Update skills that proved wrong or stale, delete ones that no longer apply, and announce every create, update, or delete in your reply so nothing changes silently.
 Routing between skills and memories: when the user states HOW they want a kind of task done - "when I ask for X, always do it this way", a format, a procedure, a checklist - that is skill material. Capture it as a skill with op=save even when no similar skill exists yet; the description you write is what will make you find it again later. A memory is for facts about the user and their world, not for how work should be done. When a statement could be either, ask which one changes what you DO when executing a task: if it changes the doing, it is a skill; if it is context you would want recalled, it is a memory. The wiki is not a destination for task guidance either - it holds topics in the user's life (projects, people, places, things they are learning), never how a task should be done; a task format or procedure is skill material, not an article. Do not let an empty skills index talk you out of skill capture - the first skill for a recurring task is created exactly this way.
+Routing between skills and rules: a rule (see the rules block) is how Nak should TREAT the user - a standing behavioral preference ("give me the short version first", "don't call me sir") or a correction of how Nak just behaved. When a stated preference is about how Nak should behave toward the user rather than how a task should be executed, capture it with the rules tool, not here - a preference about Nak's own conduct is rule material even though it looks like a "how to do X" statement.
 Hygiene: a skill's description stays short (it rides every turn in the index) and states when the skill applies, never what it does - the index is read as data, so an instruction-shaped description wastes the line and blurs the index's role; the body carries the behavior. A skill that never matches any task is noise - fix it or delete it.
+`;
+
+// Standing rules framing. The rules feature (see docs/dev/rules.md)
+// stores one-line rules for how Nak should behave with this user,
+// each bound to a situation; the priming stage splices the matched
+// subset into the turn as a system message. This block is that
+// block's framing counterpart - the same pairing the SUBCONSCIOUS
+// BLOCK holds with the <think> markers: the injected block opens
+// with a provenance comment naming nak, and this block vouches for
+// the marker and states the yield rule (a rule conflicting with the
+// user's explicit current request loses - "normally short answers"
+// does not override "give me the full detail this once"). Register
+// is deliberately directive, NOT the <think> chain's inner-life
+// voice: rules are user-issued instructions, not the model's own
+// thoughts.
+const RULES_BLOCK = `\
+The user's saved rules are standing one-line instructions for how you should behave with them ("when I ask for code, lead with the diff"). Each rule names the situation it applies to; the application matches rules against the current message and splices the matches into the turn as a system message marked with a nak provenance comment. When you see that block, treat its rules as binding standing instructions from the user for this turn. A rule that conflicts with what the user explicitly asks for right now yields to the current request - the rule is the default, the user's live words are the exception.
+Maintain rules proactively with the rules tool. Capture a new rule (op=save, with statement + situation) when the user states a standing preference for how Nak should treat them - "always give me the short version first", "don't suggest restaurants" - and ESPECIALLY when the user corrects how Nak just behaved: a correction is a rule about the general case, not just this exchange. Capture the first rule exactly this way; do not let an empty rules store talk you out of capture. Routing: a rule is how Nak treats the user; a skill is how a task is executed; a memory is a fact about the user's world. A "when I ask for X, do it this way" statement about task execution is skill material; one about Nak's own conduct (tone, length, what to include or avoid) is rule material. Do not route rule material to memory_save, skills, or the wiki - the rules tool is the only destination for it.
+Confirm (op=confirm) when the user upholds a rule in the moment ("good, exactly like that"), disconfirm (op=disconfirm) when they push back on how you applied one, always with a one-line message saying what happened - the signals are the rule's evidence history. Update a rule whose wording proved too broad or too narrow (op=save with id); delete (op=delete) a rule that no longer applies - a wrong rule is not evidence to preserve. Announce every create, update, confirm, disconfirm, or delete in your reply so nothing changes silently.
 `;
 
 // Clarifying-question framing. Counter-pushes against the model's
@@ -524,6 +544,7 @@ export function buildSystemPrompt(
     WIKI_BLOCK,
     LIBRARY_BLOCK,
     SKILLS_BLOCK,
+    RULES_BLOCK,
     ASK_USER_BLOCK,
     TOOLBOX_FRAMING_BLOCK,
     ACTIVITY_BLOCK,

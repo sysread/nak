@@ -27,6 +27,7 @@
   import { navigate } from '$lib/routing.svelte';
   import { app } from '$lib/state.svelte';
   import { moodState } from '$lib/samskara/mood.svelte';
+  import { rulesFiredState } from '$lib/rules-fired.svelte';
   import {
     visibleDiagnosticPills,
     type DiagnosticPillContext,
@@ -61,6 +62,14 @@
     moodVisual: moodState.visual,
     intentsEnabled: app.intentsEnabled,
     intuitionEnabled: app.intuitionEnabled,
+    rulesEnabled: app.rulesEnabled,
+    // The fired-rules rune is the single owner (Chat.svelte writes it
+    // from the onRulesFired handler); this mount is a pure reader,
+    // same posture as the mood above.
+    rulesFired: {
+      threadId: rulesFiredState.threadId,
+      rules: rulesFiredState.rules,
+    },
   });
 
   const pills = $derived(visibleDiagnosticPills(ctx));

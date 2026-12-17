@@ -252,6 +252,13 @@ export async function updateSettings(
       toSet.intentsEnabled = patch.intentsEnabled;
     }
   }
+  if ('rulesEnabled' in patch) {
+    if (patch.rulesEnabled === undefined) {
+      toRemove.push('rulesEnabled');
+    } else if (typeof patch.rulesEnabled === 'boolean') {
+      toSet.rulesEnabled = patch.rulesEnabled;
+    }
+  }
   if ('wikiRecordExtractionEnabled' in patch) {
     if (patch.wikiRecordExtractionEnabled === undefined) {
       toRemove.push('wikiRecordExtractionEnabled');

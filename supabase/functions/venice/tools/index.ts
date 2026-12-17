@@ -43,6 +43,7 @@ import './memory_search.ts';
 import './memory_unrelate.ts';
 import './recipe_photos.ts';
 import './recipe_records.ts';
+import './rules.ts';
 import './recipes.ts';
 import './research_docs.ts';
 import './skills.ts';

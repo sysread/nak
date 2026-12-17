@@ -28,14 +28,16 @@ gate won't catch it.
 1. system   baseline prompt  - identity, voice, tool catalog, + bias appendix, + intents appendix
 2. system   user-configured system prompts (Settings -> "you are a pirate")
 3. ...       the conversation history (prior turns + the latest user message)
-4. assistant <think>  context-recall note      | the priming chain, spliced
-5. assistant <think>  samskara compound summary | onto the tail of the
-6. assistant <think>  samskara situational fire | conversation, AFTER the
-7. assistant <think>  intuition synthesis       | latest user message
-8. system   per-turn metadata block (LAST on the wire)
+4. system    the matched rules block (the rules fire; nak:rules
+             provenance comment)
+5. assistant <think>  context-recall note      | the priming chain, spliced
+6. assistant <think>  samskara compound summary | onto the tail of the
+7. assistant <think>  samskara situational fire | conversation, AFTER the
+8. assistant <think>  intuition synthesis       | latest user message
+9. system   per-turn metadata block (LAST on the wire)
 ```
 
-Two distinct injection surfaces:
+Three distinct injection surfaces:
 
 - **The baseline system prompt (row 1)** carries the slowly-changing,
   always-on context: the tool catalog and the bias-profile appendix.
@@ -44,13 +46,21 @@ Two distinct injection surfaces:
   rendered and appended server-side by `applyBiasPriming`
   (`supabase/functions/venice/priming.ts`) before the first round,
   joined with the same blank-line separator so the wire bytes match.
-- **The priming `<think>` chain (rows 4-7)** carries the volatile,
+- **The rules block (row 4)** carries user-issued standing
+  instructions matched per-turn (see `./rules.md`). Register is
+  directive, not inner-life: rules are the user's standing
+  instructions, so the block is a system-role message carrying a
+  `nak:rules` provenance comment instead of a `<think>` row. It
+  splices FIRST at the metadata row's index so the `<think>` chain
+  (spliced at the same index) lands after it - the chain keeps its
+  documented recency position.
+- **The priming `<think>` chain (rows 5-8)** carries the volatile,
   per-turn context. These are synthetic `assistant` rows the model
   reads as its own immediately-prior thoughts, so they sit at the tail
   of the conversation, right before it generates. They are never
   persisted - they exist only in the in-memory `history` baton for this
   request.
-- **The per-turn metadata block (row 8)** carries turn-volatile ambient
+- **The per-turn metadata block (row 9)** carries turn-volatile ambient
   state: wall-clock, the thread attachments inventory, the
   emphasis-markdown nudge, the title nudge, and - the final
   section, after the title nudge - the skills index: one
@@ -65,12 +75,13 @@ Two distinct injection surfaces:
 | --- | --- | --- | --- | --- |
 | Bias profile | system appendix (row 1) | `applyBiasPriming` (`supabase/functions/venice/priming.ts`) | `bias_summary` row | read once per turn; tier + render-cap filtered |
 | Intents | system appendix (row 1, after bias) | `applyIntentPriming` (`supabase/functions/venice/priming.ts`) | active `intents` rows | gated on the toggle; bias-aware combined cap; off by default |
-| Context recall | `<think>` (row 4) | `runContextRecallPipeline` (`venice/priming/context-recall.ts`) | `threads.context_recall_payload` | `isPayloadFreshForInjection` (STALE_FUSE_MS) |
-| Samskara compound | `<think>` (row 5) | `getCompoundSummary` (`venice/priming/samskara.ts`) | cached prose row | always-on; no fuse |
-| Samskara fire | `<think>` (row 6) | `fireSamskaras` (`venice/priming/samskara.ts`) | computed per turn | raced against the shared pregame window (`PRIME_WINDOW_MS`) |
-| Intuition | `<think>` (row 7) | `runIntuitionPipeline` (`venice/priming/intuition.ts`) | `threads.intuition_payload` | `isPayloadFreshForInjection` (STALE_FUSE_MS) |
+| Rules | system block (row 4) | `fireRules` (`venice/priming/rules.ts`) | computed per turn (no cache) | score floor applied only at/above the centering floor; `rulesEnabled` gate (default ON); shares the user-text embed with the samskara fire |
+| Context recall | `<think>` (row 5) | `runContextRecallPipeline` (`venice/priming/context-recall.ts`) | `threads.context_recall_payload` | `isPayloadFreshForInjection` (STALE_FUSE_MS) |
+| Samskara compound | `<think>` (row 6) | `getCompoundSummary` (`venice/priming/samskara.ts`) | cached prose row | always-on; no fuse |
+| Samskara fire | `<think>` (row 7) | `fireSamskaras` (`venice/priming/samskara.ts`) | computed per turn | raced against the shared pregame window (`PRIME_WINDOW_MS`) |
+| Intuition | `<think>` (row 8) | `runIntuitionPipeline` (`venice/priming/intuition.ts`) | `threads.intuition_payload` | `isPayloadFreshForInjection` (STALE_FUSE_MS) |
 | Tool catalog | system (row 1) | `buildSystemPrompt` / `buildToolList` (`src/lib/tools`) | n/a | static + connected MCP toolboxes; byte-stable turn-to-turn (see `tools.md`) |
-| Metadata block | system (row 8) | `buildMetadataSystemMessage` (`src/lib/chat/prompt-assembly`) | n/a | rebuilt every turn |
+| Metadata block | system (row 9) | `buildMetadataSystemMessage` (`src/lib/chat/prompt-assembly`) | n/a | rebuilt every turn |
 
 ## Ordering
 
@@ -95,6 +106,10 @@ The order in the table is the contract, and it is load-bearing:
   generation point. There is no conflict-resolution step - the blocks
   are independent and the model integrates them; "precedence" is just
   proximity to the generation point.
+- **The rules block precedes the chain** (user's standing instructions
+  before the model's own thoughts) - both splices target the metadata
+  row's index, so the rules splice running first yields
+  [..., user, RULES, thinks..., metadata] by construction.
 - **Metadata trails** for cache economics, not reading order (Gotchas).
 
 When you add an injector, decide which surface it belongs on by its
@@ -204,12 +219,20 @@ two pipelines gate on their own inputs, not on `skipPriming`):
   own answer rather than opening a new user round, so round-keyed
   priming would double-fire samskara; it injects its own doubt block
   plus a targeted probe instead (see [`second-thoughts.md`](./second-thoughts.md)).
+  This skip is PARTIAL for rules: the refinement still produces the
+  answer the user reads, the original turn's rules block is never
+  persisted, and a standing rule arguably bears on a reconsidered
+  answer - so the refinement's probe path fires rules against the
+  probe's composite query embed (one shared embed call) and splices
+  the block next to the doubt think. Samskara's cohort bookkeeping
+  stays skip-only; the rules fire stamps its own.
 - **The user-requested quick send** (Chat.svelte lightning bolt) - a
   normal user round shipped unprimed so the first token lands sooner.
   Nothing is injected in priming's place; tools and the metadata block
-  are unaffected. Per-send, never sticky - the need for speed belongs
-  to the message, and a toggle whose absence is invisible would
-  silently degrade every turn left set.
+  are unaffected. Rules included, for parity with samskara: the need
+  for speed belongs to the message, and a toggle whose absence is
+  invisible would silently degrade every turn left set. Per-send,
+  never sticky.
 
 See the "Quick send button" entry point in [`chat.md`](./chat.md)
 and the "Skip-priming" section of
@@ -232,8 +255,11 @@ browser surface is unchanged:
   `onIntuitionUpdate` / `onContextRecallUpdate`, fired once per cache
   refresh so the UI patches the in-memory thread row without a refetch.
   The payload is coerced at decode, so a drifting wire shape is dropped.
-- **The edge logs** - the priming stage logs under four drawer sources
-  (`samskara`, `intuition`, `context-recall`, `intent`) plus `bias`,
+- **`rules_fired`** -> the browser's `onRulesFired` (the rendered id +
+  statement pairs, coercer-guarded at decode like the other payloads);
+  the rules pill's per-turn payload (see `./rules.md`).
+- **The edge logs** - the priming stage logs under five drawer sources
+  (`samskara`, `intuition`, `context-recall`, `intent`, `rules`) plus `bias`,
   round-tripped to the drawer via the edge-log Broadcast relay.
   **The assembled prompt is NOT surfaced in any drawer wire dump.** The
   browser logs its own *pre-priming* view of the request under source

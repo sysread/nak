@@ -861,6 +861,12 @@ renders the delta as a chip (`memorySizeDelta` in
   `memory_search` tool doesn't pass (no UI on the LLM side). See
   `./topics.md` under "Memory topics" for the unit shape, the
   schema deltas, and the trigger / claim discipline.
+- **Rules** ([rules.md](./rules.md)) - the sibling conduct layer:
+  a rule is how Nak treats the user, a memory is a fact about the
+  user's world. The routing split is taught in both prompt blocks
+  (system-prompt.ts); the store twins the changelog / realtime /
+  semantic-search machinery here.
+
 - **Summaries / conversation recall** - separate store (thread
   rows), separate agents. Both run in the venice edge function:
   summary from the completed-chat-turn tail with an hourly sweep

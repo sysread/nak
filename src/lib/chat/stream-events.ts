@@ -310,6 +310,12 @@ export async function consumeStreamEvents(opts: {
         case 'context_recall_payload':
           handlers?.onContextRecallUpdate?.(ev.payload);
           break;
+        case 'rules_fired':
+          // The rules block the priming stage spliced this turn.
+          // Already coerced at decode. M4's pill consumes it; until
+          // the pill ships the handler is optional and may be absent.
+          handlers?.onRulesFired?.(ev.rules);
+          break;
         case 'begin':
           // Priming complete, completion starting. Dismiss the pregame
           // card so it does not stay visible when a model emits tool

@@ -416,6 +416,12 @@ DELETE vs UPDATE:
   of the metadata message, after the title nudge; the section
   list and ordering contract live there. See
   `./prompt-augmentation.md`.
+- **Rules** ([rules.md](./rules.md)) - the combo-tool sibling and
+  the routing split: SKILLS_BLOCK's routing sentence sends
+  "how Nak treats me" statements to the rules tool (the two
+  blocks ship together - see that doc's Gotchas); everything
+  else about the combo pattern is shared lineage, not a live
+  contract.
 - **Wiki** - the save op's natural-key routing and near-match
   refusal ride the SAME `resolveNaturalKeyMatch` helper
   `wiki_save` uses (`_upsert_heuristics.ts`), so the two

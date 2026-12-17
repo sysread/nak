@@ -394,6 +394,13 @@ composition + wiring.
   ([`prompt-augmentation.md`](./prompt-augmentation.md))** - the acted
   `<think>` connective is a turn-time injection driven by a
   post-response verdict, distinct from the pregame priming chain.
+- **Rules ([`rules.md`](./rules.md))** - the rules fire rides the
+  probe path: the refinement's composite query embed is shared
+  with `fireRules` (one embed), and the block splices next to the
+  doubt think. The probe's own read-only samskara contract is
+  unchanged; rules' fire bookkeeping stamps (no cohort to
+  protect). The skip is therefore PARTIAL for rules - stated in
+  prompt-augmentation's skips section.
 - **Samskara ([`samskara.md`](./samskara.md)) / bias profile
   ([`bias-profile.md`](./bias-profile.md))** - data flows in BOTH
   directions with samskara, on opposite sides of the turn. Out: a

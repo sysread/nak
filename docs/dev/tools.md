@@ -238,6 +238,17 @@ surface lives in the always-on set above.
   guidance with `op=save` and say so in the reply. Tool writes
   stamp `last_author = 'assistant'`; browser panel writes stamp
   `'user'`. See [`./skills.md`](./skills.md).
+- **`rules`** - the single `rules` combination tool (the second
+  combo; the skills enum pattern): list / get / search / save /
+  confirm / disconfirm / delete. The skills tool's sibling with a
+  different verb pair: confirm/disconfirm are the explicit
+  evidence signals (each requires a one-line audit message), save's
+  dedup is EMBEDDING-based (no natural key), and the capture
+  trigger is conduct - a standing preference for how Nak treats
+  the user, or a correction of how it just behaved. The
+  settings-gated fire path (`rulesEnabled`, default on) splices
+  matched rules as a system-role block; see
+  [`./rules.md`](./rules.md).
 - **`images`** - the `image` combination tool. Every op spends
   Venice credits and writes a persistent attachment.
   Unusually for a tool, its real output does NOT come back in the

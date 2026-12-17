@@ -175,6 +175,17 @@ export interface UserSettings {
    */
   intentsEnabled?: boolean;
   /**
+   * Rules: when true, the priming stage embeds each chat message and
+   * fires the user's matching rules - injecting a system-role block
+   * before the reply and publishing the fired set to the rules
+   * diagnostic pill. Default ON (absent means on, the D9 polarity -
+   * server-side readers use `!== false`, never `=== true`, so every
+   * existing profile without the key keeps firing). Gates the fire
+   * injection and the pill only: the rules combination tool and the
+   * Rules panel stay available for capture and editing either way.
+   */
+  rulesEnabled?: boolean;
+  /**
    * Wiki record extraction: when true, a background agent scans settled
    * conversations and creates dated records on the user's existing wiki
    * articles. Independent of `wikiAutomaticEnabled` - extraction can be
@@ -382,6 +393,9 @@ export function coerceSettings(raw: unknown): UserSettings {
   }
   if (typeof r.intentsEnabled === 'boolean') {
     out.intentsEnabled = r.intentsEnabled;
+  }
+  if (typeof r.rulesEnabled === 'boolean') {
+    out.rulesEnabled = r.rulesEnabled;
   }
   if (typeof r.wikiLibrarianEnabled === 'boolean') {
     out.wikiLibrarianEnabled = r.wikiLibrarianEnabled;

@@ -88,12 +88,17 @@ changing a contract that other features depend on.
   the user, the autonomous wiki agent, the per-article
   manual update flow, the `wiki_*` tools, and the Wiki
   drawer tab.
-- [Skills](./skills.md) - the `skills` store, the first
-  combination tool (one tool exposing several operations behind
+- [Skills](./skills.md) - the `skills` store, the first  combination tool (one tool exposing several operations behind
   an `op` parameter - the pattern the later combos copied), the
   per-turn skills index, and the Skills
   drawer tab: reusable task guidance the user and the chat
   model both maintain.
+- [Rules](./rules.md) - the `rules` store: one-line standing
+  instructions for how Nak should treat the user, each bound
+  to a situation; the `rules` combination tool (the second
+  combo), the priming stage's centered-cosine fire and
+  system-role injection block, the fired-rules pill, and the
+  Rules drawer tab (search / detail / changelog history).
 - [Conversation digest](./conversation-digest.md) - the daily
   per-user recap of a day's conversations: the day-gated claim
   RPC (a thread becomes claimable once its last message falls on

@@ -1,0 +1,406 @@
+/**
+ * Unit coverage for the Rules detail panel's and the rules-changelog
+ * panel's UI primitives. Pure functions - no runes, no DOM, no
+ * reactive state - tested via plain vitest.
+ *
+ * The companion `src/screens/Rules.svelte` and
+ * `src/components/RulesChangelogPanel.svelte` are the only callers
+ * that wire these into Svelte reactivity; a port to another
+ * framework would re-use this module untouched.
+ */
+import { describe, it, expect } from 'vitest';
+import {
+  MAX_RULE_CHANGELOG_MESSAGE_CHARS,
+  MAX_RULE_RATIONALE_CHARS,
+  MAX_RULE_SITUATION_CHARS,
+  MAX_RULE_STATEMENT_CHARS,
+  RULES_NEAR_DUP_COSINE,
+} from '../src/lib/rules';
+import {
+  ACTION_DONE_LINGER_MS,
+  RULE_NOT_FOUND_NOTICE,
+  RULE_REMOVED_ELSEWHERE_NOTICE,
+  RULE_SEARCH_FILTERED_HINT,
+  type NearDuplicateHit,
+  type RuleActionStatus,
+  type RulesOpenState,
+  type RulesPanelMode,
+  actionLabel,
+  confidenceChipLabel,
+  confidenceTooltip,
+  createChangelogMessage,
+  enableToggleCopy,
+  enableToggleMessage,
+  lastFiredLine,
+  nearDuplicateAdvisory,
+  nearDuplicatePromptText,
+  ruleActionNotice,
+  ruleFormError,
+  ruleMessageError,
+  rulesPanelSurface,
+  searchExcludesOpenRule,
+  lastAuthorLabel,
+} from '../src/lib/ui/rules';
+import {
+  canOpenRule,
+  isExhausted,
+  kindLabel,
+} from '../src/lib/ui/rules-changelog-panel';
+
+// ---------------------------------------------------------------
+// Caps (pinned so a constants drift surfaces here, not in a form)
+// ---------------------------------------------------------------
+
+describe('caps', () => {
+  it('pins the statement / situation / rationale caps', () => {
+    expect(MAX_RULE_STATEMENT_CHARS).toBe(400);
+    expect(MAX_RULE_SITUATION_CHARS).toBe(400);
+    expect(MAX_RULE_RATIONALE_CHARS).toBe(1000);
+  });
+
+  it('pins the changelog message cap to the DB CHECK', () => {
+    expect(MAX_RULE_CHANGELOG_MESSAGE_CHARS).toBe(200);
+  });
+
+  it('pins the near-duplicate cosine bar', () => {
+    expect(RULES_NEAR_DUP_COSINE).toBe(0.5);
+  });
+});
+
+// ---------------------------------------------------------------
+// Panel surface selection
+// ---------------------------------------------------------------
+
+describe('rulesPanelSurface', () => {
+  const view = (
+    mode: RulesPanelMode,
+    routedRule: string | null,
+    openState: RulesOpenState,
+  ) => ({ mode, routedRule, openState });
+
+  it('renders history when nothing is routed', () => {
+    expect(rulesPanelSurface(view('list', null, 'idle'))).toBe('history');
+  });
+
+  it('renders create over everything while the form is open', () => {
+    // The New button clears the route when it opens the form, but the
+    // precedence is pinned so a future route/form race can't put a
+    // detail card behind the create form.
+    expect(rulesPanelSurface(view('create', 'r1', 'ok'))).toBe('create');
+    expect(rulesPanelSurface(view('create', null, 'idle'))).toBe('create');
+  });
+
+  it('renders loading only while a routed fetch is in flight', () => {
+    expect(rulesPanelSurface(view('list', 'r1', 'loading'))).toBe('loading');
+    expect(rulesPanelSurface(view('edit', 'r1', 'loading'))).toBe('loading');
+  });
+
+  it('renders detail for a resolved routed rule, edit over it', () => {
+    expect(rulesPanelSurface(view('list', 'r1', 'ok'))).toBe('detail');
+    expect(rulesPanelSurface(view('edit', 'r1', 'ok'))).toBe('edit');
+  });
+
+  it('lands a missing or failed open on history (the notice carries why)', () => {
+    // A routed id that no longer resolves falls back to the default
+    // history surface - the not-found / error notice renders above it.
+    expect(rulesPanelSurface(view('list', 'r1', 'missing'))).toBe('history');
+    expect(rulesPanelSurface(view('edit', 'r1', 'missing'))).toBe('history');
+    expect(rulesPanelSurface(view('list', 'r1', 'error'))).toBe('history');
+    expect(rulesPanelSurface(view('edit', 'r1', 'error'))).toBe('history');
+  });
+});
+
+describe('searchExcludesOpenRule', () => {
+  const results = [{ id: 'a' }, { id: 'b' }];
+
+  it('is false with no open id or no active query', () => {
+    expect(searchExcludesOpenRule('query', null, results)).toBe(false);
+    expect(searchExcludesOpenRule('', 'a', results)).toBe(false);
+    expect(searchExcludesOpenRule('   ', 'a', results)).toBe(false);
+  });
+
+  it('is true only when the open id is outside the active hits', () => {
+    expect(searchExcludesOpenRule('query', 'a', results)).toBe(false);
+    expect(searchExcludesOpenRule('query', 'c', results)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------
+// Notices
+// ---------------------------------------------------------------
+
+describe('notices', () => {
+  it('carry the not-found and removed-elsewhere copy', () => {
+    expect(RULE_NOT_FOUND_NOTICE).toContain("doesn't exist");
+    expect(RULE_REMOVED_ELSEWHERE_NOTICE).toContain('removed elsewhere');
+  });
+
+  it('the search-filtered hint points at the search, not the row', () => {
+    expect(RULE_SEARCH_FILTERED_HINT).toContain('Clear the search');
+  });
+});
+
+// ---------------------------------------------------------------
+// Action-status vocabulary
+// ---------------------------------------------------------------
+
+describe('actionLabel', () => {
+  it('returns the resting captions when not busy', () => {
+    expect(actionLabel('confirm', false)).toBe('Confirm');
+    expect(actionLabel('disconfirm', false)).toBe('Disconfirm');
+    expect(actionLabel('delete', false)).toBe('Delete');
+    expect(actionLabel('save', false)).toBe('Save');
+  });
+
+  it('swaps to the progressive form while the write is in flight', () => {
+    expect(actionLabel('confirm', true)).toBe('Confirming...');
+    expect(actionLabel('disconfirm', true)).toBe('Disconfirming...');
+    expect(actionLabel('delete', true)).toBe('Deleting...');
+    expect(actionLabel('save', true)).toBe('Saving...');
+  });
+});
+
+describe('ruleActionNotice', () => {
+  it('renders the done pulse with the past-tense label', () => {
+    const done: RuleActionStatus = { kind: 'done', action: 'confirm' };
+    expect(ruleActionNotice(done)).toEqual({
+      text: 'Confirmed ✓',
+      className: 'action-ok',
+    });
+  });
+
+  it('renders the error banner naming the failed action', () => {
+    const err: RuleActionStatus = {
+      kind: 'error',
+      action: 'delete',
+      message: 'boom',
+    };
+    expect(ruleActionNotice(err)).toEqual({
+      text: "Couldn't delete - boom",
+      className: 'error',
+    });
+  });
+
+  it('renders nothing while idle or busy', () => {
+    expect(ruleActionNotice({ kind: 'idle' })).toBeNull();
+    expect(
+      ruleActionNotice({ kind: 'busy', action: 'save' })
+    ).toBeNull();
+  });
+
+  it('keeps the done-linger window in sync with the memories panel', () => {
+    expect(ACTION_DONE_LINGER_MS).toBe(1200);
+  });
+});
+
+// ---------------------------------------------------------------
+// Form validation
+// ---------------------------------------------------------------
+
+describe('ruleFormError', () => {
+  it('requires statement and situation, allows an empty rationale', () => {
+    expect(ruleFormError('', 'sit', '')).toBe('Statement is required.');
+    expect(ruleFormError('stmt', '', '')).toBe('Situation is required.');
+    expect(ruleFormError('stmt', 'sit', '')).toBeNull();
+  });
+
+  it('enforces the caps in visual field order', () => {
+    const long = 'x'.repeat(500);
+    const longRationale = 'x'.repeat(MAX_RULE_RATIONALE_CHARS + 1);
+    expect(ruleFormError(long, long, longRationale)).toBe(
+      `Statement must be ${MAX_RULE_STATEMENT_CHARS} chars or fewer.`
+    );
+    expect(ruleFormError('stmt', long, longRationale)).toBe(
+      `Situation must be ${MAX_RULE_SITUATION_CHARS} chars or fewer.`
+    );
+    expect(ruleFormError('stmt', 'sit', longRationale)).toBe(
+      `Rationale must be ${MAX_RULE_RATIONALE_CHARS} chars or fewer.`
+    );
+  });
+});
+
+describe('ruleMessageError', () => {
+  it('names the action the user is mid-way through', () => {
+    expect(ruleMessageError('', 'saving')).toContain('before saving');
+    expect(ruleMessageError('', 'confirming')).toContain('before confirming');
+    expect(ruleMessageError('', 'disconfirming')).toContain(
+      'before disconfirming'
+    );
+    expect(ruleMessageError('', 'deleting')).toContain('before deleting');
+  });
+
+  it('enforces the changelog message cap', () => {
+    const long = 'x'.repeat(201);
+    expect(ruleMessageError(long, 'saving')).toContain('chars or fewer');
+    expect(ruleMessageError('a', 'saving')).toBeNull();
+  });
+});
+
+describe('createChangelogMessage', () => {
+  it('names the panel path the way the chat tool names chat', () => {
+    expect(createChangelogMessage('when I ask for code')).toBe(
+      'Captured via panel: when I ask for code'
+    );
+  });
+
+  it('clamps to the changelog message cap', () => {
+    const long = 'y'.repeat(500);
+    expect(createChangelogMessage(long)).toHaveLength(
+      MAX_RULE_CHANGELOG_MESSAGE_CHARS
+    );
+  });
+});
+
+// ---------------------------------------------------------------
+// Near-duplicate advisory
+// ---------------------------------------------------------------
+
+describe('nearDuplicateAdvisory', () => {
+  const hit = (cosine: number): NearDuplicateHit => ({
+    id: 'r1',
+    statement: 'existing rule',
+    cosine,
+  });
+
+  it('shows the advisory at or above the bar and hides below it', () => {
+    expect(nearDuplicateAdvisory(hit(0.5))).not.toBeNull();
+    expect(nearDuplicateAdvisory(hit(0.83))).not.toBeNull();
+    expect(nearDuplicateAdvisory(hit(0.49))).toBeNull();
+  });
+
+  it('passes a null hit through as no advisory', () => {
+    // Null covers both "no neighbour" and "the check was skipped"
+    // (cold start, embed failure) - neither may prompt.
+    expect(nearDuplicateAdvisory(null)).toBeNull();
+  });
+});
+
+describe('nearDuplicatePromptText', () => {
+  it('names the existing rule and the way out', () => {
+    expect(
+      nearDuplicatePromptText({ id: 'r1', statement: 'lead with the diff', cosine: 0.62 })
+    ).toBe(
+      'A lot like this existing rule: "lead with the diff" (62% match). Save to keep both.'
+    );
+  });
+});
+
+// ---------------------------------------------------------------
+// Enable toggle
+// ---------------------------------------------------------------
+
+describe('enable toggle copy', () => {
+  it('writes the bare enabled / disabled changelog message', () => {
+    expect(enableToggleMessage(true)).toBe('enabled');
+    expect(enableToggleMessage(false)).toBe('disabled');
+  });
+
+  it('describes the effect of pausing, not deletion', () => {
+    expect(enableToggleCopy(false)).toContain('will not fire');
+    expect(enableToggleCopy(true)).toContain('fire again');
+  });
+
+  it('keeps the save label shared by the forms and the toggle', () => {
+    // The 'save' action kind covers the create/edit forms AND the
+    // enable toggle's in-flight window - one busy caption, one
+    // saved-pulse vocabulary.
+    expect(actionLabel('save', false)).toBe('Save');
+    expect(actionLabel('save', true)).toBe('Saving...');
+  });
+});
+
+describe('lastAuthorLabel', () => {
+  it('names Nak for assistant-authored content edits', () => {
+    expect(lastAuthorLabel('assistant')).toBe('Nak');
+    expect(lastAuthorLabel('user')).toBe('you');
+  });
+});
+
+// ---------------------------------------------------------------
+// Display formatters
+// ---------------------------------------------------------------
+
+describe('confidenceChipLabel', () => {
+  it('renders the 0..1 posterior as a rounded percent', () => {
+    expect(confidenceChipLabel(0.5)).toBe('50%');
+    expect(confidenceChipLabel(0.666)).toBe('67%');
+    expect(confidenceChipLabel(1)).toBe('100%');
+  });
+});
+
+describe('confidenceTooltip', () => {
+  it('keeps the two-decimal value and names the evidence counts', () => {
+    expect(
+      confidenceTooltip({ confidence: 0.666, confirm_count: 3, disconfirm_count: 1 })
+    ).toBe('confidence 0.67 - 3 confirm, 1 disconfirm');
+  });
+});
+
+describe('lastFiredLine', () => {
+  const NOW = Date.parse('2026-12-16T12:00:00Z');
+
+  it('returns null for a rule that has never fired', () => {
+    expect(lastFiredLine({ last_fired_at: null, fire_count: 0 }, NOW)).toBeNull();
+  });
+
+  it('renders the relative time and the fire count', () => {
+    const line = lastFiredLine(
+      { last_fired_at: '2026-12-16T11:59:30Z', fire_count: 12 },
+      NOW,
+    );
+    expect(line).toBe('Last fired just now (12 fires total)');
+  });
+
+  it('singularizes a single fire', () => {
+    const line = lastFiredLine(
+      { last_fired_at: '2026-12-16T11:59:30Z', fire_count: 1 },
+      NOW,
+    );
+    expect(line).toContain('(1 fire total)');
+  });
+});
+
+// ---------------------------------------------------------------
+// Changelog-panel primitives
+// ---------------------------------------------------------------
+
+describe('rules changelog kindLabel', () => {
+  it('maps all five database verbs to past tenses', () => {
+    expect(kindLabel('create')).toBe('Added');
+    expect(kindLabel('update')).toBe('Edited');
+    expect(kindLabel('delete')).toBe('Deleted');
+    expect(kindLabel('confirm')).toBe('Confirmed');
+    expect(kindLabel('disconfirm')).toBe('Disconfirmed');
+  });
+});
+
+describe('rules changelog canOpenRule', () => {
+  const entry = (over: {
+    rule_id: string | null;
+    kind: 'create' | 'update' | 'delete' | 'confirm' | 'disconfirm';
+  }) => ({
+    id: 'e1',
+    statement_at_change: 'stmt',
+    message: 'why',
+    created_at: '2026-12-16T00:00:00Z',
+    ...over,
+  });
+
+  it('opens entries whose rule still exists', () => {
+    expect(canOpenRule(entry({ rule_id: 'r1', kind: 'create' }))).toBe(true);
+    expect(canOpenRule(entry({ rule_id: 'r1', kind: 'confirm' }))).toBe(true);
+  });
+
+  it('never opens deletes or FK-cleared rows', () => {
+    expect(canOpenRule(entry({ rule_id: 'r1', kind: 'delete' }))).toBe(false);
+    expect(canOpenRule(entry({ rule_id: null, kind: 'update' }))).toBe(false);
+  });
+});
+
+describe('rules changelog isExhausted', () => {
+  it('is true when the page came back short', () => {
+    expect(isExhausted(30)).toBe(true);
+    expect(isExhausted(50)).toBe(false);
+    expect(isExhausted(10, 10)).toBe(false);
+  });
+});

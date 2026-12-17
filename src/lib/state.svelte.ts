@@ -33,6 +33,7 @@ export {
   persistUserLocation,
   persistWikiAutomaticEnabled,
   persistIntentsEnabled,
+  persistRulesEnabled,
   persistWikiRecordExtractionEnabled,
   persistWikiLibrarianEnabled,
   persistMemoryLibrarianEnabled,

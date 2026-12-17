@@ -480,6 +480,41 @@ describe('every tool available every turn', () => {
     expect(prompt).not.toMatch(/before the user'?s message/i);
   });
 
+  it('carries the rules block: injected-block framing, the yield rule, proactive capture, the signal ops, and the routing split', () => {
+    // RULES_BLOCK teaches the model what injected rules are and how
+    // to maintain them. Load-bearing beats:
+    //   (1) what rules are + the injected-block framing (the priming
+    //       stage splices the matched subset; treat as binding
+    //       standing instructions);
+    //   (2) the YIELD rule: a rule conflicting with the user's
+    //       explicit current request loses - without it an
+    //       injection-hardened model reads the block as an attack;
+    //   (3) the capture trigger (standing preference + corrections)
+    //       with the empty-store counter - the skills lesson's
+    //       first-creation rule;
+    //   (4) the ROUTING tie-breaker: how Nak treats the user = rule;
+    //       how a task is executed = skill; fact about the user =
+    //       memory; and the closed write surfaces (not memory_save,
+    //       not skills, not the wiki);
+    //   (5) the signal ops with the required audit message;
+    //   (6) announce every write.
+    const prompt = buildSystemPrompt();
+    expect(prompt).toMatch(/saved rules are standing one-line instructions/i);
+    expect(prompt).toMatch(/binding standing instructions from the user/i);
+    expect(prompt).toMatch(/yields to the current request/i);
+    expect(prompt).toMatch(/corrects how Nak just behaved/i);
+    expect(prompt).toMatch(/empty rules store/i);
+    expect(prompt).toMatch(/a rule is how Nak treats the user; a skill is how a task is executed; a memory is a fact about the user's world/i);
+    expect(prompt).toMatch(/not route rule material to memory_save/i);
+    expect(prompt).toMatch(/op=confirm/i);
+    expect(prompt).toMatch(/op=disconfirm/i);
+    expect(prompt).toMatch(/announce every create, update, confirm, disconfirm, or delete/i);
+    // The skills block's routing sentence must point behavior
+    // preferences at the rules tool - without it the two blocks
+    // contradict each other in the same prompt.
+    expect(prompt).toMatch(/rule material/i);
+  });
+
   it('keeps the wiki and library guidance, minus the enable step', () => {
     const prompt = buildSystemPrompt();
     expect(prompt).toMatch(/call wiki_librarian with concrete instructions/);

@@ -169,6 +169,17 @@ interface AppState {
    */
   intentsEnabled: boolean;
   /**
+   * Rules: when true, the priming stage fires the user's matching
+   * rules on every turn (injection + pill payload). Default ON - the
+   * D9 polarity; seeded true on activate() and read with `!== false`
+   * semantics everywhere (an absent settings key means on, so
+   * existing profiles keep firing without a write). Overwritten from
+   * `profiles.settings.rulesEnabled` on unlock. Gates the fire
+   * injection and the pill only; capture and the panel stay
+   * available.
+   */
+  rulesEnabled: boolean;
+  /**
    * Wiki record extraction: when true, the background extraction agent
    * scans settled conversations and creates dated records on the user's
    * existing wiki articles. Independent of `wikiAutomaticEnabled` so a
@@ -283,6 +294,7 @@ export const app = $state<AppState>({
   notifyOnComplete: false,
   wikiAutomaticEnabled: true,
   intentsEnabled: false,
+  rulesEnabled: true,
   wikiRecordExtractionEnabled: true,
   wikiLibrarianEnabled: true,
   memoryLibrarianEnabled: true,

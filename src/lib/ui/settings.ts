@@ -63,6 +63,10 @@ const TOGGLE_NOTICES = {
     on: 'Intents enabled. Nak will begin forming growth intentions from the next daily pass; nothing changes mid-conversation.',
     off: 'Intents disabled. Existing intentions stop influencing replies and the pipeline goes idle; they are kept, not deleted.',
   },
+  rules: {
+    on: 'Rules enabled. Nak will fire matching rules into its context on each turn; the pill shows what fired.',
+    off: 'Rules disabled. Rules stop firing into replies, but they are kept: the Rules tab still lists, edits, and captures them.',
+  },
   emphasisMarkdown: {
     on: 'Emphasis markdown enabled.',
     off: 'Emphasis markdown disabled.',

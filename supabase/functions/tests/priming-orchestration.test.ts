@@ -121,6 +121,7 @@ function makeDeps(over: Partial<ServerPrimingDeps> = {}): ServerPrimingDeps {
     applyIntentPriming: () => Promise.resolve(),
     getCompoundSummary: () => Promise.resolve('COMPOUND PROSE'),
     fireSamskaras: () => Promise.resolve(fireResult()),
+    fireRules: () => Promise.resolve(null),
     queryFiredSamskaras: () => Promise.resolve(firedList()),
     runIntuitionPipeline: () => Promise.resolve(intuitionPayload()),
     runContextRecallPipeline: () => Promise.resolve(recallPayload()),
@@ -870,5 +871,105 @@ Deno.test('shared window: a gate veto splices the fresh cache, runs no pipeline,
   assert(
     !intuitionRows[0].content!.includes(FALLBACK_LINE),
     'no fallback pulse joins a fresh cache',
+  );
+});
+
+// --- the rules block --------------------------------------------------------
+//
+// The rules fire rides the same pregame window and splices a
+// SYSTEM-role block (not a <think> row) BEFORE the think chain: both
+// splices target history.length - 1 (the trailing metadata row's
+// index), so splice ORDER decides the arrangement. The contracted wire
+// order is [..., user, RULES, thinks..., metadata] - the think chain
+// keeps its documented "closest to the generation point" position.
+
+Deno.test('rules: block splices between the user message and the think chain', async () => {
+  const history = baseHistory();
+  const events: Record<string, unknown>[] = [];
+  await runServerPriming({
+    adminClient: makeAdmin(null, []),
+    userId: 'u-1',
+    threadId: 't-1',
+    apiKey: 'k',
+    history,
+    publisher: makePublisher(events),
+    runId: 'test',
+    deps: makeDeps({
+      fireRules: () =>
+        Promise.resolve({
+          body: 'RULES-BLOCK-BODY',
+          rules: [{ id: 'r-1', statement: 'R1' }],
+        }),
+    }),
+  });
+  // [0]=BASELINE, [1]=user, [2]=RULES, [3]=COMPOUND, [4]=FIRE, [5]=INTUITION, [6]=METADATA
+  assert(
+    history[2].content!.includes('RULES-BLOCK-BODY'),
+    'rules block lands right after the conversation tail',
+  );
+  assertEquals(history[2].role, 'system', 'rules are a system-role block, not a think row');
+  assert(
+    history[3].content!.includes('COMPOUND') && history[3].role === 'assistant',
+    'the think chain follows the rules block (recency position preserved)',
+  );
+  assertEquals(history[history.length - 1].content, 'METADATA', 'metadata must stay last on the wire');
+  assert(
+    events.some((e) => e.type === 'rules_fired'),
+    'the rules_fired payload event reaches the stream',
+  );
+});
+
+Deno.test('rules: a null fire result splices nothing and publishes no event', async () => {
+  const history = baseHistory();
+  const events: Record<string, unknown>[] = [];
+  await runServerPriming({
+    adminClient: makeAdmin(null, []),
+    userId: 'u-1',
+    threadId: 't-1',
+    apiKey: 'k',
+    history,
+    publisher: makePublisher(events),
+    runId: 'test',
+    deps: makeDeps({ fireRules: () => Promise.resolve(null) }),
+  });
+  assert(
+    !history.some((m) => m.content!.includes('RULES')),
+    'no rules row on a null fire',
+  );
+  assert(
+    !events.some((e) => e.type === 'rules_fired'),
+    'no rules_fired event without a block',
+  );
+});
+
+Deno.test('rules: the rulesEnabled=false gate suppresses the block even when the fire would render', async () => {
+  const history = baseHistory();
+  const events: Record<string, unknown>[] = [];
+  // The settings gate reads the SAME profiles row readThreadCaches
+  // does (one builder), so the thread row carries the settings blob.
+  await runServerPriming({
+    adminClient: makeAdmin({ settings: { rulesEnabled: false } }, []),
+    userId: 'u-1',
+    threadId: 't-1',
+    apiKey: 'k',
+    history,
+    publisher: makePublisher(events),
+    runId: 'test',
+    deps: makeDeps({
+      fireRules: () =>
+        Promise.resolve({
+          body: 'RULES-BLOCK-BODY',
+          rules: [{ id: 'r-1', statement: 'R1' }],
+        }),
+    }),
+  });
+  assertEquals(
+    history.filter((m) => m.content === 'RULES-BLOCK-BODY').length,
+    0,
+    'toggle off: no rules block on the wire',
+  );
+  assert(
+    !events.some((e) => e.type === 'rules_fired'),
+    'toggle off: no rules_fired event',
   );
 });

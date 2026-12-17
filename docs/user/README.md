@@ -72,6 +72,11 @@ You can reach these pages two ways:
   save
   new skills straight from chat, and the Skills drawer tab manages
   the ones you have.
+- [Rules](./rules.md) - one-line standing instructions for how Nak
+  should treat you ("when I ask for code, lead with the diff"),
+  applied automatically when a message matches. Nak captures them
+  from your preferences and corrections, and the Rules drawer tab
+  manages them with a full history.
 - [Library](./library.md) - upload documents (contracts, insurance
   policies, tax docs) to keep as permanent, searchable reference
   material. The assistant can search inside them to answer your

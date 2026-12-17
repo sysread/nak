@@ -344,3 +344,23 @@ describe('consumeStreamEvents', () => {
     expect(onToolDone).not.toHaveBeenCalled();
   });
 });
+
+describe('consumeStreamEvents: rules_fired', () => {
+  it('forwards the rendered rule set to onRulesFired', async () => {
+    const onRulesFired = vi.fn();
+    const { supabase } = makeSupabase(async () => null);
+    await run(
+      [{ type: 'rules_fired', rules: [{ id: 'r-1', statement: 'lead with the diff' }] }],
+      supabase,
+      { onRulesFired },
+    );
+    expect(onRulesFired).toHaveBeenCalledWith([
+      { id: 'r-1', statement: 'lead with the diff' },
+    ]);
+  });
+
+  it('is a no-op when no handler is attached (pre-pill clients)', async () => {
+    const { supabase } = makeSupabase(async () => null);
+    await run([{ type: 'rules_fired', rules: [{ id: 'r-1', statement: 'x' }] }], supabase);
+  });
+});

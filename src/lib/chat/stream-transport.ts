@@ -38,6 +38,29 @@ import { coerceIntuitionPayload } from '../intuition/types';
 import { coerceContextRecallPayload } from '../context-recall/types';
 import { describeError } from '../ui/completion-status';
 import { createLogger } from '../logger.svelte';
+import type { FiredRulePayload } from '../venice';
+
+/**
+ * Drift guard for the rules_fired payload: keep the well-formed (id,
+ * statement) pairs, drop the event entirely when none survive. The
+ * pill consumer reads "no event" as "nothing fired this turn", which
+ * a malformed payload must never fake.
+ */
+function coerceRulesFiredPayload(raw: unknown): FiredRulePayload[] | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const rules = (raw as { rules?: unknown }).rules;
+  if (!Array.isArray(rules)) return null;
+  const out: FiredRulePayload[] = [];
+  for (const item of rules) {
+    if (!item || typeof item !== 'object') continue;
+    const id = (item as { id?: unknown }).id;
+    const statement = (item as { statement?: unknown }).statement;
+    if (typeof id === 'string' && id.length > 0 && typeof statement === 'string' && statement.length > 0) {
+      out.push({ id, statement });
+    }
+  }
+  return out.length > 0 ? out : null;
+}
 
 const log = createLogger('venice');
 
@@ -546,6 +569,15 @@ function setupStreamSubscription(
     const p = payload as { payload?: unknown };
     const coerced = coerceContextRecallPayload(p.payload);
     if (coerced) push({ type: 'context_recall_payload', payload: coerced });
+  });
+  // Fired rules from the priming stage's rules block. Coerce the
+  // rendered (id, statement) pairs here and drop the event when the
+  // shape drifts - the pill consumer treats "no event" as "no fired
+  // rules this turn", which a drifted payload must never fake.
+  channel.on('broadcast', { event: 'rules_fired' }, ({ payload }) => {
+    const p = payload as { payload?: unknown };
+    const coerced = coerceRulesFiredPayload(p.payload);
+    if (coerced) push({ type: 'rules_fired', rules: coerced });
   });
   // BEGIN: priming complete, completion starting. The browser uses
   // this to dismiss the pregame card. Without it, a model that emits

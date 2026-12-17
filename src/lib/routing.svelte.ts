@@ -59,7 +59,8 @@ export type Modal =
   | 'intuition'
   | 'bias-profile'
   | 'intents'
-  | 'recall';
+  | 'recall'
+  | 'rules';
 export type DrawerTab =
   | 'chats'
   | 'groceries'
@@ -69,7 +70,8 @@ export type DrawerTab =
   | 'skills'
   | 'library'
   | 'artifacts'
-  | 'samskara';
+  | 'samskara'
+  | 'rules';
 
 export interface Route {
   cid: string | null;
@@ -114,6 +116,15 @@ export interface Route {
    */
   skill: string | null;
   /**
+   * Rule id for the focused rule panel. Absent means the panel shows
+   * the changelog (the tab's default history surface). Same "list in
+   * drawer, detail in panel" shape as `skill`; the param is singular
+   * against the plural drawer value 'rules' (the memory/memories
+   * convention). Deep-link contract: ?drawer=rules&rule=<id> - the
+   * param only reads with its drawer tab, never as a bare ?rule=.
+   */
+  rule: string | null;
+  /**
    * Presence flag ('1') for the Daily digest panel on the Chats tab.
    * Routed (rather than a local flag) so browser back closes the
    * panel and a refresh restores it. Unlike the wiki changelog it is
@@ -134,6 +145,7 @@ const ROUTED_KEYS = [
   'document_id',
   'samskara_id',
   'skill',
+  'rule',
   'digest',
 ] as const;
 const MODAL_VALUES: readonly Modal[] = [
@@ -144,6 +156,7 @@ const MODAL_VALUES: readonly Modal[] = [
   'bias-profile',
   'intents',
   'recall',
+  'rules',
 ];
 const DRAWER_VALUES: readonly DrawerTab[] = [
   'chats',
@@ -155,6 +168,7 @@ const DRAWER_VALUES: readonly DrawerTab[] = [
   'library',
   'artifacts',
   'samskara',
+  'rules',
 ];
 
 export const route = $state<Route>({
@@ -168,6 +182,7 @@ export const route = $state<Route>({
   document_id: null,
   samskara_id: null,
   skill: null,
+  rule: null,
   digest: null,
 });
 
@@ -199,6 +214,7 @@ export function parseUrl(search: string = typeof location !== 'undefined' ? loca
     document_id: readString(params, 'document_id'),
     samskara_id: readString(params, 'samskara_id'),
     skill: readString(params, 'skill'),
+    rule: readString(params, 'rule'),
     digest: readString(params, 'digest'),
   };
 }
@@ -225,6 +241,7 @@ export function buildSearch(
   if (r.document_id) params.set('document_id', r.document_id);
   if (r.samskara_id) params.set('samskara_id', r.samskara_id);
   if (r.skill) params.set('skill', r.skill);
+  if (r.rule) params.set('rule', r.rule);
   if (r.digest) params.set('digest', r.digest);
   const s = params.toString();
   return s ? `?${s}` : '';
@@ -283,6 +300,10 @@ function applyPatch(patch: Partial<Route>): boolean {
   }
   if (patch.skill !== undefined && patch.skill !== route.skill) {
     route.skill = patch.skill;
+    changed = true;
+  }
+  if (patch.rule !== undefined && patch.rule !== route.rule) {
+    route.rule = patch.rule;
     changed = true;
   }
   if (patch.digest !== undefined && patch.digest !== route.digest) {
@@ -394,6 +415,7 @@ export const __test = {
     route.document_id = null;
     route.samskara_id = null;
     route.skill = null;
+    route.rule = null;
     route.digest = null;
   },
   syncFromUrl,

@@ -168,6 +168,18 @@ function setIntentsEnabled(enabled: boolean): void {
 }
 
 /**
+ * Flip the in-memory rules flag. Like the other toggles the live
+ * switch is the persisted setting: the priming fire reads
+ * profiles.settings.rulesEnabled server-side with the DEFAULT-ON
+ * `!== false` polarity (D9), so there is no worker to start or stop
+ * here. Does NOT persist; user-driven changes route through
+ * `persistRulesEnabled`.
+ */
+function setRulesEnabled(enabled: boolean): void {
+  app.rulesEnabled = enabled;
+}
+
+/**
  * Flip the in-memory wiki-record-extraction flag. Independent of the
  * automatic wiki agent - a user can keep article maintenance on while
  * turning extraction off (manual records still work). The live switch
@@ -426,6 +438,18 @@ export async function persistIntuitionEnabled(enabled: boolean): Promise<void> {
   }
 }
 
+export async function persistRulesEnabled(enabled: boolean): Promise<void> {
+  if (!app.supabase) throw new Error(NOT_CONNECTED);
+  const prev = app.rulesEnabled;
+  setRulesEnabled(enabled);
+  try {
+    await app.supabase.updateSettings({ rulesEnabled: enabled });
+  } catch (err) {
+    setRulesEnabled(prev);
+    throw err;
+  }
+}
+
 export async function persistWikiRecordExtractionEnabled(enabled: boolean): Promise<void> {
   if (!app.supabase) throw new Error(NOT_CONNECTED);
   const prev = app.wikiRecordExtractionEnabled;
@@ -554,6 +578,9 @@ export function applyServerSettings(s: UserSettings): void {
   // Intents opt-in: default OFF. Only an explicit true in the blob
   // turns the self-developing pipeline on.
   setIntentsEnabled(s.intentsEnabled ?? false);
+  // Rules: default ON (D9). Explicit false disables; absent key means
+  // on - the same polarity the server-side fire reads with.
+  setRulesEnabled(s.rulesEnabled ?? true);
   setWikiRecordExtractionEnabled(s.wikiRecordExtractionEnabled ?? true);
   setWikiLibrarianEnabled(s.wikiLibrarianEnabled ?? true);
   setMemoryLibrarianEnabled(s.memoryLibrarianEnabled ?? true);

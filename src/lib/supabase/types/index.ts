@@ -10,6 +10,7 @@ export * from './core';
 export * from './chat';
 export * from './memories';
 export * from './skills';
+export * from './rules';
 export * from './wiki';
 export * from './cookbook';
 export * from './grocery';

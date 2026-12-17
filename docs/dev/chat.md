@@ -592,6 +592,14 @@ A chat turn goes:
   (memory facts verbatim; conversations + wiki by id); the system
   prompt nudges the model to consider this first when it wants broad
   context on the user. Same executor path. See `./context-recall.md`.
+- **Rules** - `Chat.svelte` owns the `rules` drawer tab (the
+  `RulesList` sidebar + `Rules.svelte` panel pair sharing
+  `rulesStore`, plus the `RulesFired` modal) and the realtime
+  relay into the rule event bus (`subscribeToRuleChanges` ->
+  `emitRuleChange`, the skills wiring's twin). The chat loop's
+  `onRulesFired` handler routes the priming stage's
+  `rules_fired` event into the fired-rules rune the pill reads
+  (thread-guarded, replace-not-accumulate). See `./rules.md`.
 - **Skills** - `Chat.svelte` owns the `skills` drawer tab (the
   `SkillList` sidebar + `Skills.svelte` panel pair, lazy-mounted
   off `drawerTab`, sharing `skillsStore`) and the realtime relay

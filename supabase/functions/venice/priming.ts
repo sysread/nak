@@ -56,6 +56,8 @@ import {
   coerceIntuitionPayload,
 } from './priming/intuition-payload.ts';
 import { runIntuitionPipeline } from './priming/intuition.ts';
+import { fireRules, type FiredRules } from './priming/rules.ts';
+import { localEmbed } from '../_shared/local-embed.ts';
 import {
   type ContextRecallPayload,
   buildContextRecallThinkMessage,
@@ -439,6 +441,7 @@ export interface ServerPrimingDeps {
   applyIntentPriming: typeof applyIntentPriming;
   getCompoundSummary: typeof getCompoundSummary;
   fireSamskaras: typeof fireSamskaras;
+  fireRules: typeof fireRules;
   queryFiredSamskaras: typeof queryFiredSamskaras;
   runIntuitionPipeline: typeof runIntuitionPipeline;
   runContextRecallPipeline: typeof runContextRecallPipeline;
@@ -450,6 +453,7 @@ const DEFAULT_PRIMING_DEPS: ServerPrimingDeps = {
   applyIntentPriming,
   getCompoundSummary,
   fireSamskaras,
+  fireRules,
   queryFiredSamskaras,
   runIntuitionPipeline,
   runContextRecallPipeline,
@@ -526,6 +530,7 @@ export async function runServerPriming(opts: ServerPrimingOpts): Promise<void> {
   const samskaraLog = createEdgeLogger(userId, 'samskara');
   const intuitionLog = createEdgeLogger(userId, 'intuition');
   const recallLog = createEdgeLogger(userId, 'context-recall');
+  const rulesLog = createEdgeLogger(userId, 'rules');
 
   try {
     await Promise.all([
@@ -552,6 +557,7 @@ export async function runServerPriming(opts: ServerPrimingOpts): Promise<void> {
         samskaraLog,
         intuitionLog,
         recallLog,
+        rulesLog,
         deps,
       }),
     ]);
@@ -565,6 +571,7 @@ export async function runServerPriming(opts: ServerPrimingOpts): Promise<void> {
       samskaraLog.flush(),
       intuitionLog.flush(),
       recallLog.flush(),
+      rulesLog.flush(),
     ]);
   }
 }
@@ -595,6 +602,7 @@ async function runRefinementPriming(opts: ServerPrimingOpts): Promise<void> {
   if (note.length === 0) return;
   const deps = opts.deps ?? DEFAULT_PRIMING_DEPS;
   const samskaraLog = createEdgeLogger(opts.userId, 'samskara');
+  const rulesLog = createEdgeLogger(opts.userId, 'rules');
   try {
     const userText = extractUserText(opts.history);
     // Key the probe to doubt + question: the doubt names what feels
@@ -605,6 +613,14 @@ async function runRefinementPriming(opts: ServerPrimingOpts): Promise<void> {
     const queryText = [userText, note.slice(0, 2000)]
       .filter((s) => s.length > 0)
       .join('\n\n');
+    // D3 on the probe path: ONE embed of the composite query serves
+    // both the samskara probe and the rules fire (the rules block is a
+    // standing-instruction surface and the refinement still produces
+    // the user's answer - the original turn's block is not persisted,
+    // so without this the refinement turn would answer unruled).
+    const probeEmbed: Promise<number[] | null> = localEmbed(queryText).catch(
+      () => null
+    );
     void opts.publisher.publish({ type: 'priming_start', op: 'samskara' });
     const probe = deps
       .queryFiredSamskaras({
@@ -614,22 +630,49 @@ async function runRefinementPriming(opts: ServerPrimingOpts): Promise<void> {
         queryText,
         signal: opts.signal,
         log: samskaraLog,
+        queryEmbedding: probeEmbed,
       })
       .finally(() => {
         void opts.publisher.publish({ type: 'priming_end', op: 'samskara' });
       });
+    // Rules fire on the SAME probe embed. Stamping is deliberate here
+    // (unlike the samskara probe's read-only contract, rules have no
+    // cohort machinery to protect); the settings gate is the same
+    // default-on read the standard stage uses.
+    const rulesEnabled = await readRulesEnabled(opts.adminClient, opts.userId, rulesLog);
+    const rulesWork: Promise<FiredRules | null> = rulesEnabled
+      ? deps.fireRules({
+          admin: opts.adminClient,
+          userId: opts.userId,
+          queryEmbedding: probeEmbed,
+          log: rulesLog,
+        })
+      : Promise.resolve(null);
     // Same cap as the standard stage, same cleanup: the refinement is a
     // user-triggered streaming turn, so a slow probe must not delay its
     // first token. A timed-out probe keeps running detached; its result
     // is simply not spliced.
     let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
-    const fired = await Promise.race([
-      probe,
-      new Promise<null>((resolve) => {
-        timeoutHandle = setTimeout(() => resolve(null), SAMSKARA_PRIMING_TIMEOUT_MS);
-      }),
+    const [fired, rulesResult] = await Promise.all([
+      Promise.race([
+        probe,
+        new Promise<null>((resolve) => {
+          timeoutHandle = setTimeout(() => resolve(null), SAMSKARA_PRIMING_TIMEOUT_MS);
+        }),
+      ]),
+      rulesWork,
     ]);
     if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
+
+    // Rules block first, then the probe's doubt think block - both
+    // insert at history.length - 1 (the trailing metadata row's
+    // index), so splice order gives the same contracted arrangement as
+    // the standard stage: [..., user, RULES, doubt-think, metadata].
+    if (rulesResult !== null && rulesResult.body) {
+      const insertAt = Math.max(0, opts.history.length - 1);
+      opts.history.splice(insertAt, 0, { role: 'system', content: rulesResult.body });
+      void opts.publisher.publish({ type: 'rules_fired', payload: { rules: rulesResult.rules } });
+    }
 
     const body = formatRefinementFireThink(fired);
     if (body !== null) {
@@ -649,7 +692,7 @@ async function runRefinementPriming(opts: ServerPrimingOpts): Promise<void> {
       samskaraLog.debug('refinement probe: nothing fired');
     }
   } finally {
-    await samskaraLog.flush();
+    await Promise.allSettled([samskaraLog.flush(), rulesLog.flush()]);
   }
 }
 
@@ -671,7 +714,35 @@ interface ThinkChainOpts {
   samskaraLog: EdgeLogger;
   intuitionLog: EdgeLogger;
   recallLog: EdgeLogger;
+  rulesLog: EdgeLogger;
   deps: ServerPrimingDeps;
+}
+
+/**
+ * The rulesEnabled settings gate - DEFAULT-ON, so `!== false`. Not the
+ * intents comparator's `=== true`: that suits intents' default-off
+ * toggle and would read every existing profile (no key set) as off. A
+ * failed read fires (fail-open to the default-on posture).
+ */
+async function readRulesEnabled(
+  adminClient: SupabaseClient,
+  userId: string,
+  log: EdgeLogger
+): Promise<boolean> {
+  try {
+    const { data } = await adminClient
+      .from('profiles')
+      .select('settings')
+      .eq('user_id', userId)
+      .maybeSingle();
+    return (
+      (data?.settings as { rulesEnabled?: unknown } | null)?.rulesEnabled !==
+      false
+    );
+  } catch (err) {
+    log.debug('rules: settings read failed; firing', err);
+    return true;
+  }
 }
 
 async function runThinkChain(opts: ThinkChainOpts): Promise<void> {
@@ -689,11 +760,19 @@ async function runThinkChain(opts: ThinkChainOpts): Promise<void> {
     samskaraLog,
     intuitionLog,
     recallLog,
+    rulesLog,
     deps,
   } = opts;
 
   const userText = extractUserText(history);
   const currentUserRound = countUserRounds(history);
+  // The D3 shared-embed hoist: ONE localEmbed call per turn, started
+  // the instant this stage begins, shared by the samskara fire and the
+  // rules fire (both match against the same user text). A failure
+  // resolves null - both fires handle that as "no block this turn".
+  const userEmbedPromise: Promise<number[] | null> = localEmbed(userText).catch(
+    () => null
+  );
   // One wall-clock snapshot shared by both pipelines' staleness fuse and
   // the injection guard, so "should we refresh" and "is the cache fresh
   // enough to inject" judge against the same instant.
@@ -794,6 +873,7 @@ async function runThinkChain(opts: ThinkChainOpts): Promise<void> {
           userText,
           signal,
           log: samskaraLog,
+          queryEmbedding: userEmbedPromise,
         }),
       ),
     ]);
@@ -808,6 +888,29 @@ async function runThinkChain(opts: ThinkChainOpts): Promise<void> {
     waitUntil,
     samskaraLog,
     'samskara',
+  );
+
+  // Rules arm: the shared-embed promise (D3), settings-gated. The
+  // toggle is DEFAULT-ON, so the gate reads `!== false` - deliberately
+  // NOT the intents comparator's `=== true`, which suits intents'
+  // default-off toggle and would read every existing profile (no key
+  // set) as off. A failed settings read fires (fail-open to the
+  // default-on posture).
+  const rulesWork = (async (): Promise<FiredRules | null> => {
+    if (!(await readRulesEnabled(adminClient, userId, rulesLog))) return null;
+    return deps.fireRules({
+      admin: adminClient,
+      userId,
+      queryEmbedding: userEmbedPromise,
+      log: rulesLog,
+    });
+  })();
+  const rulesRace = racePipeline(
+    rulesWork,
+    deadlineAt - Date.now(),
+    waitUntil,
+    rulesLog,
+    'rules',
   );
 
   // Consume the gate (capped - PRIME_GATE_TIMEOUT_MS from the instant
@@ -914,45 +1017,47 @@ async function runThinkChain(opts: ThinkChainOpts): Promise<void> {
     }
   })();
 
-  const [samskaraRaced, freshIntuition, freshRecall] = await Promise.all([
-    samskaraRace,
-    racePipeline(
-      intuitionWork,
-      deadlineAt - Date.now(),
-      waitUntil,
-      intuitionLog,
-      'intuition',
-      (payload) =>
-        persistLatePayload({
-          adminClient,
-          userId,
-          threadId,
-          column: 'intuition_payload',
-          eventName: 'intuition_payload',
-          payload,
-          readLog: intuitionLog,
-          publisher,
-        }),
-    ),
-    racePipeline(
-      recallWork,
-      deadlineAt - Date.now(),
-      waitUntil,
-      recallLog,
-      'context-recall',
-      (payload) =>
-        persistLatePayload({
-          adminClient,
-          userId,
-          threadId,
-          column: 'context_recall_payload',
-          eventName: 'context_recall_payload',
-          payload,
-          readLog: recallLog,
-          publisher,
-        }),
-    ),
-  ]);
+  const [samskaraRaced, freshIntuition, freshRecall, rulesRaced] =
+    await Promise.all([
+      samskaraRace,
+      racePipeline(
+        intuitionWork,
+        deadlineAt - Date.now(),
+        waitUntil,
+        intuitionLog,
+        'intuition',
+        (payload) =>
+          persistLatePayload({
+            adminClient,
+            userId,
+            threadId,
+            column: 'intuition_payload',
+            eventName: 'intuition_payload',
+            payload,
+            readLog: intuitionLog,
+            publisher,
+          }),
+      ),
+      racePipeline(
+        recallWork,
+        deadlineAt - Date.now(),
+        waitUntil,
+        recallLog,
+        'context-recall',
+        (payload) =>
+          persistLatePayload({
+            adminClient,
+            userId,
+            threadId,
+            column: 'context_recall_payload',
+            eventName: 'context_recall_payload',
+            payload,
+            readLog: recallLog,
+            publisher,
+          }),
+      ),
+      rulesRace,
+    ]);
   // A window loser resolved null; the splice guards below read the
   // bundle's fields directly, so coalesce to the timeout shape.
   const samskaraThinks = samskaraRaced ?? { compound: null, fire: null };
@@ -974,6 +1079,17 @@ async function runThinkChain(opts: ThinkChainOpts): Promise<void> {
   }
   if (freshRecall) {
     void publisher.publish({ type: 'context_recall_payload', payload: freshRecall });
+  }
+
+  // Rules block spliced FIRST: both this splice and the think chain's
+  // target history.length - 1 (the trailing metadata system row's
+  // index), so splicing rules first yields the contracted wire order
+  // [..., user, RULES, thinks..., metadata] - the think chain keeps its
+  // documented "closest to the generation point" position.
+  if (rulesRaced !== null && rulesRaced.body) {
+    const insertAt = Math.max(0, history.length - 1);
+    history.splice(insertAt, 0, { role: 'system', content: rulesRaced.body });
+    void publisher.publish({ type: 'rules_fired', payload: { rules: rulesRaced.rules } });
   }
 
   // Splice the synthetic <think> chain in the contracted order (broadest

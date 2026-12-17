@@ -141,6 +141,7 @@
   type DigestPanelComponent = typeof import('../components/DigestPanel.svelte').default;
   type MemoriesComponent = typeof import('./Memories.svelte').default;
   type SkillsComponent = typeof import('./Skills.svelte').default;
+  type RulesComponent = typeof import('./Rules.svelte').default;
   type WikiComponent = typeof import('./Wiki.svelte').default;
   type LibraryComponent = typeof import('./Library.svelte').default;
   type SamskarasComponent = typeof import('./Samskaras.svelte').default;
@@ -151,6 +152,7 @@
   type BiasProfileComponent = typeof import('./BiasProfile.svelte').default;
   type IntentsComponent = typeof import('./Intents.svelte').default;
   type RecallComponent = typeof import('./Recall.svelte').default;
+  type RulesFiredComponent = typeof import('./RulesFired.svelte').default;
   import WikiList from '../components/WikiList.svelte';
   import SamskaraBrowseList from '../components/SamskaraBrowseList.svelte';
   import LibraryList from '../components/LibraryList.svelte';
@@ -188,6 +190,12 @@
   } from '$lib/agents/inflight-lease.svelte';
   import { emitMemoryChange } from '$lib/memory-events';
   import { emitSkillChange } from '$lib/skill-events';
+  import { emitRuleChange } from '$lib/rule-events';
+  import { rulesFiredState } from '$lib/rules-fired.svelte';
+  import {
+    rulesStore,
+    runRulesSearch,
+  } from '$lib/rules-store.svelte';
   import {
     skillsStore,
     runSkillsSearch,
@@ -322,6 +330,7 @@
   type GroceriesComponent = typeof import('./Groceries.svelte').default;
   type MemoryListComponent = typeof import('../components/MemoryList.svelte').default;
   type SkillListComponent = typeof import('../components/SkillList.svelte').default;
+  type RuleListComponent = typeof import('../components/RulesList.svelte').default;
   type CohortPanelComponent = typeof import('../components/CohortPanel.svelte').default;
   type AskUserCardComponent = typeof import('../components/AskUserCard.svelte').default;
   import { extractedTextDrawer } from '$lib/extractedTextDrawer.svelte';
@@ -350,6 +359,7 @@
   const showBiasProfile = $derived(route.modal === 'bias-profile');
   const showIntents = $derived(route.modal === 'intents');
   const showRecall = $derived(route.modal === 'recall');
+  const showRulesFired = $derived(route.modal === 'rules');
 
   // Lazy components. Each holds the loaded constructor in $state
   // (cached after first import) and an $effect that fires the
@@ -364,6 +374,7 @@
   let GroceriesComp: GroceriesComponent | null = $state(null);
   let MemoryListComp: MemoryListComponent | null = $state(null);
   let SkillListComp: SkillListComponent | null = $state(null);
+  let RuleListComp: RuleListComponent | null = $state(null);
   let CohortPanelComp: CohortPanelComponent | null = $state(null);
   let AskUserCardComp: AskUserCardComponent | null = $state(null);
   let AuthComp: AuthComponent | null = $state(null);
@@ -371,6 +382,7 @@
   let DigestPanelComp: DigestPanelComponent | null = $state(null);
   let MemoriesComp: MemoriesComponent | null = $state(null);
   let SkillsComp: SkillsComponent | null = $state(null);
+  let RulesComp: RulesComponent | null = $state(null);
   let WikiComp: WikiComponent | null = $state(null);
   let LibraryComp: LibraryComponent | null = $state(null);
   let SamskarasComp: SamskarasComponent | null = $state(null);
@@ -381,6 +393,7 @@
   let BiasProfileComp: BiasProfileComponent | null = $state(null);
   let IntentsComp: IntentsComponent | null = $state(null);
   let RecallComp: RecallComponent | null = $state(null);
+  let RulesFiredComp: RulesFiredComponent | null = $state(null);
   $effect(() => {
     if (sessionLoaded && !session && !AuthComp) {
       void import('./Auth.svelte').then((m) => (AuthComp = m.default));
@@ -418,6 +431,9 @@
     }
     if (drawerTab === 'skills' && !SkillsComp) {
       void import('./Skills.svelte').then((m) => (SkillsComp = m.default));
+    }
+    if (drawerTab === 'rules' && !RulesComp) {
+      void import('./Rules.svelte').then((m) => (RulesComp = m.default));
     }
   });
   $effect(() => {
@@ -463,6 +479,9 @@
     if (showRecall && !RecallComp) {
       void import('./Recall.svelte').then((m) => (RecallComp = m.default));
     }
+    if (showRulesFired && !RulesFiredComp) {
+      void import('./RulesFired.svelte').then((m) => (RulesFiredComp = m.default));
+    }
   });
   $effect(() => {
     if (drawerTab === 'recipes' && !RecipeListComp) {
@@ -490,6 +509,11 @@
     if (drawerTab === 'skills' && !SkillListComp) {
       void import('../components/SkillList.svelte').then(
         (m) => (SkillListComp = m.default)
+      );
+    }
+    if (drawerTab === 'rules' && !RuleListComp) {
+      void import('../components/RulesList.svelte').then(
+        (m) => (RuleListComp = m.default)
       );
     }
   });
@@ -573,7 +597,7 @@
    * entries.
    */
   const drawerTab = $derived<
-    'chats' | 'groceries' | 'recipes' | 'memories' | 'wiki' | 'skills' | 'library' | 'artifacts' | 'samskara'
+    'chats' | 'groceries' | 'recipes' | 'memories' | 'wiki' | 'skills' | 'library' | 'artifacts' | 'samskara' | 'rules'
   >(route.drawer ?? 'chats');
   // Recipe and memory search/listing state has moved to the
   // RecipeList / MemoryList sidebar components.
@@ -631,6 +655,17 @@
     }
   }
 
+  // Rules drawer tab. Same lazy-load shape as memories / skills -
+  // RulesList's $effect fires the first search via the shared
+  // `rulesStore`, but kicking it on tab-pick lets a deep-linked panel
+  // (?drawer=rules&rule=<id>) land on a non-empty listing.
+  function onPickRulesTab(): void {
+    navigate({ drawer: 'rules' }, { replace: true });
+    if (app.supabase && !rulesStore.loaded && !rulesStore.loading) {
+      void runRulesSearch(app.supabase);
+    }
+  }
+
   // Library drawer tab. Same lazy-load shape as wiki - LibraryList's $effect
   // fires the first search via the shared `documentStore`, but kicking it on
   // tab-pick lets a deep-linked panel land on a non-empty listing.
@@ -683,6 +718,15 @@
     if (!app.supabase) return;
     if (memoriesStore.loaded || memoriesStore.loading) return;
     void runMemoriesSearch(app.supabase);
+  });
+
+  // Parallel for the rules tab: the loaded-gate prevents the same
+  // zero-rules re-fire loop the memories gate above explains.
+  $effect(() => {
+    if (route.drawer !== 'rules') return;
+    if (!app.supabase) return;
+    if (rulesStore.loaded || rulesStore.loading) return;
+    void runRulesSearch(app.supabase);
   });
 
   // Parallel for the wiki tab. Same `loaded`-gate rationale - an
@@ -2339,6 +2383,17 @@
     return app.supabase.subscribeToSkillChanges(sessionUserId, emitSkillChange);
   });
 
+  // Realtime: the rules twin. The server-side rules chat tool (and
+  // another device's panel writes) reach the open Rules surfaces
+  // through this relay into the rule event bus; the panel's bus
+  // listener (listing refresh + open-rule reclassification, including
+  // the DELETE-collapses-to-history branch) hangs off the bus (see
+  // Rules.svelte).
+  $effect(() => {
+    if (!app.supabase || !sessionUserId) return;
+    return app.supabase.subscribeToRuleChanges(sessionUserId, emitRuleChange);
+  });
+
   // Realtime: the recipes leg of the same family. The recipe_* tools
   // dispatch in the venice function, so a model-driven recipe write
   // reaches the Cookbook modal and the drawer's Recipes tab through
@@ -3282,6 +3337,15 @@
       ? []
       : (contextRecallHistory.get(activeThreadId) ?? [])
   );
+
+  // Rules pill: drop the previous thread's fired payload on a thread
+  // switch. reset() tracks the now-open thread (null on the
+  // brand-new-chat screen, where the pill is absent rather than
+  // disabled) and clears the rules - each new turn's rules_fired
+  // event then repopulates it via onRulesFired below.
+  $effect(() => {
+    rulesFiredState.reset(activeThreadId);
+  });
 
   // Inverse of userRoundByMessageId: round number -> user Message row.
   // Lets the Recall modal show the user prompt that triggered each
@@ -5112,6 +5176,16 @@
               patchThread(ctx.threadId, {
                 intuition_payload: payload,
               });
+            },
+            onRulesFired: (rules) => {
+              // The priming stage spliced the rules block this turn.
+              // Publish to the pill's rune - replace, never accumulate
+              // (each turn's event clears the last). Guarded to the
+              // active thread: a background thread's fire must not
+              // light a pill describing "this turn" on a thread the
+              // user isn't looking at.
+              if (ctx.threadId !== activeThreadId) return;
+              rulesFiredState.set(ctx.threadId, rules);
             },
             onContextRecallUpdate: (payload) => {
               // Same optimistic-patch posture as onIntuitionUpdate.
@@ -7568,6 +7642,17 @@
               type="button"
               role="tab"
               class="thread grow"
+              class:active={drawerTab === 'rules'}
+              aria-selected={drawerTab === 'rules'}
+              onclick={() => onPickRulesTab()}
+              title="Rules - standing instructions for how Nak treats you, fired by semantic match"
+            >Rules</button>
+          </div>
+          <div class="row thread-row">
+            <button
+              type="button"
+              role="tab"
+              class="thread grow"
               class:active={drawerTab === 'samskara'}
               aria-selected={drawerTab === 'samskara'}
               onclick={() => onPickSamskaraTab()}
@@ -7860,6 +7945,14 @@
              main panel. onSelect mirrors the other tabs on mobile. -->
         {#if SkillListComp}
           <SkillListComp onSelect={closeDrawerOnMobile} />
+        {/if}
+      {:else if drawerTab === 'rules'}
+        <!-- Rules tab. RulesList owns the search and the
+             statement + confidence rows. Clicking a rule surfaces it
+             in the main panel. onSelect mirrors the other tabs on
+             mobile. -->
+        {#if RuleListComp}
+          <RuleListComp onSelect={closeDrawerOnMobile} />
         {/if}
       {:else if drawerTab === 'samskara'}
         <!-- Samskara diagnostics tab. SamskaraBrowseList owns the
@@ -8353,6 +8446,25 @@
           <TopBarActions {actions} menuLabel="Skills actions" />
           <div class="title-wrap">
             <span class="title-btn panel-section-label">Skills</span>
+          </div>
+        {:else if drawerTab === 'rules'}
+          <!-- Rules top-bar. One action: clear the open rule so the
+               panel returns to the changelog (the tab's default
+               history surface). Mirrors the skills tab's single
+               back action; no-op when nothing is open. -->
+          {@const actions = [
+            {
+              id: 'all-rules',
+              label: 'All rules',
+              title: 'Back to the rules changelog',
+              class: 'new-thread-mini',
+              onclick: () => navigate({ rule: null }),
+              icon: allSkillsIcon,
+            },
+          ]}
+          <TopBarActions {actions} menuLabel="Rules actions" />
+          <div class="title-wrap">
+            <span class="title-btn panel-section-label">Rules</span>
           </div>
         {:else}
           <!-- Library top-bar. The upload form lives in Library.svelte's
@@ -9761,6 +9873,16 @@
         {#if SkillsComp}
           <SkillsComp />
         {/if}
+      {:else if drawerTab === 'rules'}
+        <!-- Rules panel. Same inline-no-modal-chrome shape. The
+             sidebar RulesList shares the same `rulesStore` so a
+             search keystroke filters both surfaces. Create / edit /
+             confirm / disconfirm / delete happen inline; with no
+             selection the rules changelog is the default history
+             surface. Selecting a rule (route.rule) shows its detail. -->
+        {#if RulesComp}
+          <RulesComp />
+        {/if}
       {:else if drawerTab === 'samskara'}
         <!-- Samskara diagnostics panel. Overview is the default landing
              page (global compound summary stacked above corpus-wide
@@ -9847,6 +9969,9 @@
       history={currentContextRecallHistory}
       userMessageByRound={userMessageByRound}
     />
+  {/if}
+  {#if showRulesFired && RulesFiredComp}
+    <RulesFiredComp onClose={() => navigate({ modal: null })} />
   {/if}
   <!-- Cookbook, Memories, and Wiki now render inline in the main
        panel (drawerTab === 'recipes' / 'memories' / 'wiki') rather

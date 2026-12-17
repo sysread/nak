@@ -59,6 +59,9 @@ import * as groceryApi from './supabase/grocery';
 // delegate to these plain functions one-for-one under the same names
 // (see the class preamble for the slice pattern).
 import * as memoriesApi from './supabase/memories';
+// Rules domain slice (locutus-style per-turn rules), same delegation
+// pattern.
+import * as rulesApi from './supabase/rules';
 // Messages & attachments domain slice (message read/write, attachment
 // storage), same delegation pattern.
 import * as messagesApi from './supabase/messages';
@@ -115,6 +118,9 @@ import type {
   Memory,
   MemoryChangelogKind,
   MemoryChangelogEntry,
+  Rule,
+  RuleChangelogKind,
+  RuleChangelogEntry,
   SimilarMemory,
   MemoryRelation,
   Skill,
@@ -190,6 +196,8 @@ import type { FollowupInspectorRow } from './ui/followups-inspector';
  *                                                    -> ./supabase/memories.ts
  *   Skills                   CRUD + index listing + search
  *                                                    -> ./supabase/skills.ts
+ *   Rules                    CRUD + signals + changelog + paging
+ *                                                    -> ./supabase/rules.ts
  *   Cookbook                  recipes, versions, photos
  *                             (listIntents straggler lives here too)
  *                                                    -> ./supabase/cookbook.ts
@@ -625,6 +633,101 @@ export class SupabaseService {
 
   async deleteSkill(id: string): Promise<void> {
     return skillsApi.deleteSkill(this.client, id);
+  }
+
+  // --- Rules ------------------------------------------------------------
+  //
+  // Extracted domain slice: the implementations and their doc comments
+  // (RLS posture, the D5 near-duplicate lookup's cold-start contract,
+  // the browser-inserted changelog under insert-only RLS) live in
+  // ./supabase/rules.ts as plain functions taking the client. These
+  // methods delegate one-for-one under the same names so call sites
+  // and grep targets stay stable.
+
+  async searchRules(query: string, limit: number): Promise<Rule[]> {
+    return rulesApi.searchRules(this.client, query, limit);
+  }
+
+  async listRulesPage(opts: {
+    offset: number;
+    pageSize: number;
+  }): Promise<OffsetPage<Rule>> {
+    return rulesApi.listRulesPage(this.client, opts);
+  }
+
+  async getRuleById(id: string): Promise<Rule | null> {
+    return rulesApi.getRuleById(this.client, id);
+  }
+
+  async createRule(args: {
+    statement: string;
+    situation: string;
+    rationale: string | null;
+    lastAuthor?: 'user' | 'assistant';
+  }): Promise<Rule> {
+    return rulesApi.createRule(this.client, args);
+  }
+
+  async updateRule(
+    id: string,
+    patch: { statement?: string; situation?: string; rationale?: string | null }
+  ): Promise<Rule> {
+    return rulesApi.updateRule(this.client, id, patch);
+  }
+
+  async setRuleEnabled(id: string, enabled: boolean): Promise<Rule> {
+    return rulesApi.setRuleEnabled(this.client, id, enabled);
+  }
+
+  async deleteRule(id: string): Promise<void> {
+    return rulesApi.deleteRule(this.client, id);
+  }
+
+  async adjustRuleConfidence(
+    id: string,
+    signal: 'confirm' | 'disconfirm'
+  ): Promise<{
+    confidence: number;
+    confirm_count: number;
+    disconfirm_count: number;
+  }> {
+    return rulesApi.adjustRuleConfidence(this.client, id, signal);
+  }
+
+  async nearestRuleByStatement(
+    queryEmbedding: number[]
+  ): Promise<{ id: string; cosine: number } | null> {
+    return rulesApi.nearestRuleByStatement(this.client, queryEmbedding);
+  }
+
+  async createRuleChangelogEntry(args: {
+    rule_id: string | null;
+    kind: RuleChangelogKind;
+    statement_at_change: string;
+    message: string;
+  }): Promise<void> {
+    return rulesApi.createRuleChangelogEntry(this.client, args);
+  }
+
+  async listRulesChangelog(opts: {
+    limit?: number;
+    before?: string | null;
+  } = {}): Promise<RuleChangelogEntry[]> {
+    return rulesApi.listRulesChangelog(this.client, opts);
+  }
+
+  async searchRulesByEmbedding(
+    queryEmbedding: number[],
+    limit: number
+  ): Promise<Rule[]> {
+    return rulesApi.searchRulesByEmbedding(this.client, queryEmbedding, limit);
+  }
+
+  async searchUnembeddedRulesByText(
+    query: string,
+    limit: number
+  ): Promise<Rule[]> {
+    return rulesApi.searchUnembeddedRulesByText(this.client, query, limit);
   }
 
   // --- Cookbook --------------------------------------------------------
@@ -1665,6 +1768,10 @@ export class SupabaseService {
 
   subscribeToSkillChanges(userId: string, onChange: () => void): () => void {
     return realtimeApi.subscribeToSkillChanges(this.client, userId, onChange);
+  }
+
+  subscribeToRuleChanges(userId: string, onChange: () => void): () => void {
+    return realtimeApi.subscribeToRuleChanges(this.client, userId, onChange);
   }
 
   subscribeToRecipeChanges(userId: string, onChange: () => void): () => void {

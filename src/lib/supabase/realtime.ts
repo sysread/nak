@@ -633,6 +633,44 @@ export function subscribeToSkillChanges(
 }
 
 /**
+ * Subscribe to any change on the signed-in user's rules. The skills
+ * twin: the rules chat tool writes server-side in the venice
+ * function, where no browser event bus can reach, so this
+ * replication-stream subscription is how an open Rules panel learns
+ * a model-driven write landed. The caller (Chat.svelte) routes the
+ * notification into emitRuleChange so every rules surface refetches
+ * through the path it already had. Same coarse contract - "something
+ * changed", no row deltas. DELETE delivery rides the (id, user_id)
+ * replica-identity index (see schema.sql); without it, deletes are
+ * invisible to postgres_changes and a deleted rule lingers in an
+ * open panel until a manual refresh.
+ */
+export function subscribeToRuleChanges(
+  client: SupabaseClient,
+  userId: string,
+  onChange: () => void
+): () => void {
+  const channel = client
+    .channel(uniqueTopic(`rules:${userId}`))
+    .on(
+      'postgres_changes' as never,
+      {
+        event: '*',
+        schema: 'public',
+        table: 'rules',
+        filter: `user_id=eq.${userId}`,
+      },
+      () => {
+        onChange();
+      }
+    )
+    .subscribe();
+  return () => {
+    void client.removeChannel(channel);
+  };
+}
+
+/**
  * Subscribe to any change on the signed-in user's recipes. Third of
  * the wiki-articles / memories family: the chat-reachable recipe
  * writers (the recipe_* tools) all run server-side, so this is how

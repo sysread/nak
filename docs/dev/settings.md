@@ -60,7 +60,12 @@ landing tab move together.
   intuition model ids on the send; the server's no-model-id gate
   skips the pregame pipeline + injection, and the brain pill
   leaves the diagnostics column. Per-device until the next
-  settings fetch; see [intuition](intuition.md)), reply
+  settings fetch; see [intuition](intuition.md)), the **Rules**
+  opt-out (`profiles.settings.rulesEnabled`, default ON -
+  gates the priming fire's injection block + the fired-rules
+  pill ONLY; capture and the Rules panel work when off; read
+  server-side with `!== false` polarity, unlike intents'
+  `=== true` - see [rules](rules.md)), reply
   notifications (an opt-in
   completion notification persisted on
   `profiles.settings.notifyOnComplete`; enabling prompts for the
@@ -502,6 +507,9 @@ every update) so it's covered here rather than in its own file.
   - `intuitionEnabled`: `boolean` - default on (absent = on; the
     feature shipped always-on). Gates the browser-side intuition
     model ids; see [intuition](./intuition.md).
+  - `rulesEnabled`: `boolean` - default on (absent = on). Gates
+    the rules fire's injection block + the pill; the rules tool
+    and panel work when off; see [rules](./rules.md).
   - `systemPrompts`: `SystemPrompt[]` with `{id, name, body,
     enabledByDefault}`
   - `userName`: free-form string (1..200 chars). Absent / empty =

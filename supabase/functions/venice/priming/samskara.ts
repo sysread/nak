@@ -167,6 +167,16 @@ export async function queryFiredSamskaras(opts: {
   queryText: string;
   signal?: AbortSignal;
   log: EdgeLogger;
+  /**
+   * The D3 shared-embed hoist: a promise for THIS queryText's
+   * embedding, precomputed by the caller so one localEmbed call per
+   * turn serves both the samskara fire and the rules fire. The caller
+   * guarantees the promise embeds the same queryText - pass nothing
+   * and the internal localEmbed call runs as before (the refinement
+   * probe embeds its own composite query there... via the same param:
+   * it hoists its composite embed and shares it with the rules fire).
+   */
+  queryEmbedding?: Promise<number[] | null>;
 }): Promise<FiredSamskara[] | null> {
   const { admin, userId, apiKey, queryText, signal, log } = opts;
 
@@ -177,9 +187,11 @@ export async function queryFiredSamskaras(opts: {
   }
 
   log.debug('fire: embedding query text', { chars: trimmed.length });
-  let rawEmbedding: number[] | undefined;
+  let rawEmbedding: number[] | null | undefined;
   try {
-    rawEmbedding = await localEmbed(trimmed);
+    rawEmbedding = opts.queryEmbedding
+      ? await opts.queryEmbedding
+      : await localEmbed(trimmed);
   } catch (err) {
     log.debug('fire embed failed', err);
     return null;
@@ -278,6 +290,9 @@ export async function fireSamskaras(opts: {
   userText: string;
   signal?: AbortSignal;
   log: EdgeLogger;
+  /** The D3 shared-embed hoist - forwarded to queryFiredSamskaras.
+   * The caller guarantees the promise embeds `userText`. */
+  queryEmbedding?: Promise<number[] | null>;
 }): Promise<FireResult | null> {
   const { admin, userId, apiKey, threadId, userRound, userText, signal, log } =
     opts;
@@ -289,6 +304,7 @@ export async function fireSamskaras(opts: {
     queryText: userText,
     signal,
     log,
+    queryEmbedding: opts.queryEmbedding,
   });
   if (fired === null) return null;
 

@@ -82,6 +82,7 @@ describe('tool registry', () => {
       'followups',
       'library',
       'skills',
+      'rules',
       'images',
     ]);
   });

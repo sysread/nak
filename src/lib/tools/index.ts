@@ -91,6 +91,7 @@ import { followupsSchema } from './followups.schema';
 import { docsSchema } from './docs.schema';
 import { imageSchema } from './image.schema';
 import { skillsSchema } from './skills.schema';
+import { rulesSchema } from './rules.schema';
 
 // `serverSideTool` wraps a schema into a ToolDef whose execute() throws
 // - the browser ships catalog metadata only; every dispatch happens in
@@ -141,6 +142,7 @@ const followups = serverSideTool(followupsSchema);
 const docs = serverSideTool(docsSchema);
 const image = serverSideTool(imageSchema);
 const skillsTool = serverSideTool(skillsSchema);
+const rulesTool = serverSideTool(rulesSchema);
 
 /**
  * Always-on toolbox. The read-only surfaces every request carries.
@@ -487,6 +489,28 @@ export const skillsToolbox: Toolbox = {
 };
 
 /**
+ * Rules toolbox - the single `rules` combination tool (list / get /
+ * search / save / confirm / disconfirm / delete behind one `op`
+ * discriminator; the skills combo pattern). The sibling of skills:
+ * skills hold how a TASK is done, rules hold how Nak TREATS the
+ * user. The toolbox description carries the capture trigger (the
+ * cookingToolbox pattern): the model captures standing behavioral
+ * preferences and corrections proactively.
+ */
+export const rulesToolbox: Toolbox = {
+  name: 'rules',
+  description:
+    "Read and maintain the user's saved rules: one-line standing " +
+    'instructions for how Nak should behave with them, via the ' +
+    '`rules` tool. When the user states a standing preference for ' +
+    'how Nak should treat them, or corrects how Nak just behaved, ' +
+    'capture it with the rules tool (op=save) and say so in the ' +
+    'reply; confirm or disconfirm rules as the user upholds or ' +
+    'pushes back on them.',
+  tools: [rulesTool],
+};
+
+/**
  * The canonical ordered list of toolboxes exposed to the main chat.
  * Order is visible to the model (system-prompt catalog). Always-on
  * goes first so the model reads the read-only surfaces before the
@@ -504,6 +528,7 @@ export const TOOLBOXES: readonly Toolbox[] = [
   followupsToolbox,
   libraryToolbox,
   skillsToolbox,
+  rulesToolbox,
   imagesToolbox,
 ];
 

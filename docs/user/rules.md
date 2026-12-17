@@ -1,0 +1,77 @@
+# Rules
+
+A rule is a one-line standing instruction for how Nak should
+behave with you: "when I ask for code, lead with the diff",
+"give me the short version first", "don't call me sir". Each
+rule names the situation it applies to, and Nak applies it
+automatically whenever a message matches - no button, no
+per-chat toggle.
+
+Rules are one of Nak's knowledge surfaces, and the split is
+deliberate:
+
+- **Memory** ([Memory](./memory.md)) - facts about you and your
+  world.
+- **Skills** ([Skills](./skills.md)) - how a task is done:
+  formats, procedures, checklists.
+- **Rules** - how Nak treats you: behavior, tone, what to
+  include or avoid.
+- **Custom prompts** (Settings -> Prompts) - voice and persona
+  shaping that ride every reply wholesale.
+
+## How Nak uses rules
+
+Every message you send, Nak quietly matches your rules against
+it and attaches the ones that fit. Matched rules read as
+standing instructions for that reply. Two safeguards are built
+in:
+
+- **A rule is a default, not a cage.** If a rule conflicts
+  with something you explicitly ask for in the moment, your
+  live words win. "Normally short answers" does not stop
+  "give me the full detail this once".
+- **Nothing changes silently.** When Nak creates, updates,
+  confirms, or deletes a rule, it says so in its reply.
+
+## Nak maintains them for you
+
+Nak does not wait for you to write rules:
+
+- When you state a standing preference ("always give me the
+  short version first"), Nak captures it as a rule.
+- When you correct how Nak just behaved, Nak captures the
+  general case as a rule, not just an apology for this
+  exchange.
+- As you uphold a rule ("good, exactly like that") or push
+  back on it, Nak records the signal. Rules carry a confidence
+  that moves with that evidence; the history page shows it.
+
+## The Rules tab
+
+The **Rules** tab (the drawer, next to Chats and Skills) is
+where you browse and manage them:
+
+- **Search** - the sidebar's search box matches what a rule
+  says and where it applies. With the search empty, the list
+  pages through everything, newest first.
+- **History** - with nothing selected, the tab shows the
+  history: every create, edit, confirm, push-back, and delete,
+  newest first, each with the note explaining what happened.
+  Click an entry to open that rule.
+- **Detail** - click a rule to read its statement, the
+  situation it applies to, why it exists, its confidence, and
+  the last time it fired. From there you can edit it (a
+  one-line change note is required and lands in the history),
+  confirm or push back on it yourself, or delete it (also
+  with a note).
+- **Pause** - a rule that sometimes misfires can be disabled
+  without deleting it: disabled rules render gray, never
+  fire, and can be re-enabled any time. Deleting a rule
+  removes it for good.
+
+## The fired-rules pill
+
+When a reply was shaped by rules, a small pill appears with
+the other diagnostic indicators (bottom-right on desktop; in
+the three-dot menu on mobile). It shows how many rules
+applied to that reply; click it to see which ones.

@@ -19,6 +19,8 @@ function fullContext(): DiagnosticPillContext {
     },
     intentsEnabled: true,
     intuitionEnabled: true,
+    rulesEnabled: true,
+    rulesFired: { threadId: 't1', rules: [{ id: 'r1', statement: 'lead with the diff' }] },
   };
 }
 
@@ -32,6 +34,7 @@ describe('DIAGNOSTIC_PILLS order', () => {
       'intuition',
       'bias',
       'samskara',
+      'rules',
       'intents',
     ]);
   });
@@ -43,12 +46,13 @@ describe('DIAGNOSTIC_PILLS order', () => {
 });
 
 describe('visibleDiagnosticPills presence', () => {
-  it('shows all five when everything is present', () => {
+  it('shows all six when everything is present', () => {
     expect(idsOf(fullContext())).toEqual([
       'recall',
       'intuition',
       'bias',
       'samskara',
+      'rules',
       'intents',
     ]);
   });
@@ -62,6 +66,7 @@ describe('visibleDiagnosticPills presence', () => {
       'intuition',
       'bias',
       'samskara',
+      'rules',
       'intents',
     ]);
   });
@@ -71,6 +76,7 @@ describe('visibleDiagnosticPills presence', () => {
       'recall',
       'intuition',
       'bias',
+      'rules',
       'intents',
     ]);
   });
@@ -79,15 +85,17 @@ describe('visibleDiagnosticPills presence', () => {
     // Mirror of the samskara drop above: a hidden pill collapses its
     // slot entirely (a permanently faded pill would promise data that
     // never arrives), regardless of whether a dormant cache exists.
+    // The rules pill stays present - it is a different toggle.
     expect(idsOf({ ...fullContext(), intuitionEnabled: false })).toEqual([
       'recall',
       'bias',
       'samskara',
+      'rules',
       'intents',
     ]);
     expect(
       idsOf({ ...fullContext(), intuitionEnabled: false, intuition: null })
-    ).toEqual(['recall', 'bias', 'samskara', 'intents']);
+    ).toEqual(['recall', 'bias', 'samskara', 'rules', 'intents']);
   });
 
   it('keeps recall and intuition present even with no payload', () => {
@@ -99,6 +107,28 @@ describe('visibleDiagnosticPills presence', () => {
       'intuition'
     );
   });
+
+  it('drops the rules pill on the brand-new-chat screen', () => {
+    // threadId null = no active thread = no turn to describe. The
+    // rules pill is ABSENT there, not merely disabled - it is a
+    // per-turn diagnostic and the new-chat screen has no turn.
+    expect(
+      idsOf({
+        ...fullContext(),
+        rulesFired: { threadId: null, rules: null },
+      })
+    ).not.toContain('rules');
+  });
+
+  it('holds the rules pill slot present-but-disabled before a payload lands', () => {
+    // On an active thread the slot is held from the start (the
+    // recall-pill pattern); only the payload gates interactivity.
+    const ctx = {
+      ...fullContext(),
+      rulesFired: { threadId: 't1', rules: null },
+    };
+    expect(idsOf(ctx)).toContain('rules');
+  });
 });
 
 describe('visibleDiagnosticPills positioning', () => {
@@ -106,10 +136,11 @@ describe('visibleDiagnosticPills positioning', () => {
     const positioned = visibleDiagnosticPills(fullContext());
     // Top-to-bottom: recall (highest), ..., intents (lowest at base).
     expect(positioned.map((p) => [p.descriptor.id, p.bottom])).toEqual([
-      ['recall', '13.6rem'],
-      ['intuition', '11.1rem'],
-      ['bias', '8.6rem'],
-      ['samskara', '6.1rem'],
+      ['recall', '16.1rem'],
+      ['intuition', '13.6rem'],
+      ['bias', '11.1rem'],
+      ['samskara', '8.6rem'],
+      ['rules', '6.1rem'],
       ['intents', '3.6rem'],
     ]);
   });
@@ -122,9 +153,10 @@ describe('visibleDiagnosticPills positioning', () => {
       moodVisual: null,
     });
     expect(positioned.map((p) => [p.descriptor.id, p.bottom])).toEqual([
-      ['recall', '11.1rem'],
-      ['intuition', '8.6rem'],
-      ['bias', '6.1rem'],
+      ['recall', '13.6rem'],
+      ['intuition', '11.1rem'],
+      ['bias', '8.6rem'],
+      ['rules', '6.1rem'],
       ['intents', '3.6rem'],
     ]);
   });
@@ -132,15 +164,17 @@ describe('visibleDiagnosticPills positioning', () => {
   it('re-flushes the column when the intuition pill drops (toggle off)', () => {
     // Same collapse mechanics as the samskara case: intuition absent
     // (toggle off) drops the column one step; the samskara drop test
-    // above is the template.
+    // above is the template. The rules pill holds its slot - its
+    // toggle is a different setting.
     const positioned = visibleDiagnosticPills({
       ...fullContext(),
       intuitionEnabled: false,
     });
     expect(positioned.map((p) => [p.descriptor.id, p.bottom])).toEqual([
-      ['recall', '11.1rem'],
-      ['bias', '8.6rem'],
-      ['samskara', '6.1rem'],
+      ['recall', '13.6rem'],
+      ['bias', '11.1rem'],
+      ['samskara', '8.6rem'],
+      ['rules', '6.1rem'],
       ['intents', '3.6rem'],
     ]);
   });
@@ -201,5 +235,50 @@ describe('descriptor label/enabled logic', () => {
     };
     expect(samskara.emoji(ctx)).toBe('\u{1F4A4}');
     expect(samskara.title(ctx)).toContain('no mood data');
+  });
+
+  it('rules is disabled with no payload, enabled once the turn fires', () => {
+    const rules = byId('rules');
+    expect(
+      rules.enabled({ ...fullContext(), rulesFired: { threadId: 't1', rules: null } })
+    ).toBe(false);
+    expect(rules.enabled(fullContext())).toBe(true);
+  });
+
+  it('rules copy counts the fired set', () => {
+    const rules = byId('rules');
+    const one = fullContext();
+    const two: DiagnosticPillContext = {
+      ...fullContext(),
+      rulesFired: {
+        threadId: 't1',
+        rules: [
+          { id: 'r1', statement: 'lead with the diff' },
+          { id: 'r2', statement: 'no markdown in chat' },
+        ],
+      },
+    };
+    const none: DiagnosticPillContext = {
+      ...fullContext(),
+      rulesFired: { threadId: 't1', rules: null },
+    };
+    expect(rules.title(one)).toContain('1 rule matched');
+    expect(rules.title(two)).toContain('2 rules matched');
+    expect(rules.title(none)).toContain('nothing fired');
+  });
+
+  it('rules disabled state reads as "off in Settings", not "nothing matched"', () => {
+    // The feature has a toggle (default ON); a user who turned it off
+    // should not be told their corpus came up empty.
+    const rules = byId('rules');
+    const off: DiagnosticPillContext = {
+      ...fullContext(),
+      rulesEnabled: false,
+      rulesFired: { threadId: 't1', rules: null },
+    };
+    expect(rules.title(off)).toContain('turned off in Settings');
+    expect(rules.title({ ...fullContext(), rulesFired: { threadId: 't1', rules: null } })).not.toContain(
+      'turned off'
+    );
   });
 });

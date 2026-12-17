@@ -5,7 +5,8 @@
 The diagnostic pills are the small glance cues that open each
 background feature's diagnostics window (the features that run
 subconsciously, outside the visible conversation): **recall**,
-**intuition**, **bias**, **samskara mood**, and **intents**.
+**intuition**, **bias**, **samskara mood**, **rules**, and
+**intents**.
 They appear in a fixed top-to-bottom order on two surfaces:
 
 - **Desktop** - a vertical column floating at the bottom-right
@@ -132,6 +133,14 @@ Mobile order is plain DOM order from the same registry loop.
   (forwarded each time the samskara pipeline mints - creates -
   a mood record) and the `samskaraGetLatestFireMood` fetch
   that seeds the mood when a thread opens.
+- **Rules** ([rules.md](./rules.md)) - the per-turn payload pill:
+  present on an active thread, present-but-disabled until the
+  turn's `rules_fired` event arrives (no cache - "no event" means
+  nothing fired, never faked by a drifted payload, which the
+  decode coercer drops). The `rulesEnabled: false` state reads
+  "turned off in Settings" in the tooltip. The single data owner
+  is the `rulesFiredState` rune; this is a pure reader like the
+  mood above.
 - **Intents / follow-ups** ([in-progress/intents.md](./in-progress/intents.md),
   [followups.md](./followups.md)) - always-present pill, glyph a
   seedling (the working-intentions entry);
