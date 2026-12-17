@@ -19,15 +19,40 @@
 //      and bucket definitions that pg_dump excludes).
 //   7. Upload storage objects to each bucket.
 //   8. Clean up the temp directory.
+//   9. Vault secrets: the pg_cron fleet reads two vault secrets at
+//      dispatch time (project_url, service_role_key) that pg_dump does
+//      not carry. Walks the operator through re-seeding any that are
+//      missing so the fleet works on its first tick. Skippable.
 //
 // Post-restore: redeploy edge functions with `mise run functions-deploy`.
-// Auth config (email templates, provider settings) is not in the backup
-// and must be reconfigured in the Supabase dashboard if needed.
+// Auth config rides in the archive as auth-config.json (linked backups)
+// but is not applied automatically - re-apply via the dashboard or the
+// Management API if the restored project needs the source project's
+// email templates / provider settings.
+//
+// Vault-seed env vars (non-interactive use; the same pattern as
+// NAK_TARGET / NAK_BACKUP):
+//   NAK_VAULT_ENABLE=1            enable supabase_vault without asking
+//                                 (only relevant when it is not installed)
+//   NAK_VAULT_PROJECT_URL         value for the project_url secret
+//   NAK_VAULT_SERVICE_ROLE_KEY    value for the service_role_key secret
+// Values passed via env are never echoed; interactive entry is muted
+// (no echo) as well. Secret values are never printed anywhere.
 import { readdirSync, rmSync, existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { runInherit, runCapture, which } from './lib/shell.mjs';
-import { banner, step, info, ok, warn, bail, confirm, style } from './lib/ui.mjs';
+import { banner, step, info, ok, warn, bail, confirm, ask, hint, style } from './lib/ui.mjs';
 import { gumAvailable, gumChoose } from './lib/gum.mjs';
+import { runSql } from './lib/supabase.mjs';
+import { loadState } from './lib/state-file.mjs';
+import {
+  VAULT_SECRETS,
+  vaultSecretsPresentSql,
+  seedVaultSecretsSql,
+  parseSecretNames,
+  parseVerifiedNames,
+  verifySecretsSql,
+} from './lib/vault-secrets.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
 const BACKUPS_DIR = join(REPO_ROOT, 'backups');
@@ -43,6 +68,157 @@ if (target !== 'local' && target !== 'linked') {
 }
 const targetFlag = `--${target}`;
 const targetLabel = target === 'linked' ? 'LINKED CLOUD PROJECT' : 'local stack';
+
+// ---------------------------------------------------------------------------
+// Vault secrets for the pg_cron fleet.
+//
+// The dispatch functions in supabase/schema.sql (every cron-driven sweep)
+// read exactly two vault secrets by name at POST time and send them over
+// pg_net. The vault schema is extension-owned, so pg_dump never carries
+// its rows: every restore starts with an empty vault and a silent fleet
+// (the dispatchers no-op until both secrets exist). Names and purposes
+// live in scripts/lib/vault-secrets.mjs along with the SQL builders and
+// result parsers; values are collected muted (no echo) or read from env
+// and are never printed, logged, or written anywhere.
+// ---------------------------------------------------------------------------
+
+// Run one SQL statement (or batch) against the restored target. Secrets
+// reach psql through stdin (never argv, which `ps` exposes) and the
+// Management API through its HTTPS body; nothing lands on disk.
+async function pgQuery(sql) {
+  if (target === 'local') {
+    const res = await runCapture('psql', [
+      '-h', '127.0.0.1', '-p', '54322', '-U', 'postgres',
+      '-X', '-q', '-tA', '-v', 'ON_ERROR_STOP=1', '-f', '-',
+    ], { env: { ...process.env, PGPASSWORD: 'postgres' }, input: sql });
+    return { ok: res.code === 0, stdout: res.stdout, stderr: res.stderr };
+  }
+  try {
+    const ref =
+      process.env.SUPABASE_PROJECT_REF?.trim() ||
+      (await loadState())?.supabase?.projectRef;
+    if (!ref) {
+      return { ok: false, stdout: '', stderr: 'no project ref (SUPABASE_PROJECT_REF or .nak/state.json)' };
+    }
+    const rows = await runSql(ref, sql);
+    return { ok: true, stdout: rows, stderr: '' };
+  } catch (err) {
+    return { ok: false, stdout: '', stderr: String(err.message ?? err) };
+  }
+}
+
+const PRESENCE_SQL = vaultSecretsPresentSql();
+
+// Returns true when the step is complete (seeded or nothing to do), false
+// when it was skipped (operator choice or missing input). Never fatal:
+// the restore itself already succeeded by the time this runs.
+async function runVaultSeedStep() {
+  let presence = await pgQuery(PRESENCE_SQL);
+  if (!presence.ok && /vault/i.test(presence.stderr)) {
+    // vault not installed: hosted projects ship with supabase_vault
+    // enabled, so this is normally a local-stack state (where the cron
+    // shim drives the fleet instead). Enabling it is a real state
+    // change, so it defaults to no and needs a TTY or NAK_VAULT_ENABLE.
+    info('supabase_vault is not installed on this target');
+    info('The pg_cron fleet no-ops until vault exists and the secrets are seeded');
+    const enable =
+      process.env.NAK_VAULT_ENABLE === '1' ||
+      (process.stdin.isTTY && (await confirm('Enable supabase_vault and seed the cron secrets?', { default: false })));
+    if (!enable) {
+      hint('Skip is fine: seed later via `mise run supabase-init` or the Supabase dashboard');
+      return false;
+    }
+    presence = await pgQuery('create extension if not exists supabase_vault;\nselect vault.create_extension();');
+    if (!presence.ok) {
+      warn(`Could not enable supabase_vault (non-fatal): ${presence.stderr.trim().slice(0, 200)}`);
+      return false;
+    }
+    ok('supabase_vault enabled');
+    presence = await pgQuery(PRESENCE_SQL);
+    if (!presence.ok) {
+      warn(`Could not inspect vault secrets (non-fatal): ${presence.stderr.trim().slice(0, 200)}`);
+      return false;
+    }
+  } else if (!presence.ok) {
+    warn(`Could not inspect vault secrets (non-fatal): ${presence.stderr.trim().slice(0, 200)}`);
+    hint('Seed by hand if needed: vault.secrets names "project_url" and "service_role_key" (see mise run supabase-init)');
+    return false;
+  }
+
+  const existing = parseSecretNames(presence);
+  const missing = VAULT_SECRETS.filter((s) => !existing.has(s.name));
+  if (missing.length === 0) {
+    ok(`Vault secrets present: ${VAULT_SECRETS.map((s) => s.name).join(', ')}`);
+    return true;
+  }
+
+  // Explain what is missing (names + purposes only) before asking.
+  warn(`Vault secrets missing after restore: ${missing.map((s) => s.name).join(', ')}`);
+  for (const s of missing) info(`${s.name} - ${s.purpose}`);
+
+  const envUrl = process.env.NAK_VAULT_PROJECT_URL?.trim();
+  const envKey = process.env.NAK_VAULT_SERVICE_ROLE_KEY?.trim();
+  const needPrompt = missing.some((s) => (s.name === 'project_url' ? !envUrl : !envKey));
+  if (needPrompt && !process.stdin.isTTY) {
+    info('Non-interactive session: skipping the vault-seed walk');
+    hint('Re-run with NAK_VAULT_PROJECT_URL and NAK_VAULT_SERVICE_ROLE_KEY set, or seed via `mise run supabase-init`');
+    return false;
+  }
+  if (needPrompt && !(await confirm('Seed the missing vault secrets now?', { default: true }))) {
+    hint('Skip is fine: seed later via `mise run supabase-init` or the Supabase dashboard');
+    return false;
+  }
+
+  // Collect values. Env-provided values win (never echoed); prompts are
+  // muted via ui.mjs askSecret (readline output points at a sink, so
+  // even asterisks never reach the terminal).
+  const values = {};
+  for (const s of missing) {
+    const envName =
+      s.name === 'project_url' ? 'NAK_VAULT_PROJECT_URL' : 'NAK_VAULT_SERVICE_ROLE_KEY';
+    const fromEnv = envName === 'NAK_VAULT_PROJECT_URL' ? envUrl : envKey;
+    if (fromEnv) {
+      values[s.name] = fromEnv;
+      continue;
+    }
+    if (s.name === 'service_role_key') {
+      values[s.name] = (
+        await ask(
+          `Paste the ${s.name} value (input is hidden)`,
+          { secret: true }
+        )
+      ).trim();
+    } else {
+      values[s.name] = (
+        await ask(`Enter the ${s.name} (${s.purpose})`, {
+          default: target === 'local' ? s.localDefault : '',
+        })
+      ).trim();
+    }
+  }
+  const empties = VAULT_SECRETS.filter((s) => missing.includes(s) && !values[s.name]);
+  if (empties.length > 0) {
+    warn(`No value entered for: ${empties.map((s) => s.name).join(', ')} - nothing seeded`);
+    return false;
+  }
+
+  const seeded = await pgQuery(seedVaultSecretsSql(values));
+  if (!seeded.ok) {
+    warn(`Vault seed failed (non-fatal): ${seeded.stderr.trim().slice(0, 200)}`);
+    hint('Seed by hand if needed: vault.secrets names "project_url" and "service_role_key" (see mise run supabase-init)');
+    return false;
+  }
+
+  // Verify by presence and decryptability, never by value. A positive
+  // length from vault.decrypted_secrets means the secret is readable.
+  const check = await pgQuery(verifySecretsSql());
+  if (check.ok && parseVerifiedNames(check).length === missing.length) {
+    ok(`Vault secrets seeded: ${missing.map((s) => s.name).join(', ')}`);
+    return true;
+  }
+  warn('Vault seed ran but verification could not confirm every secret (non-fatal)');
+  return false;
+}
 
 banner(`Nak — restore (${targetLabel})`);
 
@@ -355,10 +531,15 @@ step(8, 'Cleaning up');
   ok('Temp files removed');
 }
 
+// --- Step 9: Vault secrets (pg_cron fleet) ---
+step(9, 'Vault secrets (pg_cron fleet)');
+await runVaultSeedStep();
+
 console.log(`\n${style.green('Restore complete.')}`);
 console.log(style.dim('  Next steps:'));
 console.log(style.dim('  - Redeploy edge functions:  mise run functions-deploy'));
 console.log(style.dim('  - For local dev:             mise run dev-start'));
 if (target === 'linked') {
-  console.log(style.dim('  - Verify auth config in the Supabase dashboard (email templates, providers)'));
+  console.log(style.dim('  - Auth config is in the backup archive (auth-config.json), not auto-applied;'));
+  console.log(style.dim('    re-apply via the dashboard or Management API if the project needs it'));
 }

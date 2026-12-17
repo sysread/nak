@@ -20,16 +20,29 @@
 //   storage/    — one subdirectory per bucket, downloaded via
 //   `supabase storage cp -r`. Bucket names are discovered at backup
 //   time by listing the running instance.
+//   auth-config.json — the project's auth configuration (email
+//   templates, provider settings, redirect URLs, SMTP host/user) via
+//   the Management API. pg_dump does not capture any of it, and
+//   without this file a restored project cannot rebuild its auth.
+//   Linked projects only: the local stack has no Management API
+//   representation (its auth settings come from supabase/config.toml
+//   in the repo). Write-only secret fields (SMTP password, provider
+//   secrets) are redacted before writing; see redactAuthConfig.
 //   manifest.json — metadata for verification (timestamp, target, sizes,
 //   bucket list).
 //
 // What is NOT backed up (redeploy from the repo instead):
 //   - Edge functions (mise run functions-deploy)
-//   - Auth config (email templates, provider settings — dashboard only)
+//   - Vault secrets (project_url, service_role_key — the pg_cron fleet
+//   re-seeds these on restore; see scripts/restore.mjs step 9)
 import { mkdirSync, writeFileSync, copyFileSync, existsSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { runCapture, which } from './lib/shell.mjs';
 import { banner, step, info, ok, warn, bail, style } from './lib/ui.mjs';
+import { getAuthConfig } from './lib/supabase.mjs';
+import { loadState } from './lib/state-file.mjs';
+import { redactAuthConfig } from './lib/auth-config.mjs';
+import { parseBucketList } from './lib/storage-buckets.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
 const BACKUPS_DIR = join(REPO_ROOT, 'backups');
@@ -48,15 +61,10 @@ async function listBuckets(targetFlag) {
       stderr.trim().slice(0, 300) || 'Is the Supabase stack running?',
     );
   }
-  // Output is one bucket name per line with a trailing slash:
-  //   attachments/
-  //   recipe-images/
-  // Strip the slash and filter blank lines.
-  return stdout
-    .trim()
-    .split('\n')
-    .map((l) => l.trim().replace(/\/$/, ''))
-    .filter(Boolean);
+  // Output shape is parsed by parseBucketList (scripts/lib/
+  // storage-buckets.mjs): one bucket name per line on some CLI
+  // versions, a JSON blob on others.
+  return parseBucketList(stdout);
 }
 
 const target = (process.env.NAK_TARGET || 'local').trim();
@@ -65,6 +73,15 @@ if (target !== 'local' && target !== 'linked') {
 }
 const targetFlag = `--${target}`;
 const targetLabel = target === 'linked' ? 'linked cloud project' : 'local stack';
+
+// Resolve the linked project's ref the same way the wizard does: env
+// first, then .nak/state.json. Used for the auth-config export.
+async function resolveLinkedRef() {
+  const envRef = process.env.SUPABASE_PROJECT_REF?.trim();
+  if (envRef) return envRef;
+  const state = await loadState();
+  return state?.supabase?.projectRef ?? null;
+}
 
 banner(`Nak — backup (${targetLabel})`);
 
@@ -186,8 +203,32 @@ info(`Discovered ${buckets.length} bucket${buckets.length === 1 ? '' : 's'}: ${b
   }
 }
 
-// --- Step 5: Write manifest ---
-step(5, 'Writing manifest');
+// --- Step 5: Export auth config (linked only) ---
+let authConfigInfo = null;
+if (target === 'local') {
+  step(5, 'Auth config export (linked projects only)');
+  info('Local stack: auth settings live in supabase/config.toml in the repo, nothing to export');
+} else {
+  step(5, 'Exporting auth config');
+  const ref = await resolveLinkedRef();
+  if (!ref) {
+    warn('No project ref found (SUPABASE_PROJECT_REF or .nak/state.json) - auth config not exported');
+  } else {
+    try {
+      const config = await getAuthConfig(ref);
+      const { clean, dropped } = redactAuthConfig(config);
+      writeFileSync(join(workDir, 'auth-config.json'), JSON.stringify(clean, null, 2));
+      authConfigInfo = { file: 'auth-config.json', redacted: dropped };
+      ok(`Auth config exported${dropped.length ? ` (${dropped.length} secret field${dropped.length === 1 ? '' : 's'} redacted by name)` : ''}`);
+    } catch (err) {
+      // Non-fatal: a backup without auth config is still worth having.
+      warn(`Auth config export failed (non-fatal): ${String(err.message).slice(0, 200)}`);
+    }
+  }
+}
+
+// --- Step 6: Write manifest ---
+step(6, 'Writing manifest');
 {
   const manifest = {
     timestamp: ts,
@@ -198,20 +239,23 @@ step(5, 'Writing manifest');
       schema: 'schema.sql',
       data: 'data.sql',
       storageSchema: existsSync(join(workDir, 'storage.sql')) ? 'storage.sql' : null,
+      authConfig: authConfigInfo,
     },
   };
   writeFileSync(join(workDir, 'manifest.json'), JSON.stringify(manifest, null, 2));
   ok('Manifest written');
 }
 
-// --- Step 6: Archive ---
-step(6, 'Creating tar.gz archive');
+// --- Step 7: Archive ---
+step(7, 'Creating tar.gz archive');
 {
-  info(`tar -czf ${ts}.tar.gz`);
+  info(`tar -czf ${ts}-${target}.tar.gz`);
   const { code, stderr } = await runCapture('tar', [
     '-czf', archivePath,
     '-C', BACKUPS_DIR,
-    ts,
+    // The directory on disk is <ts>-<target> (see workDir above); tar
+    // must archive the suffixed name.
+    `${ts}-${target}`,
   ]);
   if (code !== 0) {
     bail(`tar failed (exit ${code})`, stderr.slice(0, 500));

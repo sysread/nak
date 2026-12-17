@@ -17,13 +17,24 @@ export function runInherit(cmd, args, opts = {}) {
 /**
  * Run a command and capture stdout/stderr. Resolves with { stdout, stderr, code }.
  * Never throws on non-zero exit; callers decide what to do.
+ *
+ * opts.input, when set, is fed to the child's stdin and the stream is
+ * closed. This is how secret-carrying SQL reaches psql without ever
+ * appearing in argv (visible in `ps`) or on disk.
  */
 export function runCapture(cmd, args, opts = {}) {
   return new Promise((resolve, reject) => {
+    const { input, ...spawnOpts } = opts;
     const child = spawn(cmd, args, {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      ...opts,
+      stdio: [typeof input === 'string' ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+      ...spawnOpts,
     });
+    if (typeof input === 'string') {
+      // EPIPE races the child's exit (it may quit before draining);
+      // that only means the tail was unread, so swallow the error.
+      child.stdin.on('error', () => {});
+      child.stdin.end(input);
+    }
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (d) => (stdout += d.toString()));
