@@ -21,7 +21,7 @@
 // unattended and relies on the refresh token this flow stores.
 import { existsSync, readFileSync, mkdirSync, chmodSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { runCapture, which } from './lib/shell.mjs';
+import { runCapture, runCaptureStdout, which } from './lib/shell.mjs';
 import { banner, step, info, ok, warn, bail, style } from './lib/ui.mjs';
 import {
   remoteName,
@@ -71,14 +71,18 @@ if (configured.configured) {
   info('Starting the pCloud OAuth flow - your browser will open');
   info('(rclone bundled client id: no app registration, no password)');
   try {
-    // Captured, NOT inherited: rclone ends a successful config
-    // create by printing the remote config to stdout, token
-    // included (observed live 2026-12-17). The browser still opens
-    // on its own; only the URL notices get captured, so they are
-    // re-printed redacted on failure.
-    const res = await runCapture(rcloneBin(), ['config', 'create', remote, 'pcloud']);
+    // Captured stdout, inherited stderr: rclone dumps the resulting
+    // remote config - OAuth token included - to stdout (observed
+    // live 2026-12-17; --log-level ERROR does not suppress it), so
+    // stdout must never reach the terminal. The OAuth notices,
+    // including the "open this URL if the browser did not" fallback
+    // link, go to stderr and stay visible; the browser
+    // auto-open is not guaranteed under a piped stdout (observed:
+    // the tab only opened under inherited stdio), so the fallback
+    // link is the operator's safety net.
+    const res = await runCaptureStdout(rcloneBin(), ['config', 'create', remote, 'pcloud']);
     if (res.code !== 0) {
-      bail(`OAuth flow failed (rclone exit ${res.code})`, redactRcloneSecrets(res.stderr).trim().slice(0, 300) || 'Re-run: mise run backup --auth');
+      bail(`OAuth flow failed (rclone exit ${res.code})`, 'Re-run: mise run backup --auth');
     }
   } catch (err) {
     bail(`OAuth flow failed: ${String(err.message ?? err).slice(0, 200)}`, 'Re-run: mise run backup --auth');
@@ -97,11 +101,21 @@ if (!verification.ok && verification.aboutError) {
     warn(`Verification failed: ${verification.aboutError}`);
     info('Re-running the OAuth flow (token likely expired past refresh)');
     try {
-      // Captured like config create: reconnect also prints the
-      // resulting config with its token on success.
-      const res = await runCapture(rcloneBin(), ['config', 'reconnect', `${remote}:`]);
+      // config reconnect asks an interactive y/n on stdin - under
+      // captured stdio that read hits EOF and dies (observed live
+      // 2026-12-17 after Jeff revoked the pCloud token). config
+      // create never asks, so re-auth = delete the remote (its
+      // token is dead anyway) and re-create through the proven
+      // browser flow.
+      const del = await runCapture(rcloneBin(), ['config', 'delete', remote]);
+      if (del.code !== 0) {
+        bail('Re-auth failed: could not delete the stale remote', redactRcloneSecrets(del.stderr).trim().slice(0, 300));
+      }
+      // Same split-stream runner as the fresh create: stdout is the
+      // token dump (never shown), stderr carries the fallback URL.
+      const res = await runCaptureStdout(rcloneBin(), ['config', 'create', remote, 'pcloud']);
       if (res.code !== 0) {
-        bail(`Re-auth failed (rclone exit ${res.code})`, redactRcloneSecrets(res.stderr).trim().slice(0, 300));
+        bail(`Re-auth failed (rclone exit ${res.code})`, 'Re-run: mise run backup --auth');
       }
     } catch (err) {
       bail(`Re-auth failed: ${String(err.message ?? err).slice(0, 200)}`);

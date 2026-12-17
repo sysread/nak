@@ -48,3 +48,27 @@ export async function which(bin) {
   const res = await runCapture(process.platform === 'win32' ? 'where' : 'which', [bin]);
   return res.code === 0 ? res.stdout.trim().split('\n')[0] : null;
 }
+
+/**
+ * Capture STDOUT only; stderr passes through to the terminal.
+ *
+ * Built for rclone's OAuth commands: `config create` prints the
+ * resulting remote config to stdout with the access token in it
+ * (never show that), while the OAuth notices - including the
+ * "open this URL if your browser did not" fallback link - go to
+ * stderr and must stay visible. rclone also only auto-opens the
+ * browser when its stdout looks like a terminal, so a fully
+ * captured run hides the URL AND never opens the tab (observed
+ * live 2026-12-17): with stderr inherited the operator at least
+ * gets the link to click by hand. Resolves with
+ * { stdout, stderr: '', code }.
+ */
+export function runCaptureStdout(cmd, args, opts = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'inherit'], ...opts });
+    let stdout = '';
+    child.stdout.on('data', (d) => (stdout += d.toString()));
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ stdout, stderr: '', code }));
+  });
+}
