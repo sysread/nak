@@ -4,7 +4,7 @@
 //   mise run restore --help                full help (source picker, target
 //                                          precedence, non-interactive env)
 //
-// Target selection (same as backup; --local/--linked flag beats
+// Target selection (same as backup; --local/--prod flag beats
 // NAK_TARGET, which beats the local default - see
 // scripts/lib/target.mjs):
 //   local  (default) - the local Supabase stack. Wipes and
@@ -93,7 +93,7 @@ const args = process.argv.slice(2);
 // non-interactive env forms, and where archives live.
 const HELP = `mise run restore - restore a Supabase project from a backup archive
 
-Usage: mise run restore [--local | --linked]
+Usage: mise run restore [--local | --prod]
 
 Backup source (picked first):
   LOCAL    The backups/ folder in the repo root (the plain
@@ -106,13 +106,13 @@ Backup source (picked first):
 
 Backup target (at most one):
   --local    The local dev stack: wiped and restarted, then restored.
-  --linked   The linked cloud project: DANGEROUS. Drops the public
+  --prod     The linked cloud project: DANGEROUS. Drops the public
              schema and truncates auth.users before applying the
              backup; requires explicit confirmation.
-  Precedence: --local/--linked flag beats the NAK_TARGET env var,
-  which beats the default (local). The same target-suffix rule
-  filters both source listings, so a linked archive can never be
-  restored to local and vice versa.
+  Precedence: --local/--prod flag beats the NAK_TARGET env var
+  (local | linked), which beats the default (local). The same
+  target-suffix rule filters both source listings, so a linked
+  archive can never be restored to local and vice versa.
 
 Non-interactive (skips the pickers):
   NAK_BACKUP_SOURCE=local|pcloud   pick the source
@@ -128,8 +128,15 @@ if (args.includes('--help') || args.includes('-h')) {
   process.exit(0);
 }
 
+// --linked was retired one day after it shipped: reject it loudly so
+// muscle memory (and old notes) get the new name, instead of walking
+// into the picker. NAK_TARGET=linked is unchanged.
+if (args.includes('--linked')) {
+  bail('--linked was renamed to --prod', 'Use --prod (same behavior: targets the linked cloud project). NAK_TARGET=linked is unchanged.');
+}
+
 // Flags reach us two ways (same as scripts/backup-cli.mjs): through
-// mise, the task's usage spec makes mise consume --local/--linked -
+// mise, the task's usage spec makes mise consume --local/--prod -
 // argv stays empty and each arrives as a usage_* env var; directly,
 // argv is the only source. Collect from both and rebuild argv so
 // resolveTarget below sees the effective flags either way - and the
@@ -139,7 +146,7 @@ const flagGiven = (name, envName) =>
   args.includes(name) || process.env[envName] === 'true';
 const flags = [
   ['--local', 'usage_local'],
-  ['--linked', 'usage_linked'],
+  ['--prod', 'usage_prod'],
 ]
   .filter(([name, envName]) => flagGiven(name, envName))
   .map(([name]) => name);

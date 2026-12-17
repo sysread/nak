@@ -2,7 +2,7 @@
 // mise run backup — dump the database (schema + data) and download all
 // storage objects into a timestamped tar.gz under backups/.
 //
-// Target selection (--local/--linked flag, else NAK_TARGET, else
+// Target selection (--local/--prod flag, else NAK_TARGET, else
 // local; see scripts/lib/target.mjs for the precedence):
 //   local  (default) - the local Supabase stack from mise run
 //   dev-start. The stack must be running.

@@ -6,7 +6,7 @@
 //                                         create the age keypair when missing
 //   mise run backup --push                run the plain backup, then encrypt and
 //                                         upload the archive to pCloud
-//   mise run backup [--push] --local|--linked
+//   mise run backup [--push] --local|--prod
 //                                         pick the target instead of NAK_TARGET
 //   mise run backup --help                full help (this file), exit 0
 //
@@ -28,11 +28,11 @@
 // directly, argv is the only source. We collect from both and then
 // rebuild argv with the effective flags, so the target-aware
 // sub-scripts (scripts/lib/target.mjs resolveTarget) see them either
-// way - and the target echo still credits "--linked flag" instead of
+// way - and the target echo still credits "--prod flag" instead of
 // naming a NAK_TARGET that was never set.
 //
 // NAK_TARGET still works (env beats the local default; an explicit
-// --local/--linked flag beats the env). The target is resolved,
+// --local/--prod flag beats the env). The target is resolved,
 // echoed, and validated in the target-aware sub-scripts
 // (scripts/lib/target.mjs) - not here: --auth never touches a target,
 // so an invalid NAK_TARGET must not block it.
@@ -45,7 +45,7 @@ const args = process.argv.slice(2);
 // where archives live.
 const HELP = `mise run backup - back up the Supabase database and storage objects
 
-Usage: mise run backup [--auth | --push] [--local | --linked]
+Usage: mise run backup [--auth | --push] [--local | --prod]
 
 Commands (at most one):
   (none)     Back up now: schema, data, and storage objects into an
@@ -57,9 +57,9 @@ Commands (at most one):
 
 Backup target (at most one):
   --local    The local dev stack
-  --linked   The linked cloud project
-  Precedence: --local/--linked flag beats the NAK_TARGET env var,
-  which beats the default (local).
+  --prod     The linked cloud project
+  Precedence: --local/--prod flag beats the NAK_TARGET env var
+  (local | linked), which beats the default (local).
 
 Archives live in backups/ locally and, once pushed, on the
 pcloud:nak-backups remote.
@@ -76,6 +76,13 @@ if (args.includes('--help') || args.includes('-h')) {
   process.exit(0);
 }
 
+// --linked was retired one day after it shipped: reject it loudly so
+// muscle memory (and old notes) get the new name, instead of the
+// generic "unknown arguments" bail. NAK_TARGET=linked is unchanged.
+if (args.includes('--linked')) {
+  bail('--linked was renamed to --prod', 'Use --prod (same behavior: targets the linked cloud project). NAK_TARGET=linked is unchanged.');
+}
+
 // Collect the effective flags from both sources (see header).
 const flagGiven = (name, envName) =>
   args.includes(name) || process.env[envName] === 'true';
@@ -83,7 +90,7 @@ const flags = [
   ['--auth', 'usage_auth'],
   ['--push', 'usage_push'],
   ['--local', 'usage_local'],
-  ['--linked', 'usage_linked'],
+  ['--prod', 'usage_prod'],
 ]
   .filter(([name, envName]) => flagGiven(name, envName))
   .map(([name]) => name);
@@ -92,11 +99,11 @@ const flags = [
 process.argv = [process.argv[0], process.argv[1], ...flags];
 
 const subcommands = flags.filter((f) => f === '--auth' || f === '--push');
-const targetFlags = flags.filter((f) => f === '--local' || f === '--linked');
+const targetFlags = flags.filter((f) => f === '--local' || f === '--prod');
 const usage =
-  'Usage: mise run backup [--auth | --push] [--local | --linked]  ' +
+  'Usage: mise run backup [--auth | --push] [--local | --prod]  ' +
   '(--auth links and verifies pCloud access, --push backs up and uploads, ' +
-  '--local/--linked pick the backup target)';
+  '--local/--prod pick the backup target)';
 
 // Conflicting target flags are left to the sub-script's resolveTarget,
 // which bails with the accurate "Conflicting target flags" message and

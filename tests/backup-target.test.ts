@@ -38,7 +38,7 @@ describe('resolveTarget (precedence: flag > env > default)', () => {
   });
 
   it('a flag beats the env, without error', () => {
-    expect(resolveTarget({ argv: ['--linked'], env: { NAK_TARGET: 'local' } })).toEqual({
+    expect(resolveTarget({ argv: ['--prod'], env: { NAK_TARGET: 'local' } })).toEqual({
       ok: true, target: 'linked', source: 'flag', envValue: 'local',
     });
     expect(resolveTarget({ argv: ['--local'], env: { NAK_TARGET: 'linked' } })).toEqual({
@@ -47,7 +47,7 @@ describe('resolveTarget (precedence: flag > env > default)', () => {
   });
 
   it('a flag even beats an invalid env (the echo names it instead of an error)', () => {
-    expect(resolveTarget({ argv: ['--linked'], env: { NAK_TARGET: 'prod' } })).toEqual({
+    expect(resolveTarget({ argv: ['--prod'], env: { NAK_TARGET: 'prod' } })).toEqual({
       ok: true, target: 'linked', source: 'flag', envValue: 'prod',
     });
   });
@@ -59,15 +59,15 @@ describe('resolveTarget (precedence: flag > env > default)', () => {
   });
 
   it('conflicting flags reject loudly in either order', () => {
-    for (const argv of [['--local', '--linked'], ['--linked', '--local']]) {
+    for (const argv of [['--local', '--prod'], ['--prod', '--local']]) {
       const parsed = resolveTarget({ argv, env: {} });
       expect(parsed.ok).toBe(false);
-      expect(parsed.message).toMatch(/^Conflicting target flags: --(local|linked) --(local|linked)$/);
+      expect(parsed.message).toMatch(/^Conflicting target flags: --(local|prod) --(local|prod)$/);
     }
   });
 
   it('ignores non-target argv (the dispatcher owns --auth/--push)', () => {
-    expect(resolveTarget({ argv: ['--push', '--linked'], env: {} })).toEqual({
+    expect(resolveTarget({ argv: ['--push', '--prod'], env: {} })).toEqual({
       ok: true, target: 'linked', source: 'flag', envValue: '',
     });
   });
@@ -82,7 +82,7 @@ describe('resolveTarget (precedence: flag > env > default)', () => {
 describe('targetStatusLine (the early echo names the SOURCE)', () => {
   it('default', () => {
     expect(targetStatusLine({ target: 'local', source: 'default', envValue: '' })).toBe(
-      'target: local (default; --linked or NAK_TARGET=linked selects the cloud project)',
+      'target: local (default; --prod or NAK_TARGET=linked selects the cloud project)',
     );
   });
 
@@ -97,42 +97,63 @@ describe('targetStatusLine (the early echo names the SOURCE)', () => {
 
   it('flag', () => {
     expect(targetStatusLine({ target: 'linked', source: 'flag', envValue: '' })).toBe(
-      'target: linked (from --linked flag)',
+      'target: linked (from --prod flag)',
     );
   });
 
   it('a flag overriding the env says so (the anti-silence rule)', () => {
     expect(targetStatusLine({ target: 'linked', source: 'flag', envValue: 'local' })).toBe(
-      'target: linked (from --linked flag; overriding NAK_TARGET=local)',
+      'target: linked (from --prod flag; overriding NAK_TARGET=local)',
     );
   });
 
   it('a flag with an agreeing env does not cry override', () => {
     expect(targetStatusLine({ target: 'linked', source: 'flag', envValue: 'linked' })).toBe(
-      'target: linked (from --linked flag)',
+      'target: linked (from --prod flag)',
     );
   });
 });
 
 describe('the CLI surface (spawned; only pre-work bails, no stack or network)', () => {
   it('restore reads the target flags: a conflicting pair bails before any work', () => {
-    const run = spawnSync(process.execPath, ['scripts/restore.mjs', '--local', '--linked'], {
+    const run = spawnSync(process.execPath, ['scripts/restore.mjs', '--local', '--prod'], {
       cwd: REPO_ROOT,
       encoding: 'utf8',
       timeout: 30_000,
     });
     expect(run.status).toBe(1);
-    expect(run.stdout).toMatch(/Conflicting target flags: --local --linked/);
+    expect(run.stdout).toMatch(/Conflicting target flags: --local --prod/);
   });
 
   it('the dispatcher rejects a target flag on --auth loudly', () => {
-    const run = spawnSync(process.execPath, ['scripts/backup-cli.mjs', '--auth', '--linked'], {
+    const run = spawnSync(process.execPath, ['scripts/backup-cli.mjs', '--auth', '--prod'], {
       cwd: REPO_ROOT,
       encoding: 'utf8',
       timeout: 30_000,
     });
     expect(run.status).toBe(1);
     expect(run.stdout).toMatch(/Target flags do not apply to --auth/);
+  });
+
+  it('the dispatcher rejects the retired --linked with the rename message', () => {
+    const run = spawnSync(process.execPath, ['scripts/backup-cli.mjs', '--linked'], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+      timeout: 30_000,
+    });
+    expect(run.status).toBe(1);
+    expect(run.stdout).toMatch(/--linked was renamed to --prod/);
+    expect(run.stdout).toMatch(/NAK_TARGET=linked is unchanged/);
+  });
+
+  it('restore rejects the retired --linked with the rename message', () => {
+    const run = spawnSync(process.execPath, ['scripts/restore.mjs', '--linked'], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+      timeout: 30_000,
+    });
+    expect(run.status).toBe(1);
+    expect(run.stdout).toMatch(/--linked was renamed to --prod/);
   });
 
   it('--help exits 0 and prints the usage, naming all four flags', () => {
@@ -143,7 +164,7 @@ describe('the CLI surface (spawned; only pre-work bails, no stack or network)', 
     });
     expect(run.status).toBe(0);
     expect(run.stdout).toMatch(/Usage: mise run backup/);
-    for (const flag of ['--auth', '--push', '--local', '--linked']) {
+    for (const flag of ['--auth', '--push', '--local', '--prod']) {
       expect(run.stdout).toContain(flag);
     }
   });
@@ -172,13 +193,13 @@ describe('the CLI surface (spawned; only pre-work bails, no stack or network)', 
   });
 
   it('conflicting target flags reach resolveTarget\'s accurate message', () => {
-    const run = spawnSync(process.execPath, ['scripts/backup-cli.mjs', '--local', '--linked'], {
+    const run = spawnSync(process.execPath, ['scripts/backup-cli.mjs', '--local', '--prod'], {
       cwd: REPO_ROOT,
       encoding: 'utf8',
       timeout: 30_000,
     });
     expect(run.status).toBe(1);
-    expect(run.stdout).toMatch(/Conflicting target flags: --local --linked/);
+    expect(run.stdout).toMatch(/Conflicting target flags: --local --prod/);
   });
 
   it('restore --help exits 0 and prints the usage', () => {
@@ -189,7 +210,7 @@ describe('the CLI surface (spawned; only pre-work bails, no stack or network)', 
     });
     expect(run.status).toBe(0);
     expect(run.stdout).toMatch(/Usage: mise run restore/);
-    for (const marker of ['LOCAL', 'PCLOUD', '--local', '--linked', 'NAK_BACKUP']) {
+    for (const marker of ['LOCAL', 'PCLOUD', '--local', '--prod', 'NAK_BACKUP']) {
       expect(run.stdout).toContain(marker);
     }
     expect(run.stdout).toMatch(/DANGEROUS/);
@@ -209,14 +230,14 @@ describe('the CLI surface (spawned; only pre-work bails, no stack or network)', 
   });
 
   it('restore resolves the target from usage_* env vars (mise plumbing)', () => {
-    // usage_linked=true must resolve the target to linked WITHOUT any
+    // usage_prod=true must resolve the target to linked WITHOUT any
     // argv: with no project ref on record, the linked viability check
     // bails naming the ref. That exact bail proves the env flag won -
     // a broken plumbing would resolve local instead (and on a live
     // stack walk straight into the picker).
     const run = spawnSync(process.execPath, ['scripts/restore.mjs'], {
       cwd: REPO_ROOT,
-      env: { ...process.env, NAK_TARGET: '', SUPABASE_PROJECT_REF: '', usage_linked: 'true' },
+      env: { ...process.env, NAK_TARGET: '', SUPABASE_PROJECT_REF: '', usage_prod: 'true' },
       encoding: 'utf8',
       timeout: 10_000,
     });

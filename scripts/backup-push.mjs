@@ -16,7 +16,7 @@
 //
 // Env (all optional):
 //   NAK_TARGET=local|linked      passed to the backup child; a
-//                                --local/--linked flag on this run wins
+//                                --local/--prod flag on this run wins
 //                                over the env and is forwarded to the child
 //   NAK_RCLONE_REMOTE            remote name (default pcloud)
 //   NAK_AGE_KEY_FILE             private key file (default

@@ -17,21 +17,24 @@ Every target-aware run (`backup`, `backup --push`, `restore`) resolves
 its target through `scripts/lib/target.mjs` and prints the result
 before any work starts. Precedence, most specific first:
 
-1. an explicit `--local` / `--linked` flag on the task,
+1. an explicit `--local` / `--prod` flag on the task,
 2. the `NAK_TARGET` env var (`local` | `linked`),
 3. the default, `local`.
 
 The env stays for launchd/scripts/tests; the flag is the operator
-shortcut. A flag beating a contradicting env is not an error - the
-echo names the override, so a run against the "wrong" project
-explains itself instead of winning silently.
+shortcut. The flag is named `--prod` but the target VALUE stays
+`linked` (`NAK_TARGET=linked` and the `<ts>-linked.tar.gz` archive
+suffixes keep their vocabulary); `--linked` as a flag is retired and
+rejected with a rename message. A flag beating a contradicting env
+is not an error - the echo names the override, so a run against the
+"wrong" project explains itself instead of winning silently.
 
 | Invocation | Echo |
 | --- | --- |
-| `mise run backup --push --linked` | `target: linked (from --linked flag)` |
-| `--linked` with `NAK_TARGET=local` also set | `target: linked (from --linked flag; overriding NAK_TARGET=local)` |
+| `mise run backup --push --prod` | `target: linked (from --prod flag)` |
+| `--prod` with `NAK_TARGET=local` also set | `target: linked (from --prod flag; overriding NAK_TARGET=local)` |
 | `NAK_TARGET=linked mise run backup` | `target: linked (from NAK_TARGET env; the linked cloud project)` |
-| neither flag nor env | `target: local (default; --linked or NAK_TARGET=linked selects the cloud project)` |
+| neither flag nor env | `target: local (default; --prod or NAK_TARGET=linked selects the cloud project)` |
 
 It then validates viability of the resolved target before touching
 anything:

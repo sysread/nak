@@ -1,10 +1,12 @@
 // Shared target resolution for the backup/restore scripts
 // (backup.mjs, backup-push.mjs, restore.mjs).
 //
-// The target comes from --local / --linked flags when given, else the
+// The target comes from --local / --prod flags when given, else the
 // NAK_TARGET env var (local | linked), else the default (local). The
 // env stays for launchd/scripts/tests; the flags are the operator
-// shortcut. Every target-aware run must, before any work starts:
+// shortcut. (--linked was renamed to --prod; the target VALUE and
+// the env vocabulary stay "linked".) Every target-aware run must,
+// before any work starts:
 //   1. resolve that precedence and print WHICH target it got AND
 //      where it came from - an operator staring at a failure needs to
 //      know which project the run thought it was talking to, and a
@@ -29,27 +31,33 @@ import { loadState } from './state-file.mjs';
 
 /**
  * Resolve the run's target from CLI flags and the NAK_TARGET env var.
- * Precedence: an explicit --local/--linked flag wins over NAK_TARGET,
+ * Precedence: an explicit --local/--prod flag wins over NAK_TARGET,
  * which wins over the default (local). A flag contradicting the env
  * is not an error - the echo (targetStatusLine) names the override
- * instead, so the resolution is never silent.
+ * instead, so the resolution is never silent. The flag is named
+ * --prod but the target VALUE stays "linked" (NAK_TARGET=linked and
+ * the <ts>-linked archive suffix keep their vocabulary).
  * Returns { ok: true, target, source, envValue } or
  * { ok: false, message, recovery }.
  *   source: 'flag' | 'env' | 'default' - where the target came from.
  *   envValue: NAK_TARGET as trimmed ('' when unset), so the echo can
  *     name an overridden or invalid env value.
  */
+// Flag name -> target value. --prod targets the linked project; the
+// value keeps the "linked" name for NAK_TARGET and archive suffixes.
+const FLAG_TARGETS = { '--local': 'local', '--prod': 'linked' };
+
 export function resolveTarget({ argv = [], env = process.env } = {}) {
-  const flags = argv.filter((a) => a === '--local' || a === '--linked');
+  const flags = argv.filter((a) => a in FLAG_TARGETS);
   if (flags.length > 1) {
     return {
       ok: false,
       message: `Conflicting target flags: ${flags.join(' ')}`,
-      recovery: 'Pass at most one of --local or --linked (an explicit flag overrides NAK_TARGET).',
+      recovery: 'Pass at most one of --local or --prod (an explicit flag overrides NAK_TARGET).',
     };
   }
   const envValue = (env.NAK_TARGET ?? '').trim();
-  const flag = flags[0]?.slice(2);
+  const flag = flags[0] ? FLAG_TARGETS[flags[0]] : undefined;
   if (flag) return { ok: true, target: flag, source: 'flag', envValue };
   const parsedEnv = parseNakTarget(env);
   if (!parsedEnv.ok) return parsedEnv;
@@ -88,16 +96,18 @@ export function parseNakTarget(env = process.env) {
 export function targetStatusLine({ target, source, envValue }) {
   if (source === 'flag') {
     // Anti-silence: a flag overriding the env (or beating an invalid
-    // env value) must say so on the echo, not just win quietly.
+    // env value) must say so on the echo, not just win quietly. The
+    // flag is named --prod even though the target value is "linked".
     const overridden =
       envValue !== '' && envValue !== target ? `; overriding NAK_TARGET=${envValue}` : '';
-    return `target: ${target} (from --${target} flag${overridden})`;
+    const flagName = target === 'linked' ? '--prod' : `--${target}`;
+    return `target: ${target} (from ${flagName} flag${overridden})`;
   }
   if (source === 'env') {
     const where = target === 'linked' ? 'the linked cloud project' : 'the local dev stack';
     return `target: ${target} (from NAK_TARGET env; ${where})`;
   }
-  return 'target: local (default; --linked or NAK_TARGET=linked selects the cloud project)';
+  return 'target: local (default; --prod or NAK_TARGET=linked selects the cloud project)';
 }
 
 /**
