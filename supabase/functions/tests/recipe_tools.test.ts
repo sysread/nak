@@ -15,6 +15,8 @@ import { assertEquals, assertRejects } from '@std/assert';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ToolContext } from '../venice/performToolCall.ts';
 import { recipes } from '../venice/tools/recipes.ts';
+import { parseCooklang } from '../_shared/cooklang-parse.ts';
+import { recipeToMarkdown } from '../_shared/cooklang-render.ts';
 
 // --- dispatch seam -----------------------------------------------------
 
@@ -223,4 +225,48 @@ Deno.test('get select omits scale (the model never sees the scale column)', asyn
   const rec = queries.find((q) => q.table === 'recipes')!;
   const select = firstCall(rec, 'select')![0] as string;
   assertEquals(select.includes('scale'), false);
+});
+
+// --- rendered-markdown preview -------------------------------------------
+//
+// preview:true adds recipe.rendered_markdown - how the shared renderer
+// presents the stored source. Default get stays lean: no preview field.
+
+const PREVIEW_ROW = {
+  id: 'r-1',
+  title: 'Sourdough',
+  source: 'NYT',
+  source_url: 'https://cooking.example/sourdough',
+  cooklang: 'Mix @flour{500%g} and water. Rest ~{4%hours}. Bake ~{45%minutes}.',
+  rating: null,
+  upcoming: false,
+  favorite: false,
+  topics: [],
+  created_at: '2026-11-01T00:00:00Z',
+  updated_at: '2026-11-03T00:00:00Z',
+};
+
+Deno.test('get without preview carries no rendered_markdown', async () => {
+  const { ctx } = fakeCtx({ rows: { recipes: [{ data: PREVIEW_ROW, error: null }] } });
+  const out = (await run('get', { id: 'r-1' }, ctx)) as {
+    recipe: Record<string, unknown>;
+  };
+  assertEquals(out.recipe, {
+    ...PREVIEW_ROW,
+    photos: [],
+  });
+});
+
+Deno.test('get with preview:true nests rendered_markdown under recipe', async () => {
+  const { ctx } = fakeCtx({ rows: { recipes: [{ data: PREVIEW_ROW, error: null }] } });
+  const out = (await run('get', { id: 'r-1', preview: true }, ctx)) as {
+    recipe: Record<string, unknown>;
+  };
+  assertEquals(
+    out.recipe.rendered_markdown,
+    recipeToMarkdown('Sourdough', parseCooklang(PREVIEW_ROW.cooklang), {
+      source: 'NYT',
+      sourceUrl: 'https://cooking.example/sourdough',
+    }),
+  );
 });

@@ -2,9 +2,17 @@
  * Cooklang recipe renderers - the three projections of a parsed
  * {@link Recipe} AST: HTML (for the in-app detail pane), plain text
  * (for pasting into AnyList), and Markdown (for Obsidian / Notion /
- * GitHub). The parser that builds the AST lives in `./cooklang`;
- * this module imports its types and `parseCooklang` for the
- * parse-plus-render convenience wrapper.
+ * GitHub). The parser that builds the AST lives in
+ * `./cooklang-parse.ts`; this module imports its types and
+ * `parseCooklang` for the parse-plus-render convenience wrapper.
+ *
+ * This module lives in the shared `_shared/` folder so BOTH runtimes
+ * render identically: the browser imports it through the
+ * `$lib/cooklang` barrel (`$shared` alias), and the edge function's
+ * recipes tool renders the `rendered_markdown` preview from the same
+ * code - one renderer, so a parse-semantics change reaches every
+ * consumer at once. Pure string builders: no DOM, no Svelte, no
+ * browser globals.
  *
  * The three renderers are parallel projections: each walks the same
  * AST and emits a different surface. Section grouping, ingredient
@@ -20,10 +28,20 @@
  * depth 4 (`====`) -> h6 / `#####`, capped at h6 / `######`.
  */
 
-import { parseCooklang } from './cooklang';
-import type { Recipe, Step, Ingredient, Timer } from './cooklang';
-import { parseCooklangNumber, splitCooklangRange } from './cooklang-scale';
-import type { ScaledIngredient } from './cooklang-scale';
+import { parseCooklang } from './cooklang-parse.ts';
+import type { Recipe, Step, Ingredient, Timer } from './cooklang-parse.ts';
+import { parseCooklangNumber, splitCooklangRange } from './cooklang-number.ts';
+
+/**
+ * Structural stand-in for the browser-local `ScaledIngredient`
+ * (src/lib/cooklang-scale.ts): the scaled amount rides on the
+ * ingredient object as an optional string. This module cannot import
+ * the scale type - scaling is deliberately browser-local (the edge
+ * renders authored-size recipes only) - so the badge paths read the
+ * field structurally: absent on every edge-side and unscaled render,
+ * present only when a scaled view is passed in.
+ */
+type MaybePrecise = Ingredient & { preciseQty?: string };
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -202,7 +220,7 @@ const UNIT_SECONDS: Record<string, number> = {
  * Parse one duration number as written: `30`, `1.5`, `1/2`, or a
  * mixed number `1 1/2`. Null for anything else so the caller can
  * refuse to total a list it can't fully read. Hoisted into
- * cooklang-scale (which owns the cooklang number grammar) and
+ * cooklang-number.ts (which owns the cooklang number grammar) and
  * imported back here - the scaler and the timer reader must agree
  * on what a number is, and one definition cannot drift.
  */
@@ -447,7 +465,7 @@ function ingredientsListItems(ings: Ingredient[], checkboxes: boolean, rowStart:
     // amount moved off the exact scaled value (a fraction snap or the
     // two-decimal fallback). The renderer accepts both plain and
     // scaled ASTs; the field's presence is the opt-in.
-    const preciseQty = (ing as ScaledIngredient).preciseQty;
+    const preciseQty = (ing as MaybePrecise).preciseQty;
     const approxHtml = preciseQty
       ? `<span class="cook-qty-approx" title="${esc(approxTitle(preciseQty, ing.unit))}">&#8776;</span> `
       : '';
@@ -488,7 +506,7 @@ function ingredientBulletLine(ing: Ingredient): string {
   // The exports have no hover surface, so the precise amount rides
   // inline in parentheses when the display moved off exact - same
   // data the HTML badge tooltips.
-  const preciseQty = (ing as ScaledIngredient).preciseQty;
+  const preciseQty = (ing as MaybePrecise).preciseQty;
   const approx = preciseQty ? ` (~ ${approxTitle(preciseQty, ing.unit)})` : '';
   const name = ing.optional ? `${ing.name} (optional)` : ing.name;
   const base = qty.length > 0 ? `- ${qty}${approx} ${name}` : `- ${name}`;

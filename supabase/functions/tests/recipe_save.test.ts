@@ -9,6 +9,8 @@ import { assertEquals, assertRejects } from '@std/assert';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ToolContext } from '../venice/performToolCall.ts';
 import { recipes } from '../venice/tools/recipes.ts';
+import { parseCooklang } from '../_shared/cooklang-parse.ts';
+import { recipeToMarkdown } from '../_shared/cooklang-render.ts';
 
 // Dispatch seam: the pre-merge verb tool became the recipes combination
 // tool - every test drives execute() with op:'save' so per-op assertions
@@ -48,8 +50,19 @@ function fakeCtx(opts: { existingTitle?: string } = {}): {
     },
     rpc: (_name: string, args: Record<string, unknown>) => {
       rpcCalls.push(args);
+      // The real RPCs insert the submitted fields verbatim and read
+      // the row back, so the stub echoes the p_* args as the row's
+      // columns - the shape the render-from-read-back preview needs.
       return Promise.resolve({
-        data: [{ id: 'r-1', title: 'Meatballs', updated_at: '2026-01-01T00:00:00Z' }],
+        data: [{
+          id: 'r-1',
+          title: args.p_title,
+          source: args.p_source,
+          source_url: args.p_source_url,
+          cooklang: args.p_cooklang,
+          rating: args.p_rating,
+          updated_at: '2026-01-01T00:00:00Z',
+        }],
         error: null,
       });
     },
@@ -115,4 +128,48 @@ Deno.test('recipe_save always creates the recipe unrated', async () => {
   const { ctx, rpcCalls } = fakeCtx();
   await recipeSave.execute(ARGS, ctx);
   assertEquals(rpcCalls[0].p_rating, null);
+});
+
+Deno.test('create response carries rendered_markdown rendered from the read-back row', async () => {
+  const { ctx } = fakeCtx();
+  const out = (await recipeSave.execute(ARGS, ctx)) as Record<string, unknown>;
+  // Wiring proof: the tool's preview equals the shared renderer's
+  // output over the same source - not a reimplementation.
+  assertEquals(
+    out.rendered_markdown,
+    recipeToMarkdown('Meatballs', parseCooklang(ARGS.cooklang)),
+  );
+  // The response shape gains ONLY the preview; the render inputs
+  // (cooklang, source) are not echoed into the response.
+  assertEquals('cooklang' in out, false);
+  assertEquals('source' in out, false);
+});
+
+Deno.test('create with source provenance renders it into the preview', async () => {
+  const { ctx } = fakeCtx();
+  const out = (await recipeSave.execute(
+    { ...ARGS, source: 'NYT Cooking', source_url: 'https://cooking.example/x' },
+    ctx,
+  )) as Record<string, unknown>;
+  assertEquals(
+    out.rendered_markdown,
+    recipeToMarkdown('Meatballs', parseCooklang(ARGS.cooklang), {
+      source: 'NYT Cooking',
+      sourceUrl: 'https://cooking.example/x',
+    }),
+  );
+});
+
+Deno.test('natural-key matched update carries the preview too', async () => {
+  // A create whose title exactly matches routes through doUpdate; the
+  // preview must ride along on that path as well.
+  const { ctx } = fakeCtx({ existingTitle: 'Meatballs' });
+  const out = (await recipeSave.execute(
+    { title: 'meatballs', cooklang: 'Mix @pork{500%g}.', change_message: 'fix salt' },
+    ctx,
+  )) as Record<string, unknown>;
+  assertEquals(
+    out.rendered_markdown,
+    recipeToMarkdown('meatballs', parseCooklang('Mix @pork{500%g}.')),
+  );
 });

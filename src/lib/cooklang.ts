@@ -12,14 +12,24 @@ export type { Ingredient, Cookware, Timer, Step, Recipe } from '$shared/cooklang
 // ---------------------------------------------------------------------------
 // Renderer re-exports
 // ---------------------------------------------------------------------------
-// The HTML, plain-text, markdown, and TOC renderers live in
-// `./cooklang-render`. They are re-exported here so existing consumers
-// that import from `$lib/cooklang` don't break. New consumers can
-// import from either module - the parser types (Recipe, Step, etc.)
-// stay here, the renderers and their option types live there.
+// The HTML, plain-text, markdown, and TOC renderers live in the
+// shared folder (`_shared/cooklang-render.ts`) so the edge function's
+// recipes tool renders the same preview the browser shows. They are
+// re-exported here so existing consumers that import from
+// `$lib/cooklang` don't break. New consumers can import from either
+// module - the parser types (Recipe, Step, etc.) stay here, the
+// renderers and their option types come from `$shared/cooklang-render`.
 
-export { recipeToHtml, cooklangToHtml, recipeToc, recipeToPlainText, recipeToMarkdown, groceryCheckboxAriaLabel, ingredientRowsForRecipe } from './cooklang-render';
-export type { RecipeHtmlOptions, RecipeTocSection, RecipeTocEntry } from './cooklang-render';
+export {
+  recipeToHtml,
+  cooklangToHtml,
+  recipeToc,
+  recipeToPlainText,
+  recipeToMarkdown,
+  groceryCheckboxAriaLabel,
+  ingredientRowsForRecipe,
+} from '$shared/cooklang-render';
+export type { RecipeHtmlOptions, RecipeTocSection, RecipeTocEntry } from '$shared/cooklang-render';
 
 // ---------------------------------------------------------------------------
 // Scaling

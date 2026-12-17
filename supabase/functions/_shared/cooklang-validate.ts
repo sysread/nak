@@ -46,7 +46,7 @@
  *
  * Deliberately NOT flagged: a timer with a non-time unit
  * (`~{6,000%ft}`). The renderer keeps those out of the Timers list on
- * purpose (see TIME_UNITS in src/lib/cooklang-render.ts), so the text
+ * purpose (see TIME_UNITS in _shared/cooklang-render.ts), so the text
  * reads fine.
  */
 

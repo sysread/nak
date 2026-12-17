@@ -46,6 +46,10 @@ function formatRecipesArgs(args: Record<string, unknown>): string {
       lines.push(`**${key}:** ${String(v)}`);
     }
   }
+  // Preview is a read modifier: only a true request is worth a line.
+  if (args.preview === true) {
+    lines.push('**preview:** true');
+  }
   if (typeof args.cooklang === 'string' && args.cooklang.length > 0) {
     lines.push('');
     lines.push('**cooklang:**');
@@ -63,12 +67,21 @@ export const recipesSchema = {
     "Read, save, and remove the user's cookbook recipes. One tool, " +
     'one op. list: browse titles (optional case-insensitive title ' +
     'substring, limit, sort). get: one recipe full row by id - ' +
-    'Cooklang source + current photo list. save: create a new ' +
+    'Cooklang source + current photo list; pass preview:true to also ' +
+    'get rendered_markdown (how the app renders the stored Cooklang). ' +
+    'save: create a new ' +
     'recipe (title + cooklang required), or update by id passing ' +
     'only the fields that change (pass null for source / ' +
     'source_url to clear); the save is REFUSED with a list of ' +
     'problems when the Cooklang breaks the grammar - fix them and ' +
-    'resubmit. The star rating is the user\'s own verdict and is ' +
+    'resubmit. Every successful save response carries ' +
+    'rendered_markdown: the recipe as the shared renderer presents ' +
+    'it (sections, continuation merges, ingredient bullets) - the ' +
+    'same view the cook sees in the detail pane. CHECK it against ' +
+    'your intent (sections where you wrote them, ingredients ' +
+    'captured, timers listed) and fix + resave when it reads ' +
+    'differently than you meant. The star rating is the user\'s own ' +
+    'verdict and is ' +
     'NOT editable here - only they can set or clear it, from the ' +
     'recipe card; save never touches photos (the recipe_photos ' +
     'tool owns those - its result reports the current set). ' +
@@ -95,6 +108,14 @@ export const recipesSchema = {
           'Recipe UUID (from list). get: the recipe to fetch ' +
           '(required). save: the recipe to update (omit to create). ' +
           'delete: the recipe to remove (required).',
+      },
+      preview: {
+        type: 'boolean',
+        description:
+          'get only. Optional, default false. When true the returned ' +
+          'recipe carries rendered_markdown - how the app renders the ' +
+          'stored Cooklang (same view as the detail pane). Omit on ' +
+          'plain field reads.',
       },
       title: {
         type: 'string',

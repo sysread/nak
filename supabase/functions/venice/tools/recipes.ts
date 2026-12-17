@@ -43,6 +43,8 @@ import { readRecipePhotoMeta } from './_recipe_helpers.ts';
 import { ArgErrors } from './_validate.ts';
 import { resolveNaturalKeyMatch } from './_upsert_heuristics.ts';
 import { validateCooklangSource } from '../../_shared/cooklang-validate.ts';
+import { parseCooklang } from '../../_shared/cooklang-parse.ts';
+import { recipeToMarkdown } from '../../_shared/cooklang-render.ts';
 
 // Mirror of src/lib/recipe-limits.ts - the caps the wire schema
 // advertises. Divergent copies here rejected schema-legal bodies.
@@ -59,6 +61,27 @@ const RECIPE_LIST_MAX_LIMIT = 500;
 // % or _ (rare for recipe titles but cheap insurance).
 function ilikeFilterPattern(raw: string): string {
   return `%${raw.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+}
+
+/**
+ * The rendered-markdown preview: how the shared renderer presents the
+ * recipe the model just wrote or fetched. Rendered from the READ-BACK
+ * row (never the raw patch) so the preview describes state the tool
+ * actually saw, and sharing one renderer with the browser pane means
+ * the model sees exactly what the cook sees. Never throws: the parser
+ * contract is never-throw (partial result for malformed input) and the
+ * renderer is pure string building.
+ */
+function renderPreview(row: {
+  title: unknown;
+  cooklang: unknown;
+  source: unknown;
+  source_url: unknown;
+}): string {
+  return recipeToMarkdown(row.title as string, parseCooklang(row.cooklang as string), {
+    source: row.source as string | null,
+    sourceUrl: row.source_url as string | null,
+  });
 }
 
 /**
@@ -130,6 +153,7 @@ async function listOp(args: Record<string, unknown>, ctx: ToolContext) {
 async function getOp(args: Record<string, unknown>, ctx: ToolContext) {
   const id = typeof args.id === 'string' ? args.id : '';
   if (!id) throw new Error('id is required');
+  const preview = args.preview === true;
 
   // RLS OFF: filter by userId. user_id eq + id eq matches browser
   // RLS behavior; miss-vs-not-owned reads the same to a probe.
@@ -154,6 +178,7 @@ async function getOp(args: Record<string, unknown>, ctx: ToolContext) {
     recipe: {
       ...recipe,
       photos,
+      ...(preview ? { rendered_markdown: renderPreview(recipe) } : {}),
     },
   };
 }
@@ -273,6 +298,9 @@ async function doCreate(
   const rows = (data ?? []) as Array<{
     id: string;
     title: string;
+    source: string | null;
+    source_url: string | null;
+    cooklang: string;
     updated_at: string;
   }>;
   if (rows.length === 0) throw new Error('createRecipe returned no row');
@@ -283,6 +311,7 @@ async function doCreate(
     title: row.title,
     updated_at: row.updated_at,
     photos: [] as Array<{ id: string; position: number }>,
+    rendered_markdown: renderPreview(row),
   };
 }
 
@@ -394,7 +423,16 @@ async function doUpdate(
   // the get op after the curation unit has run.
   const { topics: _requeuedTopics, ...row } = rows[0];
 
-  return { ...row, photos: await readRecipePhotoMeta(ctx.adminClient, id) };
+  return {
+    ...row,
+    photos: await readRecipePhotoMeta(ctx.adminClient, id),
+    rendered_markdown: renderPreview({
+      title: row.title,
+      cooklang: row.cooklang,
+      source: row.source,
+      source_url: row.source_url,
+    }),
+  };
 }
 
 async function saveOp(args: Record<string, unknown>, ctx: ToolContext) {

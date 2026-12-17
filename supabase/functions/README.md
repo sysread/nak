@@ -95,7 +95,11 @@ supabase/functions/
 │   ├── backfill.ts            - embedding backfill orchestration
 │   ├── embed-input.ts         - per-source embed-text composition
 │   ├── attachment-gc.ts       - attachment-bucket orphan GC orchestration
-│   └── recipe-image-gc.ts     - recipe image GC orchestration
+│   ├── recipe-image-gc.ts     - recipe image GC orchestration
+│   ├── cooklang-parse.ts      - the Cooklang parser (browser + edge)
+│   ├── cooklang-validate.ts   - the save-time authoring checks
+│   ├── cooklang-render.ts     - the Cooklang renderers (browser pane + the recipes tool's rendered_markdown preview)
+│   └── cooklang-number.ts     - the cooklang number grammar (amounts, ranges, vulgar-fraction glyphs)
 ├── venice/
 │   ├── index.ts               - HTTP routing (/stream, /embed, /complete, /usage, etc.)
 │   ├── getStreamingResponse.ts - round loop + persistence + control channel

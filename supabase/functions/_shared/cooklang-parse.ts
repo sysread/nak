@@ -88,7 +88,7 @@
  *
  * Lives in the shared folder because both sides run it: the browser
  * renders recipes from it (src/lib/cooklang.ts re-exports it next to
- * the renderers in src/lib/cooklang-render.ts), and the recipe_save
+ * the renderers in _shared/cooklang-render.ts), and the recipe_save
  * edge tool parses a submitted recipe in cooklang-validate.ts to reject
  * text the renderer would silently drop. Pure and dependency-free so
  * it type-checks and runs under both Vite and Deno.
@@ -155,7 +155,7 @@ export interface Step {
    * reset). The renderer uses this to pick a heading level so nested
    * sub-sections nest visually - depth 2 -> h4 / `###`, depth 3 -> h5
    * / `####`, depth 4 -> h6 / `#####`. See `sectionHtmlTag` /
-   * `sectionMarkdownPrefix` in `cooklang-render.ts`.
+   * `sectionMarkdownPrefix` in `_shared/cooklang-render.ts`.
    */
   sectionDepth: number | null;
   /**

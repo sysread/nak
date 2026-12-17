@@ -174,7 +174,11 @@ Each of these groups only tools that mutate user data; every read
 surface lives in the always-on set above.
 
 - **`cooking`** - the `recipes` combination tool (list / get /
-  save / delete - the browse ops are read-only but ride here), the
+  save / delete - the browse ops are read-only but ride here; save
+  responses carry `rendered_markdown`, a preview of how the shared
+  renderer will present the recipe, so the model can check its own
+  Cooklang; get supports `preview: true` for the same field on
+  demand), the
   photo combination tool (`recipe_photos` - attach / remove /
   reorder / label behind one op enum), and the cooking log (the `recipe_records` combination tool:
   list / get / search / create / update / delete - dated entries

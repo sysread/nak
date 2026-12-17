@@ -11,6 +11,8 @@ import { assertEquals, assertRejects } from '@std/assert';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ToolContext } from '../venice/performToolCall.ts';
 import { recipes } from '../venice/tools/recipes.ts';
+import { parseCooklang } from '../_shared/cooklang-parse.ts';
+import { recipeToMarkdown } from '../_shared/cooklang-render.ts';
 
 // Dispatch seam: the pre-merge verb tool became the recipes combination
 // tool - every test drives execute() with op:'save' so per-op assertions
@@ -53,7 +55,17 @@ function fakeCtx(scenario: Scenario): {
     rpc: (_name: string, args: Record<string, unknown>) => {
       rpcCalls.push(args);
       return Promise.resolve({
-        data: [scenario.rpcRow ?? { id: 'r-1', title: 'Meatballs', topics: [] }],
+        // Mirrors recipe_update_with_version's returns table: the full
+        // post-write row, cooklang and provenance included - the
+        // render-from-read-back preview reads these.
+        data: [scenario.rpcRow ?? {
+          id: 'r-1',
+          title: 'Meatballs',
+          source: null,
+          source_url: null,
+          cooklang: 'Mix @pork{500%g} and bake ~{30%minutes}.',
+          topics: [],
+        }],
         error: null,
       });
     },
@@ -104,7 +116,15 @@ Deno.test('recipe_update omits the re-queued topics column', async () => {
   // An empty array here is bookkeeping, not the recipe's tags, so the
   // field must not reach the model at all.
   const { ctx } = fakeCtx({
-    rpcRow: { id: 'r-1', title: 'Meatballs', rating: 4, topics: [] },
+    rpcRow: {
+      id: 'r-1',
+      title: 'Meatballs',
+      rating: 4,
+      cooklang: 'Mix @pork{500%g}.',
+      source: null,
+      source_url: null,
+      topics: [],
+    },
   });
   const out = (await recipeSave.execute(ARGS, ctx)) as Record<string, unknown>;
   assertEquals('topics' in out, false);
@@ -164,4 +184,54 @@ Deno.test('recipe_update never sets the rating on the RPC', async () => {
   await recipeSave.execute(ARGS, ctx);
   assertEquals(rpcCalls[0].p_set_rating, false);
   assertEquals(rpcCalls[0].p_rating, null);
+});
+
+Deno.test('recipe_update renders the preview from the echoed row, not the patch', async () => {
+  // Read-back semantics: the patch here touches the title only, so the
+  // preview must come from the row's STORED cooklang - the body the
+  // user will actually see. A patch-derived render would be a guess
+  // about state the tool never read.
+  const storedCooklang = 'Simmer @stock{1%l} for ~{20%minutes}.';
+  const { ctx } = fakeCtx({
+    rpcRow: {
+      id: 'r-1',
+      title: 'Meatballs',
+      source: 'NYT',
+      source_url: 'https://cooking.example/x',
+      cooklang: storedCooklang,
+      topics: [],
+    },
+  });
+  const out = (await recipeSave.execute(ARGS, ctx)) as Record<string, unknown>;
+  assertEquals(
+    out.rendered_markdown,
+    recipeToMarkdown('Meatballs', parseCooklang(storedCooklang), {
+      source: 'NYT',
+      sourceUrl: 'https://cooking.example/x',
+    }),
+  );
+});
+
+Deno.test('recipe_update preview follows a cooklang patch', async () => {
+  // When the patch DOES set cooklang, the echoed row carries the new
+  // body (the RPC wrote it verbatim) and the preview renders it.
+  const newBody = 'Fold @dough{500%g} and rest ~{10%minutes}.';
+  const { ctx } = fakeCtx({
+    rpcRow: {
+      id: 'r-1',
+      title: 'Meatballs',
+      source: null,
+      source_url: null,
+      cooklang: newBody,
+      topics: [],
+    },
+  });
+  const out = (await recipeSave.execute(
+    { id: 'r-1', cooklang: newBody, change_message: 'rework body' },
+    ctx,
+  )) as Record<string, unknown>;
+  assertEquals(
+    out.rendered_markdown,
+    recipeToMarkdown('Meatballs', parseCooklang(newBody)),
+  );
 });

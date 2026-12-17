@@ -40,7 +40,11 @@ stretches the line across the whole width.
 **By chat**: ask Nak in chat. Say "Save this chicken piccata
 recipe
 to my cookbook" followed by the URL, or just paste the recipe text.
-Nak saves it in Cooklang form.
+Nak saves it in Cooklang form. When Nak saves a recipe this way it
+also sees a rendered preview of the result - the same view the
+detail pane shows you - so it can catch and fix its own formatting
+mistakes (a section that would render empty, a timer that would
+drop off the list) before telling you it's done.
 
 If Nak tells you it can't save a recipe, check that the recipe text
 actually made it into the chat - Nak needs the ingredients and

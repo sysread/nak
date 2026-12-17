@@ -46,12 +46,28 @@ unaffected.
   runs before writing (both the create and edit forms). A non-empty result refuses the
   write and hands the model the list. See the "Save-time validation"
   gotcha.
+- `supabase/functions/_shared/cooklang-render.ts` - the renderer
+  module: the three projections (HTML, plain text, markdown) plus
+  the TOC helper and their shared helpers, imported by BOTH runtimes.
+  The browser reaches it through `src/lib/cooklang.ts`'s re-exports;
+  the edge reaches it directly - the recipes tool renders the
+  `rendered_markdown` preview the save response (and the get op's
+  `preview: true` read) returns. Pure string builders, Deno-clean by
+  contract.
+- `supabase/functions/_shared/cooklang-number.ts` - the cooklang
+  number grammar (`parseCooklangNumber`, `splitCooklangRange`, the
+  vulgar-fraction glyph table): what counts as an amount or range in
+  quantity/duration text. One definition for both runtimes - the
+  scaler and the renderer's timer-total machinery must agree.
+  `src/lib/cooklang-scale.ts` imports it and re-exports it, so the
+  browser's import surface is unchanged.
 - `src/lib/cooklang.ts` - the browser's single Cooklang import surface:
-  re-exports the parser and validator and the HTML / plain-text /
-  markdown renderers from `src/lib/cooklang-render.ts`. Exports `parseCooklang`,
+  re-exports the parser and validator from `$shared/*` and the
+  renderers from `$shared/cooklang-render.ts`. Exports `parseCooklang`,
   `recipeToHtml`, `cooklangToHtml`, `recipeToc`, `recipeToPlainText`,
   `recipeToMarkdown`, and the size constants the tools and the panel
-  share. `recipeToc` is a third projection of the parsed AST (alongside
+  share. `recipeToc` is the third projection of the parsed AST
+  (alongside
   the HTML and the export renderers): it returns the detail pane's table
   of contents (Ingredients + Instructions, each with a sub-entry per
   rendered section). Its link ids and the `<h3>` / `<h4>` ids
@@ -381,6 +397,18 @@ error copy, the photo-draft
   target deliberately strips). Content (title, step text, ingredient
   names, metadata values) is emitted verbatim - any inline markdown
   the LLM left in the recipe round-trips, by design.
+- **The tool preview contract.** Every successful `save` response
+  (create, update, and the natural-key-matched update) carries
+  `rendered_markdown`: `recipeToMarkdown` over the READ-BACK row -
+  never the raw patch, so the preview describes state the tool
+  actually saw. The `recipes` get op returns the same field nested
+  under `recipe` when called with `preview: true` (default off -
+  the preview roughly doubles the response). Because the edge renders
+  through the SAME shared module the detail pane uses, the model's
+  preview and the cook's pane agree by construction - there is no
+  read-path normalization to replicate. A render can never throw
+  (the parser never throws; the renderer is pure string building),
+  so the preview adds no failure mode to the write path.
 - `MAX_RECIPE_COOKLANG_CHARS = 20_000`, `MAX_RECIPE_TITLE_CHARS = 160`
   - shared between the tools and the panel so schema validation
   agrees everywhere.
@@ -847,6 +875,17 @@ keystrokes; the LLM tool path keeps using `listRecipes`.
   comment and reset order. Edits re-validate the whole body, so a recipe saved
   before a check existed must be fixed before the model can edit it - the error says what to change. Add a check only for text the cook
   would lose or misread, not for style.
+- **The preview shows, the validator refuses - different jobs.** The
+  save-time checks catch the mistakes that LOSE text and refuse the
+  write; they say nothing about the interpretation questions that
+  survive a legal parse (did the `>` continuation merge into the
+  step the author meant, did the declaration block end where
+  expected, which ingredients made the per-section lists). That
+  gap is what `rendered_markdown` answers: every save response and
+  every `preview: true` get carries the shared renderer's view, so
+  the model verifies interpretation itself instead of trusting its
+  mental parse. Do not add validator checks for style-level
+  surprises the preview already surfaces.
 - **The Timers total is all-or-nothing.** The HTML renderer sums
   the deduped timer list into a "Total" row and nests the timers
   under it. If any one duration is unreadable (not a number,
