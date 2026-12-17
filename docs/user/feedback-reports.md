@@ -44,3 +44,9 @@ assistant reads the thread. The assistant sees those statuses and
 replies when it reads reports back, so in a later conversation you
 can ask "did anything come of that idea I had?" and it can check
 the queue.
+
+The full loop can run without leaving Nak: when the desk fixes a
+bug it tells you on the thread, and if you reply "have it merged,
+please" that reply IS the sign-off - the desk merges and posts the
+landed change back to the thread. Report a bug, hear it's fixed,
+say merge it, see it landed.

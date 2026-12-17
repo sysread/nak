@@ -150,6 +150,12 @@ and read; the family accounts get the tool declared on the wire
 - **No embeddings** (deliberate divergence from rules/skills): the
   corpus is tiny and human-curated; search is the quoted ILIKE
   logic tree. Revisit only if the corpus grows.
+- **Approval arrives via the thread** (Jeff's ruling, 2026-12-17):
+  for a desk fix that needs his merge sign-off, the ask happens on
+  the report's reply thread, and his nak-chat reply ("have it
+  merged please") IS the dev-workflow intercept-point approval -
+  no separate confirmation channel. The desk merges (squash to
+  main) and replies with the landed SHA.
 - **The capture trigger lives in the toolbox description** (the
   catalog renders it on every request): concrete triggers only -
   structural failures, recurring friction, user-suggested

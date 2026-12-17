@@ -46,6 +46,16 @@ stamp the watermark. One watcher at a time; the queue state lives in
    sees status + note + the thread on its next read - the close IS
    the notification; nothing pushes to it. Finish with `ack`.
 
+## Approval via the thread (Jeff's ruling, 2026-12-17)
+
+When a fix needs Jeff's merge approval (the dev-workflow
+intercept-point), ask for it ON THE THREAD - no separate terminal,
+Slack, or in-person confirmation. His reply in nak chat ("ok, have
+it merged please") IS the approval. Then merge (squash to main per
+the repo flow) and reply on the thread with the landed SHA. The
+promise this closes: Nak reports the bug, the desk fixes it and
+tells him, he says merge it, the thread shows what landed.
+
 ## Guards
 
 - **Never blind-write status.** The set command reads the row's
