@@ -1,0 +1,126 @@
+# Backup & restore
+
+The operator tooling for getting data in and out of Supabase projects:
+`mise run backup` (dump + optional pCloud push), `mise run restore`
+(source picker + wipe + apply). Scripts live in `scripts/`, entry
+points are the `backup` / `restore` tasks in `.mise.toml`. This is
+operator-facing CLI tooling, not app surface - nothing in `src/`
+touches it.
+
+Design decisions and the off-site strategy live in
+[the backup-infra plan](./plans/backup-infra-plan.md); this page is
+the "how it works now" picture.
+
+## The archive
+
+`scripts/backup.mjs` writes `backups/<timestamp>-<target>.tar.gz`
+(target = `local` by default, `linked` for the cloud project; the
+suffix also carries the restore safety rule - see below). Members:
+
+| Member | What |
+| --- | --- |
+| `schema.sql` | pg_dump --schema-only of the target |
+| `data.sql` | pg_dump --data-only, all schemas (auth users + hashes included) |
+| `storage.sql` | byte-copy of the repo `supabase/schema.sql` (pg_dump skips the storage schema) |
+| `storage/` | every bucket's objects, discovered at run time |
+| `auth-config.json` | Management API auth config, secrets redacted; linked only (local auth settings live in `supabase/config.toml`) |
+| `manifest.json` | timestamp, target, buckets, file names |
+
+Not in the archive: edge functions (redeploy from git) and vault
+secrets (re-seeded by restore's step 9).
+
+## Off-site push (pCloud)
+
+`mise run backup --push` = the plain pipeline, then: gzip integrity
+check -> age-encrypt (`<archive>.tar.gz.age`) -> upload to
+`pcloud:nak-backups/` via rclone -> verify the remote byte size. The
+plain archive stays in `backups/`; the local `.age` is removed after a
+verified upload (re-encrypting is free; the remote owns the copy).
+
+`mise run backup --auth` links the remote once: browser OAuth through
+rclone's bundled client id (no app registration, no pCloud password
+anywhere), then verifies with `rclone about` (quota = the space check)
+and a write/delete smoke test, then creates the age keypair when
+missing and prints the off-laptop custody reminder.
+
+Non-interactive by design: `--push` never prompts; failures exit
+non-zero with a plain message. The launchd wrapper (Phase C, not yet
+built) just runs `NAK_TARGET=linked mise run backup --push`.
+
+### Conventions and env
+
++ Remote: rclone remote `pcloud`, folder `nak-backups/` at the drive
+  root - `pcloud:nak-backups`. Remote names mirror local archive
+  names plus `.age`.
++ `NAK_RCLONE_REMOTE` - override the remote name (tests, fallback
+  backends).
++ `NAK_AGE_KEY_FILE` - private key file
+  (default `~/.config/nak/backup-age-key.txt`, mode 0600, created by
+  `--auth`). The recipient (public key) is parsed from the file's
+  `# public key:` comment; `NAK_AGE_RECIPIENT` overrides.
++ `NAK_RCLONE_BIN` / `NAK_AGE_BIN` / `NAK_AGE_KEYGEN_BIN` - binary
+  overrides; the test-support fakes use these (below).
+
+### Key custody (the one unrecoverable mistake)
+
+The age private key is the only decryptor for everything on pCloud.
+It lives on the laptop AND in an off-laptop emergency location
+(1Password or the printed kit). Both-gone without an off-laptop copy
+= the off-site copy is decorative. `--auth` prints this reminder on
+every run; don't skip it.
+
+## Restore
+
+`mise run restore` picks a SOURCE first (gum choose: LOCAL / PCLOUD),
+then an archive from that source:
+
++ **LOCAL** - the existing gum picker over `backups/` in the repo
+  root.
++ **PCLOUD** - lists `pcloud:nak-backups/` (`rclone lsjson`), gum
+  filter over the plain archive names, downloads + decrypts the picked
+  file into `backups/` (dropping the `.age`), then continues on the
+  decrypted archive exactly like a local pick.
+
+Both listings pass through the same target-suffix filter
+(`archiveMatchesTarget` in `scripts/lib/pcloud-backup.mjs`): a
+`-linked` archive cannot be restored to `local` and vice versa,
+regardless of source. Old-named archives without a suffix are offered
+for any target (pre-suffix compatibility).
+
+Non-interactive: `NAK_BACKUP_SOURCE=local|pcloud` (a bare
+`NAK_BACKUP` keeps its old meaning: filename in `backups/`), with
+`NAK_BACKUP=<name>` picking the archive (`pcloud` accepts the name
+with or without the `.tar.gz`/`.age` suffixes).
+
+The rest of the flow is unchanged from the pre-pCloud restore: wipe
+the target (local restart, or the double-confirmed drop/truncate for
+linked), apply schema + data + storage.sql, re-upload objects, then
+the vault-seed walk.
+
+## Testing
+
++ `tests/backup-pcloud.test.ts` - the parsers and picker logic with
+  mocked runners (no rclone/age/pCloud needed).
++ `scripts/test-support/` - fake `rclone` (a local directory posing
+  as the cloud drive), fake `age`/`age-keygen`. See its README: they
+  let `--auth`, `--push`, and the pCloud restore path run end to end
+  on the local stack with zero accounts. The fakes pin the CLI
+  contract; they are not crypto.
+
+## Gotchas
+
++ **The storage CLI caveat in `.mise.toml` applies here**: the
+  supabase storage subcommands need `--experimental` on the pinned
+  CLI; a CLI bump can break backup/restore output parsing.
++ **OAuth expiry past refresh** surfaces as a failed `rclone about`
+  or copy in `--push`; the message points at re-running
+  `mise run backup --auth` (browser flow) once.
++ **pCloud trash**: automated flows never delete on the remote
+  (keep-forever retention), so trash only grows when Jeff deletes
+  manually from the web UI.
++ **The push keeps the newest archive matching the target** by
+  diffing `backups/` before and after the child run - don't run two
+  pushes concurrently on the same tree.
++ **Restoring a pCloud archive needs the private key**; a machine
+  without `~/.config/nak/backup-age-key.txt` (or `NAK_AGE_KEY_FILE`)
+  cannot decrypt, by design.

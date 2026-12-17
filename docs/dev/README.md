@@ -216,6 +216,10 @@ changing a contract that other features depend on.
 
 - [Build & deploy](./build-deploy.md) - Vite, PWA,
   GitHub Pages, the sync-on-deploy schema workflow.
+- [Backup & restore](./backup-restore.md) - the operator
+  backup/restore CLI: archive shape, the pCloud push (--auth /
+  --push, age-encrypted), the restore source picker, and key
+  custody.
 - [Local dev stack](./local-stack.md) - a throwaway local
   Supabase backend (`mise run dev-start`) isolated from the
   linked cloud project, for schema work without touching prod.

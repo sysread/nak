@@ -34,6 +34,18 @@ export async function gumChoose(header, items) {
 }
 
 /**
+ * Fuzzy-filter select from `items` (an array of strings). Returns the chosen
+ * string, or null if the user cancelled. Used by the restore source picker
+ * for the pCloud listing, where the operator types to narrow the archive
+ * names instead of paging a menu.
+ */
+export async function gumFilter(header, items) {
+  const { stdout, code } = await runGum(['filter', '--header', header, ...items]);
+  if (code !== 0 || stdout.length === 0) return null;
+  return stdout;
+}
+
+/**
  * Free-text (or masked, when `password`) input. Returns the entered string, or
  * null if the user cancelled. An empty entry also returns null so callers can
  * treat "pressed enter on a blank field" as "no change".

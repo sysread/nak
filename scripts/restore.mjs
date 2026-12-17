@@ -9,7 +9,21 @@
 //   Requires explicit confirmation.
 //
 // Restore flow:
-//   1. Choose a backup archive (gum, newest first).
+//   1. Choose a backup SOURCE (gum: LOCAL or PCLOUD), then a backup
+//      archive from that source.
+//      LOCAL  — the existing gum picker over backups/ in the repo root
+//               (gitignored; the plain <timestamp>-<target>.tar.gz
+//               archives that `mise run backup` writes).
+//               Non-interactive: NAK_BACKUP=<filename>.
+//      PCLOUD — list the remote nak-backups folder (rclone lsjson on
+//               pcloud:nak-backups), gum filter over the names,
+//               download the .age file, decrypt it into backups/, and
+//               continue on the decrypted archive. Needs `mise run
+//               backup --auth` to have run once (OAuth + age key).
+//               Non-interactive: NAK_BACKUP_SOURCE=pcloud +
+//               NAK_BACKUP=<name> (with or without .age).
+//      The same target-suffix rule filters BOTH listings, so a linked
+//      archive still cannot be restored to local and vice versa.
 //   2. Extract to a temp directory.
 //   3. (Local) Stop + restart the stack for a clean slate.
 //      (Linked) Drop public schema, truncate auth.users.
@@ -38,13 +52,22 @@
 //   NAK_VAULT_SERVICE_ROLE_KEY    value for the service_role_key secret
 // Values passed via env are never echoed; interactive entry is muted
 // (no echo) as well. Secret values are never printed anywhere.
-import { readdirSync, rmSync, existsSync, readFileSync } from 'node:fs';
+import { rmSync, existsSync, readFileSync, mkdirSync, unlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { runInherit, runCapture, which } from './lib/shell.mjs';
 import { banner, step, info, ok, warn, bail, confirm, ask, hint, style } from './lib/ui.mjs';
-import { gumAvailable, gumChoose } from './lib/gum.mjs';
+import { gumAvailable, gumChoose, gumFilter } from './lib/gum.mjs';
 import { runSql } from './lib/supabase.mjs';
 import { loadState } from './lib/state-file.mjs';
+import * as rclone from './lib/rclone.mjs';
+import {
+  filterArchivesForTarget,
+  listLocalArchives,
+  pickRestoreSource,
+  normalizeRemoteArchiveName,
+  displayArchiveName,
+} from './lib/pcloud-backup.mjs';
+import { defaultKeyFilePath, decryptFile } from './lib/age.mjs';
 import {
   VAULT_SECRETS,
   vaultSecretsPresentSql,
@@ -227,66 +250,184 @@ if (!(await which('supabase'))) {
   bail('supabase CLI not found', 'Run through mise (mise run restore) or install the CLI.');
 }
 
-// --- Step 1: Choose a backup ---
-step(1, 'Choose a backup archive');
+// ---------------------------------------------------------------------------
+// Step 1: backup source + archive. LOCAL reads the plain archives in
+// backups/; PCLOUD lists the remote nak-backups folder, downloads and
+// decrypts the picked archive, then hands back the same plain name.
+// Both listings pass through the SAME target-suffix filter
+// (filterArchivesForTarget), so a linked archive cannot be restored
+// to local and vice versa no matter where it lives.
+// ---------------------------------------------------------------------------
 
-if (!existsSync(BACKUPS_DIR)) {
-  bail('No backups/ directory found', 'Run `mise run backup` first.');
-}
-
-const archives = readdirSync(BACKUPS_DIR)
-  .filter((f) => f.endsWith('.tar.gz'))
-  .filter((f) => {
-    // New naming: <timestamp>-<target>.tar.gz — only show archives
-    // matching the current target so a local backup is never
-    // accidentally restored to linked (or vice versa).
-    // Old naming: <timestamp>.tar.gz — no target suffix, show for
-    // any target (backward compat with pre-target-naming backups).
-    if (f.endsWith(`-${target}.tar.gz`)) return true;
-    if (f.endsWith('-local.tar.gz') || f.endsWith('-linked.tar.gz')) return false;
-    return true;
-  })
-  .sort()
-  .reverse(); // newest first (timestamp prefix sorts chronologically)
-
-if (archives.length === 0) {
-  bail(`No ${target} backup archives found in backups/`, 'Run `mise run backup` first.');
-}
-
-let chosenArchive;
-// NAK_BACKUP env var allows non-interactive archive selection (useful
-// for scripts and testing). Set it to the filename in backups/.
-if (process.env.NAK_BACKUP) {
-  chosenArchive = process.env.NAK_BACKUP;
-  if (!archives.includes(chosenArchive)) {
-    bail(`NAK_BACKUP="${chosenArchive}" not found in backups/`);
+// Numbered-list fallback when gum is unavailable or stdin is not a
+// TTY (gum opens /dev/tty directly and fails on piped stdin).
+async function pickFromList(header, items) {
+  console.log(`  ${header}`);
+  items.forEach((f, i) => console.log(`    ${i + 1}. ${f}`));
+  const answer = await import('node:readline/promises').then((rl) => {
+    const r = rl.createInterface({ input: process.stdin, output: process.stdout });
+    return r.question('  Pick a number: ').then((a) => { r.close(); return a; });
+  });
+  const idx = parseInt(answer, 10) - 1;
+  if (isNaN(idx) || idx < 0 || idx >= items.length) {
+    bail('Invalid selection.');
   }
-  ok(`Selected (via NAK_BACKUP): ${chosenArchive}`);
-} else {
+  return items[idx];
+}
+
+async function chooseLocalArchive() {
+  if (!existsSync(BACKUPS_DIR)) {
+    bail('No backups/ directory found', 'Run `mise run backup` first.');
+  }
+  // Newest first (timestamp prefix sorts chronologically). The
+  // target-suffix filter keeps a local backup from ever being offered
+  // to a linked restore (or vice versa).
+  const archives = listLocalArchives(BACKUPS_DIR, target);
+  if (archives.length === 0) {
+    bail(`No ${target} backup archives found in backups/`, 'Run `mise run backup` first.');
+  }
+
+  // NAK_BACKUP env var allows non-interactive archive selection
+  // (useful for scripts and testing). Set it to the filename in
+  // backups/.
+  if (process.env.NAK_BACKUP) {
+    const chosen = process.env.NAK_BACKUP;
+    if (!archives.includes(chosen)) {
+      bail(`NAK_BACKUP="${chosen}" not found in backups/`);
+    }
+    ok(`Selected (via NAK_BACKUP): ${chosen}`);
+    return chosen;
+  }
   const canGum = await gumAvailable();
   if (canGum && process.stdin.isTTY) {
     // gum choose: header text, then the archive list. gum prints the
-    // chosen value to stdout. Only use gum when stdin is a real TTY;
-    // gum opens /dev/tty directly and fails on piped stdin.
+    // chosen value to stdout.
     const picked = await gumChoose('Select a backup (newest first):', archives);
     if (!picked) bail('No backup selected.');
-    chosenArchive = picked;
-  } else {
-    // Fallback: numbered list via stdin.
-    console.log('  Available backups (newest first):');
-    archives.forEach((f, i) => console.log(`    ${i + 1}. ${f}`));
-    const answer = await import('node:readline/promises').then((rl) => {
-      const r = rl.createInterface({ input: process.stdin, output: process.stdout });
-      return r.question('  Pick a number: ').then((a) => { r.close(); return a; });
-    });
-    const idx = parseInt(answer, 10) - 1;
-    if (isNaN(idx) || idx < 0 || idx >= archives.length) {
-      bail('Invalid selection.');
-    }
-    chosenArchive = archives[idx];
+    return picked;
   }
+  return pickFromList('Available backups (newest first):', archives);
 }
 
+async function choosePcloudArchive() {
+  const remoteBase = rclone.remoteBase();
+  const listed = await rclone.listRemoteDir(remoteBase);
+  if (listed.code !== 0 || listed.entries === null) {
+    bail(
+      `Could not list ${remoteBase} (exit ${listed.code})`,
+      `${listed.stderr.trim().slice(0, 300) || 'unknown rclone error'} - if this is an OAuth failure, run \`mise run backup --auth\` once`,
+    );
+  }
+  // Remote files carry .age; the picker shows plain archive names
+  // (what the operator knows from backups/).
+  const remoteArchives = filterArchivesForTarget(
+    listed.entries.filter((e) => !e.isDir).map((e) => e.path),
+    target,
+  );
+  if (remoteArchives.length === 0) {
+    bail(`No ${target} archives found on ${remoteBase}`, 'Run `mise run backup --push` first.');
+  }
+
+  let remoteFile;
+  if (process.env.NAK_BACKUP) {
+    remoteFile = normalizeRemoteArchiveName(process.env.NAK_BACKUP);
+    if (!remoteArchives.includes(remoteFile)) {
+      bail(`NAK_BACKUP="${process.env.NAK_BACKUP}" not found on ${remoteBase}`);
+    }
+  } else {
+    const canGum = await gumAvailable();
+    if (canGum && process.stdin.isTTY) {
+      const shown = await gumFilter(
+        `Select a backup from ${remoteBase} (newest first):`,
+        remoteArchives.map(displayArchiveName),
+      );
+      if (!shown) bail('No backup selected.');
+      remoteFile = normalizeRemoteArchiveName(shown);
+    } else {
+      const shown = await pickFromList(
+        `Available backups on ${remoteBase} (newest first):`,
+        remoteArchives.map(displayArchiveName),
+      );
+      remoteFile = normalizeRemoteArchiveName(shown);
+    }
+  }
+
+  // Download, decrypt, drop the .age. After this the flow continues
+  // on the plain archive exactly as if it were local.
+  info(`Downloading ${displayArchiveName(remoteFile)} from ${remoteBase}`);
+  mkdirSync(BACKUPS_DIR, { recursive: true });
+  const agePath = join(BACKUPS_DIR, remoteFile);
+  const plainName = displayArchiveName(remoteFile);
+  const plainPath = join(BACKUPS_DIR, plainName);
+  {
+    const { code, stderr } = await runCapture(rclone.rcloneBin(), [
+      'copyto', `${remoteBase}/${remoteFile}`, agePath,
+    ]);
+    if (code !== 0) {
+      bail(`Download failed (exit ${code})`, stderr.trim().slice(0, 300));
+    }
+  }
+  const keyFile = process.env.NAK_AGE_KEY_FILE || defaultKeyFilePath();
+  if (!existsSync(keyFile)) {
+    bail(
+      `age private key not found: ${keyFile}`,
+      'The pCloud archive is encrypted; restore the private key from 1Password (or run `mise run backup --auth` where the key exists).',
+    );
+  }
+  info('Decrypting (age)');
+  {
+    const dec = await decryptFile(keyFile, agePath, plainPath);
+    if (!dec.ok) {
+      unlinkSync(agePath);
+      bail('Decryption failed', `${dec.stderr.trim().slice(0, 300)} - a wrong or corrupt key file is the usual cause`);
+    }
+  }
+  unlinkSync(agePath);
+  ok(`Archive ready: ${plainName}`);
+  return plainName;
+}
+
+// --- Step 1: Choose a backup source and archive ---
+step(1, 'Choose a backup source and archive');
+
+const hasLocal = listLocalArchives(BACKUPS_DIR, target).length > 0;
+let hasRemote = false;
+if (await which(rclone.rcloneBin())) {
+  const listed = await rclone.listRemoteDir(rclone.remoteBase());
+  hasRemote =
+    listed.code === 0 &&
+    Array.isArray(listed.entries) &&
+    filterArchivesForTarget(listed.entries.filter((e) => !e.isDir).map((e) => e.path), target).length > 0;
+}
+
+const pick = pickRestoreSource({
+  // NAK_BACKUP without an explicit source keeps its documented
+  // meaning: the filename in backups/ (local).
+  envSource: process.env.NAK_BACKUP_SOURCE ?? (process.env.NAK_BACKUP ? 'local' : undefined),
+  hasLocal,
+  hasRemote,
+  isTTY: process.stdin.isTTY === true,
+});
+if (pick.error) {
+  bail(
+    pick.error,
+    'Set NAK_BACKUP_SOURCE=local|pcloud (plus NAK_BACKUP=<name> for non-interactive picks), or run `mise run backup --push` to fill the remote.',
+  );
+}
+let source = pick.source;
+if (source === 'ask') {
+  const canGum = await gumAvailable();
+  if (canGum) {
+    const picked = await gumChoose('Restore backups from:', ['LOCAL', 'PCLOUD']);
+    if (!picked) bail('No source selected.');
+    source = picked === 'PCLOUD' ? 'pcloud' : 'local';
+  } else {
+    source = (await pickFromList('Restore backups from:', ['LOCAL', 'PCLOUD'])).toLowerCase();
+  }
+}
+info(`Source: ${source === 'pcloud' ? `PCLOUD (${rclone.remoteBase()})` : 'LOCAL (backups/)'}`);
+
+const chosenArchive = source === 'pcloud' ? await choosePcloudArchive() : await chooseLocalArchive();
 const archivePath = join(BACKUPS_DIR, chosenArchive);
 ok(`Selected: ${chosenArchive}`);
 

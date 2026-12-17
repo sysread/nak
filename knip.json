@@ -2,7 +2,7 @@
   "$schema": "https://unpkg.com/knip@5/schema.json",
   "entry": [
     "src/sw.ts",
-    "scripts/backup.mjs",
+    "scripts/backup-cli.mjs",
     "scripts/bootstrap.mjs",
     "scripts/branch-cleanup.mjs",
     "scripts/dev-backfill-cron.mjs",
@@ -12,6 +12,9 @@
     "scripts/restore.mjs",
     "scripts/setup-pages.mjs",
     "scripts/setup-supabase.mjs",
+    "scripts/test-support/fake-age-keygen.mjs",
+    "scripts/test-support/fake-age.mjs",
+    "scripts/test-support/fake-rclone.mjs",
     "scripts/update-venice-skills.mjs",
     "scripts/user-edit.mjs",
     "tests/**/*.test.ts"

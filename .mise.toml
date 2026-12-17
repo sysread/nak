@@ -302,13 +302,14 @@ run = "supabase functions deploy venice"
 raw = true
 
 [tasks.backup]
-description = "Back up the Supabase database (schema + data) and all storage objects to backups/. Archive named <timestamp>-<target>.tar.gz. NAK_TARGET=local (default) or linked."
-# raw = true so supabase CLI progress output streams to the TTY.
-run = "node scripts/backup.mjs"
+description = "Back up the Supabase database (schema + data) and all storage objects to backups/ (<timestamp>-<target>.tar.gz; NAK_TARGET=local or linked). --auth links pCloud over browser OAuth and verifies access + the age keypair; --push runs the backup then age-encrypts and uploads the archive to pcloud:nak-backups (non-interactive, launchd-ready)."
+# raw = true so supabase CLI progress output streams to the TTY and
+# task arguments (--auth / --push) pass through to the dispatcher.
+run = "node scripts/backup-cli.mjs"
 raw = true
 
 [tasks.restore]
-description = "Restore a Supabase project from a backup archive. Filters archives by target suffix. NAK_TARGET=local (default) or linked (DANGEROUS: wipes prod)."
+description = "Restore a Supabase project from a backup archive. First picks a source (LOCAL: the backups/ folder, or PCLOUD: the pcloud:nak-backups remote, listed via rclone and gum-filtered), then filters archives by target suffix. NAK_TARGET=local (default) or linked (DANGEROUS: wipes prod). Non-interactive: NAK_BACKUP_SOURCE=local|pcloud + NAK_BACKUP=<name>."
 # gum drives the backup-selection picker. The script degrades to a
 # numbered list when gum is absent, so this declaration is a convenience,
 # not a hard dep.
