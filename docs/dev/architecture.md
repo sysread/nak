@@ -459,6 +459,7 @@ turn:
 | `skills` (model CRUD incl. delete) | Function | `skills` combination tool dispatch (stamps `last_author 'assistant'`) |
 | `topics` / `summary` derivations | Function | Curation tail after a completed turn + hourly sweep |
 | `grocery_products` / `grocery_list_entries` (chat-driven list edits) | Function | `grocery` tool dispatch in the venice function |
+| `feedback_reports` | Function | `feedback` tool dispatch (admin-gated; the model creates + reads only) |
 | Embedding rows | Function | `pg_cron` + venice `/backfill` |
 | `samskaras` / substrate enrichment | Function | Samskara tail + hourly sweep |
 
@@ -490,7 +491,7 @@ perspective (which functions exist, what each one owns, the
 | Persistent per-origin | `localStorage['nak:theme:v1']` | Cached theme (non-secret; used by the pre-paint boot script in `index.html`) |
 | Per-account, remote | Supabase tables | Threads, messages, memories, profile settings, embeddings - the data plane |
 | Per-account, remote | Supabase Storage buckets | User file bytes - chat attachments, Library documents, recipe photos. Tables hold only a `storage_path` pointer; see [File storage](./file-storage.md). |
-| Project-global, remote | `app_config` table | Venice API key (read server-side; browser never reads it) + optional model price caps (`max_input_usd_per_m` / `max_output_usd_per_m`, USD per 1M tokens, null = uncapped). Both written only by `mise run setup` (service role; no in-app editor, no write policy). The venice function reads the caps to reject a user-chosen chat model whose live Venice price exceeds them. |
+| Project-global, remote | `app_config` table | Venice API key (read server-side; browser never reads it) + optional model price caps (`max_input_usd_per_m` / `max_output_usd_per_m`, USD per 1M tokens, null = uncapped) + the feedback tool's administrator allowlist (`admin_user_ids`, uuid[]). Written only via the service role (`mise run setup` for key + caps; `mise run admin-grant` for the allowlist; no in-app editor, no write policy). The venice function reads the caps to reject a user-chosen chat model whose live Venice price exceeds them, and reads the allowlist to gate the `feedback` tool at dispatch (per-call re-check - the column is readable by every authenticated account, so it is never trusted client-side). |
 
 A new per-user setting lands in `profiles.settings` (JSONB) without
 a schema change. A new per-thread flag lands via `alter table

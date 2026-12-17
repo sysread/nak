@@ -216,6 +216,10 @@ changing a contract that other features depend on.
 
 - [Build & deploy](./build-deploy.md) - Vite, PWA,
   GitHub Pages, the sync-on-deploy schema workflow.
+- [Feedback reports](./feedback.md) - the administrator's intake
+  pipeline: the chat model files bug/friction/idea reports via the
+  admin-gated `feedback` combo tool; local desk sessions work the
+  queue via `mise run feedback`.
 - [Backup & restore](./backup-restore.md) - the operator
   backup/restore CLI: archive shape, the pCloud push (--auth /
   --push, age-encrypted), the restore source picker, and key

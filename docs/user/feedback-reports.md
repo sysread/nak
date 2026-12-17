@@ -1,0 +1,46 @@
+# Feedback reports
+
+Nak can report on itself. When the assistant hits a bug or friction
+in its own tools - a cap that is too tight, a search that keeps
+missing - or when you float a feature idea in conversation, it can
+file a structured report to the project's administrator. The
+administrator (the account that owns the project - Jeff) works
+through that queue outside the app, and the fix or decision shows
+up as a status on the report.
+
+## What gets reported
+
+- **Bugs**: a tool behaved wrongly or failed for a structural
+  reason.
+- **Friction**: a tool works but fights the task - limits, schemas,
+  parameters that keep missing what is needed.
+- **Ideas**: features you suggest in conversation ("you should be
+  able to...") or capabilities worth adding.
+
+Nak files a report on its own when a problem looks structural
+(not a one-off network blip or rate limit), always telling you it
+did. It checks the existing reports first, so the same issue is not
+filed twice. You can also just ask it to file a report directly:
+"file a feedback report about the image tool being slow."
+
+## Who can use it
+
+The feedback tool is administrator-only. On a project with several
+accounts (a family, for example), only the owner's account can file
+or read reports; every other account gets a plain refusal. Reports
+never contain anything you did not say or experience in your own
+conversations - they go to the administrator's queue and nowhere
+else.
+
+## What happens to a report
+
+Each report carries a status: **open** (filed), **in progress**
+(someone is working it), **done** (with a one-line note of what
+changed), or **wontfix** (with a reason). Reports also have a reply
+thread: the assistant can add follow-ups ("still broken after the
+fix", what it tried), and the administrator's desk replies back -
+you can ask "what did the desk say about that idea?" and the
+assistant reads the thread. The assistant sees those statuses and
+replies when it reads reports back, so in a later conversation you
+can ask "did anything come of that idea I had?" and it can check
+the queue.

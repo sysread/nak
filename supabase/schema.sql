@@ -239,6 +239,18 @@ alter table public.app_config alter column max_input_usd_per_m set not null;
 alter table public.app_config alter column max_output_usd_per_m set not null;
 alter table public.app_config alter column max_image_usd set not null;
 
+-- The administrator allowlist for the `feedback` tool: user ids that
+-- may file and read feedback_reports. Written ONLY through the
+-- service role (`mise run admin-grant`); there is no in-app editor
+-- and no write policy - the deliberate-missing-write-policy comment
+-- above covers this column the same as the key. The list is READABLE
+-- by any authenticated member (this table's one policy), which is
+-- harmless: the gate re-checks server-side per call. It is an
+-- authorization input, not a browser-fetched secret - never trust
+-- the readable list client-side.
+alter table public.app_config
+  add column if not exists admin_user_ids uuid[] not null default '{}'::uuid[];
+
 alter table public.app_config enable row level security;
 
 -- RLS diverges from the per-user sibling tables on purpose. Every other
@@ -18848,6 +18860,91 @@ create policy "rules changelog is self-selectable" on public.rules_changelog
 drop policy if exists "rules changelog is self-insertable" on public.rules_changelog;
 create policy "rules changelog is self-insertable" on public.rules_changelog
   for insert with check (auth.uid() = user_id);
+
+-- feedback_reports -------------------------------------------------------
+--
+-- Structured reports the chat model files about its own tools: bugs
+-- and friction it hit, plus feature ideas the user floated in
+-- conversation. The model creates (the `feedback` combination tool)
+-- and reads; it can never edit status - the status lifecycle belongs
+-- to the administrator's local desk sessions (scripts/feedback.mjs,
+-- the `mise run feedback` task), which poll the open queue, do the
+-- work, and close the loop by setting status + status_note where the
+-- chat model sees it on its next read.
+--
+-- This table is the first to rely on the grant block's own rule that
+-- RLS-with-zero-policies is unreachable through the Data API: there
+-- are NO policies below on purpose (the browser never touches the
+-- table - the venice function writes it through the service-role
+-- client, which bypasses RLS), so no exclusion from that block's
+-- grants is needed. Do not "fix" the missing policies.
+
+create table if not exists public.feedback_reports (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  kind text not null check (kind in ('bug', 'friction', 'idea')),
+  title text not null check (char_length(title) between 1 and 200),
+  body text not null check (char_length(body) between 1 and 4000),
+  tool_name text check (char_length(tool_name) <= 64),
+  thread_id uuid,
+  status text not null default 'open'
+    check (status in ('open', 'in_progress', 'done', 'wontfix')),
+  status_note text check (char_length(status_note) <= 500),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- The desk's poll: open + in_progress across all users (the desk is
+-- the administrator's view of the whole queue), oldest work first.
+create index if not exists feedback_reports_status_created_idx
+  on public.feedback_reports (status, created_at desc)
+  where status in ('open', 'in_progress');
+
+-- The tool's list: one user's rows, newest first.
+create index if not exists feedback_reports_user_created_idx
+  on public.feedback_reports (user_id, created_at desc);
+
+-- Single writer for updated_at (the touch trigger convention): the
+-- desk script and the touch trigger are the only updaters.
+create or replace function public.touch_feedback_report_updated_at()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+
+drop trigger if exists feedback_report_touch_updated_at on public.feedback_reports;
+create trigger feedback_report_touch_updated_at
+  before update on public.feedback_reports
+  for each row execute function public.touch_feedback_report_updated_at();
+
+alter table public.feedback_reports enable row level security;
+
+-- Reply threads on a report: the back-and-forth between the chat
+-- model (author='assistant', via the feedback tool's reply op) and
+-- the administrator's desk (author='desk', via scripts/feedback.mjs
+-- reply). Replies are CONTENT - they never move status (the
+-- authority line in docs/dev/feedback.md). Same posture as the
+-- reports table: RLS with zero policies (browser-blind), the edge
+-- function's service-role client writes through the b-strict
+-- discipline. Cascades with the report (the desk's cleanup deletes
+-- are one statement).
+create table if not exists public.feedback_report_replies (
+  id uuid primary key default gen_random_uuid(),
+  report_id uuid not null references public.feedback_reports(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  author text not null check (author in ('assistant', 'desk')),
+  body text not null check (char_length(body) between 1 and 2000),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists feedback_report_replies_report_created_idx
+  on public.feedback_report_replies (report_id, created_at);
+
+alter table public.feedback_report_replies enable row level security;
 
 -- ---------------------------------------------------------------------------
 -- Data API reachability grants

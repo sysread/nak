@@ -253,6 +253,16 @@ surface lives in the always-on set above.
   settings-gated fire path (`rulesEnabled`, default on) splices
   matched rules as a system-role block; see
   [`./rules.md`](./rules.md).
+- **`feedback`** - the single `feedback` combination tool (the
+  third combo; the skills enum pattern): report / list / get /
+  search / reply over reports the model files about its own tools
+  (bugs, friction) plus the user's feature ideas. The first
+  administrator-gated surface: the tool is declared for every
+  account (never-gate-the-wire) and refused at dispatch unless the
+  caller is on `app_config.admin_user_ids`; the model creates and
+  reads only - the status lifecycle belongs to the administrator's
+  desk sessions (`mise run feedback` + the feedback-desk skill).
+  See [`./feedback.md`](./feedback.md).
 - **`images`** - the `image` combination tool. Every op spends
   Venice credits and writes a persistent attachment.
   Unusually for a tool, its real output does NOT come back in the

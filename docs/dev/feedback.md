@@ -1,0 +1,193 @@
+# Feedback reports
+
+The administrator's intake pipeline: the chat model files structured
+reports - bugs and friction it hit in its OWN tools, plus feature
+ideas the user floats in conversation - into a `feedback_reports`
+table through the `feedback` combination tool; Jeff's local agent
+sessions work the queue via `mise run feedback` and close the loop
+by setting status where the model sees it on its next read. It is
+the persistent backing store for the live intake-desk coordination
+that otherwise lives in chat.
+
+## Role in the app
+
+Two writers, two readers, one strict authority line. The chat model
+CREATES reports, REPLIES on them, and READS them back (list / get /
+search, including current status, note, and the reply thread); it
+can never edit, delete, or change status (a report cannot mark
+itself done). Status belongs to the desk: the `scripts/feedback.mjs`
+CLI, driven by the `.opencode/skills/feedback-desk/` skill, reads
+the open queue (watcher-driven via `poll`/`ack`), verifies each
+report's claim against the source, routes the work, replies on the
+thread, and lands `status + status_note` as the close-out. The
+browser never touches the tables at all.
+
+The feature is the third combination tool (the skills/rules
+pattern), and the first nak surface gated on an ADMINISTRATOR
+allowlist rather than per-user ownership: Jeff's account can file
+and read; the family accounts get the tool declared on the wire
+(the never-gate-the-wire rule) and an honest refusal at dispatch.
+
+## Files
+
+- `supabase/schema.sql` (feedback_reports section, immediately
+  before the Data API grant block) - the table, the reply-thread
+  table (`feedback_report_replies`), their two + one indexes, the
+  touch trigger, and RLS enabled with ZERO policies (see
+  Data model); plus the `admin_user_ids` column on `app_config`.
+- `src/lib/feedback.ts` - the canonical char limits + kind/status
+  unions.
+- `supabase/functions/_shared/feedback-limits.ts` - the Deno-island
+  mirror; `tests/feedback-limits-parity.test.ts` pins the pair.
+- `src/lib/tools/feedback.schema.ts` - the browser wire schema:
+  the op enum (report / list / get / search / reply), per-op
+  params, the detail-panel `formatArgs`, and the capture-trigger
+  teaching in the description.
+- `src/lib/tools/index.ts` - `feedbackToolbox` + the TOOLBOXES
+  append (last position).
+- `supabase/functions/venice/tools/feedback.ts` - the edge
+  implementation, self-registering. The admin gate runs FIRST in
+  execute; b-strict throughout.
+- `supabase/functions/tests/feedback_tool.test.ts` - the Deno
+  behavioral tests (gate cases, stamping, list semantics,
+  quoted search, status immutability tripwires).
+- `supabase/functions/tests/skills_barrel.test.ts` - the feedback
+  membership pin (the net caught nothing for ADDITIONS before
+  this; the barrel import line is now load-bearing).
+- `scripts/lib/feedback.mjs` - the desk script's pure SQL builders
+  (transition guard, LIKE escaping, allowlist union, note
+  truncation); `tests/feedback-script.test.ts`.
+- `scripts/feedback.mjs` - the desk CLI (`mise run feedback`).
+- `scripts/admin-grant.mjs` - the ONLY grant path
+  (`mise run admin-grant`); the setup config editor deliberately
+  has no admin field (a gum-input list cannot carry a uuid[]).
+- `knip.json` - both CLIs in the `entry` list (unlisted scripts
+  fail the gate's files rule).
+- `.mise.toml` - the `feedback` + `admin-grant` tasks.
+- `.opencode/skills/feedback-desk/SKILL.md` - the desk loop the
+  coordinator/desk sessions run, with the watcher recipe.
+- `docs/user/feedback-reports.md` - the end-user manual page (the
+  in-app Help renders it).
+- `docs/qa/use-cases/feedback-reports.md` - the walkthrough +
+  results log.
+
+## Entry points
+
+- **`feedback` tool call** - the chat model's op dispatch. The gate
+  reads `app_config.admin_user_ids` (per call - the row is also
+  readable by family accounts, so the server-side re-check is what
+  keeps the readable list safe) and throws the two-case refusal
+  (unseeded allowlist -> "run admin-grant"; non-member ->
+  administrator-only).
+- **`mise run feedback`** - the desk: `list [--all]`, `get <id>`,
+  `search <phrase>`, `reply <id> <text>`, `set <id> <status>
+  [--note] [--expected]`, `poll` / `ack` (the thatch-watcher
+  condition pair: poll exits 0 on news since the watermark; ack
+  stamps it). Linked project via the Management API;
+  `NAK_TARGET=local` spawns dev-sql for QA and dev watcher testing
+  (poll/ack included) - the real queue is the linked project.
+  Never prompts - it bails when the token or project ref
+  is missing (agent-driven runs fail loudly).
+- **`mise run admin-grant`** - lists the project's users
+  (`select id, email from auth.users` through the same runSql
+  trust boundary; fallback: the user-edit.mjs service-role
+  recipe) and upserts the picked uuid into the allowlist.
+- **The feedback-desk skill** - the coordination loop the desk
+  sessions run (poll -> verify -> route -> close the loop).
+
+## Data model
+
+- **`feedback_reports`**: `id`, `user_id` (FK auth.users), `kind`
+  check (bug / friction / idea), `title` (200), `body` (4000),
+  `tool_name` (64, null), `thread_id` (null - server-stamped
+  provenance, never an argument), `status` check
+  (open / in_progress / done / wontfix, default open),
+  `status_note` (500, null), timestamps. Indexes:
+  `(status, created_at desc)` partial where status in
+  (open, in_progress) - the desk poll, no user_id (the desk sees
+  the whole queue); `(user_id, created_at desc)` - the tool's
+  list.
+- **`feedback_report_replies`**: `id`, `report_id` (FK
+  feedback_reports on delete cascade), `user_id` (the report
+  owner's, selected from the report row so a foreign insert lands
+  zero rows), `author` check (assistant = the chat model's reply
+  op; desk = the CLI), `body` (2000), `created_at`. Index:
+  `(report_id, created_at)`. Replies are content - they never
+  move status.
+- **`touch_feedback_report_updated_at`** - the single-writer
+  updated_at convention (the desk script and the trigger are the
+  only updaters).
+- **RLS enabled, ZERO policies, NOT in the realtime publication.**
+  The first table to rely on the grant block's own rule that a
+  table without a permissive policy is unreachable no matter what
+  the block grants (schema.sql, "Data API reachability grants"
+  comment). The section's comment says why no exclusion is needed;
+  do not "fix" the missing policies.
+- **`app_config.admin_user_ids`** - uuid[] not null default '{}'.
+  Written only via the service role; READABLE by any authenticated
+  member (app_config's one policy) - harmless because the gate
+  re-checks server-side per call, but never trust the readable
+  list client-side: the column is an authorization input, not a
+  browser-fetched secret like the Venice key.
+
+## Contracts
+
+- **The authority line**: model = create + read; desk = every
+  status transition. Transitions are conditional UPDATEs carrying
+  the row's CURRENT status (`where status = <expected>`) - a
+  concurrent desk's move reads as a zero-row update and the CLI
+  bails with a re-read-and-retry message, never a blind overwrite.
+  Reopen (done/wontfix -> open) is a desk transition like any
+  other.
+- **The never-gate-the-wire application**: the tool is declared
+  for every account; the refusal is dispatch-time with an honest
+  error result. Withholding the tool for non-admins would trade a
+  readable refusal for the silent-empty-completion failure class.
+- **list unfiltered by default**: the read-back path must see
+  done/wontfix rows to report what the desk did; the optional
+  status filter narrows. search spans ALL statuses so the dedup
+  guard sees a resolved report before filing a duplicate.
+- **No embeddings** (deliberate divergence from rules/skills): the
+  corpus is tiny and human-curated; search is the quoted ILIKE
+  logic tree. Revisit only if the corpus grows.
+- **The capture trigger lives in the toolbox description** (the
+  catalog renders it on every request): concrete triggers only -
+  structural failures, recurring friction, user-suggested
+  features; one-off transient errors are not reports; the
+  check-before-filing dedup guard; announce-in-reply.
+
+## Interactions with other features
+
+- **Tools** - the third combo tool in the registry; the toolbox
+  list, the write-leak tripwire, and the description-pin test all
+  gained a feedback entry.
+- **System prompt / catalog** - no new block: the catalog derives
+  the tool line from the registry (the derivation test covers the
+  shortDescription automatically). The trigger teaching rides the
+  toolbox description.
+- **Build & deploy** - the admin_user_ids column and the table land
+  via the sync-supabase job's schema re-apply on every merge to
+  main; the grant VALUE is a one-time `mise run admin-grant` run.
+- **Background agents** - none: librarian/reflection toolboxes are
+  explicitly enumerated and do not include feedback, so reports
+  file only from the main chat's dispatch.
+
+## Gotchas
+
+- **The gate is per-call, not per-session** - an allowlist change
+  takes effect on the very next dispatch. It also means the gate
+  read is an extra query per feedback call; acceptable because
+  calls are rare, and it is what makes the family-readable list
+  safe.
+- **The refusal distinguishes two cases** - an unseeded/empty
+  allowlist says "run admin-grant" (a setup gap); a non-member
+  says "administrator only" (a policy refusal). Read which one you
+  got before debugging.
+- **The desk script never prompts** - missing token or project ref
+  is a loud bail, because agent sessions have no TTY. Set
+  SUPABASE_PROJECT_REF or run supabase-init once.
+- **A stale dev-start stack predates the DDL** - dev-start applies
+  schema only at bring-up; apply the new DDL via `mise run
+  dev-sql` before QA on a running stack.
+- **status_note truncates at the script boundary** (500) - the DB
+  check is the backstop, the builder is the first wall.

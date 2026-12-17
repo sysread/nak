@@ -18,6 +18,7 @@ import {
   memoriesToolbox,
   wikiToolbox,
   skillsToolbox,
+  feedbackToolbox,
   buildToolList,
   toOpenAIToolDef,
   type ToolDef,
@@ -84,6 +85,7 @@ describe('tool registry', () => {
       'skills',
       'rules',
       'images',
+      'feedback',
     ]);
   });
 
@@ -152,6 +154,7 @@ describe('tool registry', () => {
       'recipe_record_delete',
       'wiki_librarian',
       'grocery',
+      'feedback',
     ]) {
       expect(names).not.toContain(write);
     }
@@ -167,6 +170,19 @@ describe('tool registry', () => {
     // the create-description invariants.
     expect(cookingToolbox.description).toContain('reports having cooked a recipe');
     expect(cookingToolbox.description).toContain('say so in the reply');
+  });
+
+  it('feedbackToolbox description carries the report-capture trigger', () => {
+    // Same catalog-visibility rationale as the cooking trigger. The
+    // trigger teaching is load-bearing (abstract category distinctions
+    // fail at trigger time - the skills lesson): pin the concrete
+    // trigger, the structural-only negative boundary, the
+    // check-before-filing dedup guard, and the announce-in-reply rule.
+    expect(feedbackToolbox.tools.map((t: ToolDef) => t.name)).toEqual(['feedback']);
+    expect(feedbackToolbox.description).toContain('friction you hit in your own tools');
+    expect(feedbackToolbox.description).toContain('check for an existing one');
+    expect(feedbackToolbox.description).toContain('say so in the reply');
+    expect(feedbackToolbox.description).toContain('Administrator account only');
   });
 
   it('groceryToolbox carries the combo and the un-plan boundary in its description', () => {

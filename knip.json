@@ -9,6 +9,8 @@
     "scripts/dev-local.mjs",
     "scripts/dev-sql.mjs",
     "scripts/doctor.mjs",
+    "scripts/feedback.mjs",
+    "scripts/admin-grant.mjs",
     "scripts/restore.mjs",
     "scripts/setup-pages.mjs",
     "scripts/setup-supabase.mjs",

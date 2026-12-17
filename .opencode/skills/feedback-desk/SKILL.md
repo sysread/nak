@@ -1,0 +1,62 @@
+# Feedback desk
+
+Use when polling nak's own feedback queue: the chat model files
+bug/friction reports about its own tools and feature ideas from the
+user into the `feedback_reports` table, and this skill's loop turns
+the open queue into landed fixes. Keyed to the administrator account
+- the tool refuses every other account at dispatch.
+
+## Watch it (thatch watcher)
+
+A `thatch_watch_command_create` watcher makes the desk proactive -
+it wakes a session when the queue has news. Watch this command:
+
+    bash -lc 'cd <main-checkout> && mise run feedback poll'
+
+`poll` exits 0 when a new open/in_progress report OR any new reply
+exists since the watermark (exits 1 otherwise). On the notification,
+run the desk loop below and finish with `mise run feedback ack` to
+stamp the watermark. One watcher at a time; the queue state lives in
+.gitignored .nak/feedback-poll.json.
+
+## The loop
+
+1. **Poll.** Run `mise run feedback` (linked project; the deploy job
+   applied the schema on merge, so the table exists). The default
+   listing is open + in_progress, newest first. `--all` includes
+   done/wontfix; `search <phrase>` matches title/body across ALL
+   statuses - always search before treating an idea as new.
+2. **Verify each report against the source.** A report is a claim,
+   not a fact: read the code it names (tool cap, schema, flow) and
+   decide CORRECT / WRONG / STALE. A wrong report gets
+   `set <id> wontfix --note "why"` - the note is the audit trail
+   the model reads back.
+3. **Route.** Fix directly (small, clear), coordinate (dispatch a
+   delegate session per the project's convention), or hand to Jeff
+   (design decisions, anything touching prod). Mark
+   `in_progress --note "delegated to <session>"` when work starts
+   elsewhere.
+4. **Talk back.** `reply <id> "<text>"` lands a desk-side note in
+   the report's thread (author 'desk'); the chat model reads the
+   thread on its next get and can reply back (author 'assistant').
+   Use it for questions back to the model/user and follow-ups;
+   status stays a separate command.
+5. **Close the loop.** When the fix lands (merged to main),
+   `set <id> done --note "<one-line what changed>"`. The chat model
+   sees status + note + the thread on its next read - the close IS
+   the notification; nothing pushes to it. Finish with `ack`.
+
+## Guards
+
+- **Never blind-write status.** The set command reads the row's
+  current status and carries it in the WHERE; a zero-row update
+  means another desk moved it - re-read and retry, never force.
+- **runSql already retries deadlocks** (4 attempts). Do not add
+  retry on top.
+- **The local stack is NOT this queue.** `NAK_TARGET=local` runs
+  everything against the dev stack for QA and watcher testing;
+  real reports live in the linked project (the default target).
+- **Admin is granted only via `mise run admin-grant`** - never the
+  setup config editor (it cannot carry a uuid list). If every call
+  refuses with "no administrators configured", that task is the
+  fix.

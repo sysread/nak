@@ -92,6 +92,7 @@ import { docsSchema } from './docs.schema';
 import { imageSchema } from './image.schema';
 import { skillsSchema } from './skills.schema';
 import { rulesSchema } from './rules.schema';
+import { feedbackSchema } from './feedback.schema';
 
 // `serverSideTool` wraps a schema into a ToolDef whose execute() throws
 // - the browser ships catalog metadata only; every dispatch happens in
@@ -143,6 +144,7 @@ const docs = serverSideTool(docsSchema);
 const image = serverSideTool(imageSchema);
 const skillsTool = serverSideTool(skillsSchema);
 const rulesTool = serverSideTool(rulesSchema);
+const feedbackTool = serverSideTool(feedbackSchema);
 
 /**
  * Always-on toolbox. The read-only surfaces every request carries.
@@ -511,6 +513,30 @@ export const rulesToolbox: Toolbox = {
 };
 
 /**
+ * Feedback toolbox - the single `feedback` combination tool
+ * (report / list / get / search / reply behind one `op`
+ * discriminator; the skills combo pattern). Administrator-only: the
+ * tool is declared for every account (the never-gate-the-wire
+ * rule) and refused at dispatch for non-admin accounts. The toolbox
+ * description carries the capture trigger (the cookingToolbox
+ * pattern): the model files structural bug/friction reports about
+ * its own tools and records the user's feature ideas, proactively.
+ */
+export const feedbackToolbox: Toolbox = {
+  name: 'feedback',
+  description:
+    'File and read feedback reports about nak itself - bugs and ' +
+    'friction you hit in your own tools, and feature ideas the user ' +
+    'floats - via the `feedback` tool. When a tool fails for a ' +
+    'structural reason or the same friction recurs, or the user ' +
+    'suggests a feature, file a report (check for an existing one ' +
+    'first) and say so in the reply; the administrator works the ' +
+    'queue and its status is visible on later reads. Administrator ' +
+    'account only.',
+  tools: [feedbackTool],
+};
+
+/**
  * The canonical ordered list of toolboxes exposed to the main chat.
  * Order is visible to the model (system-prompt catalog). Always-on
  * goes first so the model reads the read-only surfaces before the
@@ -530,6 +556,7 @@ export const TOOLBOXES: readonly Toolbox[] = [
   skillsToolbox,
   rulesToolbox,
   imagesToolbox,
+  feedbackToolbox,
 ];
 
 /**

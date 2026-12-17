@@ -33,6 +33,14 @@ Deno.test('the tool barrel registers the rules combination tool', () => {
   );
 });
 
+Deno.test('the tool barrel registers the feedback combination tool', () => {
+  const names = listRegisteredTools();
+  assert(
+    names.includes('feedback'),
+    `feedback missing from the registry; the barrel import line was probably forgotten. Registered: ${names.join(', ')}`,
+  );
+});
+
 // Floor count, not an exact match. The registry total is the
 // barrel's import lines plus the modules that register several tools
 // under one line (recipe_photos.ts registers its combination tool as

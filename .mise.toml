@@ -248,6 +248,18 @@ description = "Run SQL against the LOCAL Supabase stack via psql (loopback-guard
 run = "node scripts/dev-sql.mjs"
 raw = true
 
+[tasks.feedback]
+description = "The administrator's feedback desk over the reports the chat model files from nak (bugs/friction/ideas in feedback_reports). Default: list the open queue. Subcommands: list [--all], get <id>, search <phrase>, reply <id> <text>, set <id> <status> [--note \"...\"] [--expected <status>], poll/ack (thatch-watcher condition: poll exits 0 on news since the watermark). Targets the linked project (state file or SUPABASE_PROJECT_REF); NAK_TARGET=local goes through dev-sql - poll/ack work locally for QA, the real queue is linked."
+# raw = true so subcommand args (--note prose, uuids) pass through verbatim.
+run = "node scripts/feedback.mjs"
+raw = true
+
+[tasks.admin-grant]
+description = "Grant (or --list) the feedback tool's administrator allowlist (app_config.admin_user_ids): lists the project's users, upserts the picked uuid. Interactive by default; pass an email to stay non-interactive. This is the ONLY grant path - the setup config editor deliberately has no admin field."
+# raw = true so the optional email/--list arg passes through verbatim (the feedback task's rationale).
+run = "node scripts/admin-grant.mjs"
+raw = true
+
 [tasks.dev-backfill-cron]
 description = "DEV SHIM: poll the local /backfill route on an interval, standing in for the hosted pg_cron job (the local stack has no pg_cron). dev-start runs this by default; use the task standalone to drive backfill against an already-running stack or with a custom interval. Arg or NAK_BACKFILL_INTERVAL = seconds (default 60)."
 # raw = true so Ctrl-C reaches the script and its tick logs stream to the TTY.

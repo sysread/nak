@@ -77,6 +77,10 @@ You can reach these pages two ways:
   applied automatically when a message matches. Nak captures them
   from your preferences and corrections, and the Rules drawer tab
   manages them with a full history.
+- [Feedback reports](./feedback-reports.md) - how Nak reports its
+  own bugs, friction, and your feature ideas to the administrator
+  (owner account only; other accounts on the project never see
+  the reports).
 - [Library](./library.md) - upload documents (contracts, insurance
   policies, tax docs) to keep as permanent, searchable reference
   material. The assistant can search inside them to answer your

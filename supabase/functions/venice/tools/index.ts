@@ -22,6 +22,7 @@ import './ask_user.ts';
 import './conversation_get.ts';
 import './conversation_search.ts';
 import './docs.ts';
+import './feedback.ts';
 import './followups.ts';
 import './grocery.ts';
 import './image.ts';
