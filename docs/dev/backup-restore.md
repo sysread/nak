@@ -14,10 +14,27 @@ the "how it works now" picture.
 ## Target resolution and validation
 
 Every target-aware run (`backup`, `backup --push`, `restore`) resolves
-`NAK_TARGET` (`local` | `linked`, default `local`) through
-`scripts/lib/target.mjs` and prints the result before any work starts:
-`target: local (default; NAK_TARGET=linked selects the cloud project)`.
-It then validates viability before touching anything:
+its target through `scripts/lib/target.mjs` and prints the result
+before any work starts. Precedence, most specific first:
+
+1. an explicit `--local` / `--linked` flag on the task,
+2. the `NAK_TARGET` env var (`local` | `linked`),
+3. the default, `local`.
+
+The env stays for launchd/scripts/tests; the flag is the operator
+shortcut. A flag beating a contradicting env is not an error - the
+echo names the override, so a run against the "wrong" project
+explains itself instead of winning silently.
+
+| Invocation | Echo |
+| --- | --- |
+| `mise run backup --push --linked` | `target: linked (from --linked flag)` |
+| `--linked` with `NAK_TARGET=local` also set | `target: linked (from --linked flag; overriding NAK_TARGET=local)` |
+| `NAK_TARGET=linked mise run backup` | `target: linked (from NAK_TARGET env; the linked cloud project)` |
+| neither flag nor env | `target: local (default; --linked or NAK_TARGET=linked selects the cloud project)` |
+
+It then validates viability of the resolved target before touching
+anything:
 
 + **local** - a TCP probe of 127.0.0.1:54322 answers "is anything
   listening" (the probe never starts the stack). Down = bail naming
@@ -31,9 +48,15 @@ It then validates viability before touching anything:
 
 Unknown `NAK_TARGET` values are rejected loudly at the top of the run
 instead of falling through to the archive-suffix filter, where they
-match nothing. `backup --auth` is target-agnostic and skips all of
-this - which is why the dispatcher (`backup-cli.mjs`) does not
-validate the variable itself.
+match nothing. A target flag overrides that check by resolving first
+(echoing `overriding NAK_TARGET=...`).
+
+The dispatcher (`backup-cli.mjs`) owns arg-shape validation only:
+unknown flags, both `--auth` and `--push`, or both target flags bail
+with usage. A target flag on `--auth` is rejected the same way -
+`--auth` never touches a target, so accepting-and-ignoring one would
+silently promise something the command cannot do. That is also why
+the dispatcher does not validate `NAK_TARGET` itself.
 
 ## The archive
 
@@ -125,9 +148,12 @@ the vault-seed walk.
 
 + `tests/backup-pcloud.test.ts` - the parsers and picker logic with
   mocked runners (no rclone/age/pCloud needed).
-+ `tests/backup-target.test.ts` - NAK_TARGET parsing, the target
-  status line, the local-stack probe (real TCP), and viability
-  validation with injected fakes (no stack or network needed).
++ `tests/backup-target.test.ts` - NAK_TARGET parsing, the
+  flag/env/default precedence matrix (`resolveTarget`), the target
+  status line per source, the local-stack probe (real TCP), viability
+  validation with injected fakes (no stack or network needed), plus
+  two spawned-CLI pins that bail before any work (restore's conflicting
+  target flags; the dispatcher rejecting a target flag on `--auth`).
 + `scripts/test-support/` - fake `rclone` (a local directory posing
   as the cloud drive), fake `age`/`age-keygen`. See its README: they
   let `--auth`, `--push`, and the pCloud restore path run end to end

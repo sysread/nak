@@ -1,7 +1,11 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createServer } from 'node:net';
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
 // @ts-expect-error - .mjs has no declarations, test behavior only
-import { parseNakTarget, targetStatusLine, probeLocalStack, checkTargetViability } from '../scripts/lib/target.mjs';
+import { parseNakTarget, resolveTarget, targetStatusLine, probeLocalStack, checkTargetViability } from '../scripts/lib/target.mjs';
+
+const REPO_ROOT = join(__dirname, '..');
 
 describe('parseNakTarget', () => {
   it('defaults to local when unset or blank', () => {
@@ -23,18 +27,112 @@ describe('parseNakTarget', () => {
   });
 });
 
-describe('targetStatusLine (the early echo)', () => {
-  it('states the default and names the linked alternative', () => {
-    expect(targetStatusLine('local', true)).toBe(
-      'target: local (default; NAK_TARGET=linked selects the cloud project)'
+describe('resolveTarget (precedence: flag > env > default)', () => {
+  it('env beats the default (explicit choice)', () => {
+    expect(resolveTarget({ argv: [], env: {} })).toEqual({
+      ok: true, target: 'local', source: 'default', envValue: '',
+    });
+    expect(resolveTarget({ argv: [], env: { NAK_TARGET: 'linked' } })).toEqual({
+      ok: true, target: 'linked', source: 'env', envValue: 'linked',
+    });
+  });
+
+  it('a flag beats the env, without error', () => {
+    expect(resolveTarget({ argv: ['--linked'], env: { NAK_TARGET: 'local' } })).toEqual({
+      ok: true, target: 'linked', source: 'flag', envValue: 'local',
+    });
+    expect(resolveTarget({ argv: ['--local'], env: { NAK_TARGET: 'linked' } })).toEqual({
+      ok: true, target: 'local', source: 'flag', envValue: 'linked',
+    });
+  });
+
+  it('a flag even beats an invalid env (the echo names it instead of an error)', () => {
+    expect(resolveTarget({ argv: ['--linked'], env: { NAK_TARGET: 'prod' } })).toEqual({
+      ok: true, target: 'linked', source: 'flag', envValue: 'prod',
+    });
+  });
+
+  it('an invalid env with no flag still rejects loudly', () => {
+    const parsed = resolveTarget({ argv: [], env: { NAK_TARGET: 'prod' } });
+    expect(parsed.ok).toBe(false);
+    expect(parsed.message).toMatch(/must be "local" or "linked", got "prod"/);
+  });
+
+  it('conflicting flags reject loudly in either order', () => {
+    for (const argv of [['--local', '--linked'], ['--linked', '--local']]) {
+      const parsed = resolveTarget({ argv, env: {} });
+      expect(parsed.ok).toBe(false);
+      expect(parsed.message).toMatch(/^Conflicting target flags: --(local|linked) --(local|linked)$/);
+    }
+  });
+
+  it('ignores non-target argv (the dispatcher owns --auth/--push)', () => {
+    expect(resolveTarget({ argv: ['--push', '--linked'], env: {} })).toEqual({
+      ok: true, target: 'linked', source: 'flag', envValue: '',
+    });
+  });
+
+  it('trims the env value so the echo quotes what was meant', () => {
+    expect(resolveTarget({ argv: [], env: { NAK_TARGET: ' linked ' } })).toEqual({
+      ok: true, target: 'linked', source: 'env', envValue: 'linked',
+    });
+  });
+});
+
+describe('targetStatusLine (the early echo names the SOURCE)', () => {
+  it('default', () => {
+    expect(targetStatusLine({ target: 'local', source: 'default', envValue: '' })).toBe(
+      'target: local (default; --linked or NAK_TARGET=linked selects the cloud project)',
     );
   });
 
-  it('states an explicit target and where it came from', () => {
-    expect(targetStatusLine('local', false)).toMatch(/^target: local .+NAK_TARGET=local/);
-    expect(targetStatusLine('linked', false)).toBe(
-      'target: linked (NAK_TARGET=linked; the linked cloud project)'
+  it('env', () => {
+    expect(targetStatusLine({ target: 'linked', source: 'env', envValue: 'linked' })).toBe(
+      'target: linked (from NAK_TARGET env; the linked cloud project)',
     );
+    expect(targetStatusLine({ target: 'local', source: 'env', envValue: 'local' })).toBe(
+      'target: local (from NAK_TARGET env; the local dev stack)',
+    );
+  });
+
+  it('flag', () => {
+    expect(targetStatusLine({ target: 'linked', source: 'flag', envValue: '' })).toBe(
+      'target: linked (from --linked flag)',
+    );
+  });
+
+  it('a flag overriding the env says so (the anti-silence rule)', () => {
+    expect(targetStatusLine({ target: 'linked', source: 'flag', envValue: 'local' })).toBe(
+      'target: linked (from --linked flag; overriding NAK_TARGET=local)',
+    );
+  });
+
+  it('a flag with an agreeing env does not cry override', () => {
+    expect(targetStatusLine({ target: 'linked', source: 'flag', envValue: 'linked' })).toBe(
+      'target: linked (from --linked flag)',
+    );
+  });
+});
+
+describe('the CLI surface (spawned; only pre-work bails, no stack or network)', () => {
+  it('restore reads the target flags: a conflicting pair bails before any work', () => {
+    const run = spawnSync(process.execPath, ['scripts/restore.mjs', '--local', '--linked'], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+      timeout: 30_000,
+    });
+    expect(run.status).toBe(1);
+    expect(run.stdout).toMatch(/Conflicting target flags: --local --linked/);
+  });
+
+  it('the dispatcher rejects a target flag on --auth loudly', () => {
+    const run = spawnSync(process.execPath, ['scripts/backup-cli.mjs', '--auth', '--linked'], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+      timeout: 30_000,
+    });
+    expect(run.status).toBe(1);
+    expect(run.stdout).toMatch(/Target flags do not apply to --auth/);
   });
 });
 

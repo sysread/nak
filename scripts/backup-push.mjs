@@ -15,7 +15,9 @@
 // the kept plain archive is free).
 //
 // Env (all optional):
-//   NAK_TARGET=local|linked      passed to the backup child
+//   NAK_TARGET=local|linked      passed to the backup child; a
+//                                --local/--linked flag on this run wins
+//                                over the env and is forwarded to the child
 //   NAK_RCLONE_REMOTE            remote name (default pcloud)
 //   NAK_AGE_KEY_FILE             private key file (default
 //                                ~/.config/nak/backup-age-key.txt)
@@ -25,11 +27,11 @@ import { readdirSync, statSync, existsSync, rmSync, readFileSync } from 'node:fs
 import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { runCapture, which } from './lib/shell.mjs';
-import { banner, step, ok, warn, bail, style } from './lib/ui.mjs';
+import { banner, step, info, ok, warn, bail, style } from './lib/ui.mjs';
 import { remoteBase, isRemoteConfigured, parseLsjson, rcloneBin, remoteName } from './lib/rclone.mjs';
 import { ageBin, defaultKeyFilePath, recipientFromKeyFileText, encryptFile } from './lib/age.mjs';
 import { filterArchivesForTarget, pickNewestNewArchive, verifyUploadedSize } from './lib/pcloud-backup.mjs';
-import { parseNakTarget, targetStatusLine, checkTargetViability } from './lib/target.mjs';
+import { resolveTarget, targetStatusLine, checkTargetViability } from './lib/target.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
 const BACKUPS_DIR = join(REPO_ROOT, 'backups');
@@ -41,10 +43,10 @@ banner('Nak - backup push (pCloud)');
 // reachable before ANY work (preflight included). The dump runs as a
 // child later; a dead local stack must be caught here with the fix
 // named, not as a raw pg_dump error mid-child.
-const parsedTarget = parseNakTarget(process.env);
+const parsedTarget = resolveTarget({ argv: process.argv.slice(2), env: process.env });
 if (!parsedTarget.ok) bail(parsedTarget.message, parsedTarget.recovery);
 const target = parsedTarget.target;
-info(targetStatusLine(target, parsedTarget.defaulted));
+info(targetStatusLine(parsedTarget));
 const viability = await checkTargetViability({ target, command: 'backup --push' });
 if (!viability.ok) bail(viability.message, viability.recovery);
 
@@ -93,7 +95,13 @@ const namesBefore = (() => {
   // stdio inherited so the dump/storage progress streams to the TTY
   // (or the launchd log) exactly like a plain `mise run backup`.
   const code = await new Promise((res, rej) => {
-    const child = spawn(process.execPath, [join(REPO_ROOT, 'scripts', 'backup.mjs')], {
+    const child = spawn(process.execPath, [
+      join(REPO_ROOT, 'scripts', 'backup.mjs'),
+      // Forward the target flag so the child re-resolves to the same
+      // target and echoes the same source (flag), instead of degrading
+      // to the env route that this run may have overridden.
+      ...(parsedTarget.source === 'flag' ? [`--${target}`] : []),
+    ], {
       stdio: 'inherit',
       env: process.env,
     });

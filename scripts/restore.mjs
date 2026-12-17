@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 // mise run restore — restore a Supabase project from a backup archive.
 //
-// Target selection (same as backup):
-//   NAK_TARGET=local  (default) — the local Supabase stack. Wipes and
+// Target selection (same as backup; --local/--linked flag beats
+// NAK_TARGET, which beats the local default - see
+// scripts/lib/target.mjs):
+//   local  (default) - the local Supabase stack. Wipes and
 //   restarts the stack before applying the backup.
-//   NAK_TARGET=linked — the linked cloud project. DANGEROUS: drops the
+//   linked - the linked cloud project. DANGEROUS: drops the
 //   public schema and truncates auth.users before applying the backup.
 //   Requires explicit confirmation.
 //
@@ -68,7 +70,7 @@ import {
   displayArchiveName,
 } from './lib/pcloud-backup.mjs';
 import { defaultKeyFilePath, decryptFile } from './lib/age.mjs';
-import { parseNakTarget, targetStatusLine, checkTargetViability } from './lib/target.mjs';
+import { resolveTarget, targetStatusLine, checkTargetViability } from './lib/target.mjs';
 import {
   VAULT_SECRETS,
   vaultSecretsPresentSql,
@@ -86,7 +88,7 @@ const BACKUPS_DIR = join(REPO_ROOT, 'backups');
 // directory. This prevents drift if buckets are added or removed
 // between backup and restore time.
 
-const parsedTarget = parseNakTarget(process.env);
+const parsedTarget = resolveTarget({ argv: process.argv.slice(2), env: process.env });
 if (!parsedTarget.ok) bail(parsedTarget.message, parsedTarget.recovery);
 const target = parsedTarget.target;
 const targetFlag = `--${target}`;
@@ -249,7 +251,7 @@ banner(`Nak — restore (${targetLabel})`);
 // work - the same contract backup follows (see scripts/lib/target.mjs).
 // Restore's local path needs the stack up too: it stops and restarts
 // it for a clean slate, which requires a stack to start.
-info(targetStatusLine(target, parsedTarget.defaulted));
+info(targetStatusLine(parsedTarget));
 const viability = await checkTargetViability({ target, command: 'restore' });
 if (!viability.ok) bail(viability.message, viability.recovery);
 

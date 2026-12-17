@@ -2,10 +2,11 @@
 // mise run backup — dump the database (schema + data) and download all
 // storage objects into a timestamped tar.gz under backups/.
 //
-// Target selection:
-//   NAK_TARGET=local  (default) — the local Supabase stack from mise run
+// Target selection (--local/--linked flag, else NAK_TARGET, else
+// local; see scripts/lib/target.mjs for the precedence):
+//   local  (default) - the local Supabase stack from mise run
 //   dev-start. The stack must be running.
-//   NAK_TARGET=linked — the linked cloud project. Requires `supabase
+//   linked - the linked cloud project. Requires `supabase
 //   link` to have been run (or SUPABASE_PROJECT_REF in the environment).
 //
 // What gets backed up:
@@ -41,7 +42,7 @@ import { runCapture, which } from './lib/shell.mjs';
 import { banner, step, info, ok, warn, bail, style } from './lib/ui.mjs';
 import { getAuthConfig } from './lib/supabase.mjs';
 import { loadState } from './lib/state-file.mjs';
-import { parseNakTarget, targetStatusLine, checkTargetViability } from './lib/target.mjs';
+import { resolveTarget, targetStatusLine, checkTargetViability } from './lib/target.mjs';
 import { redactAuthConfig } from './lib/auth-config.mjs';
 import { parseBucketList } from './lib/storage-buckets.mjs';
 
@@ -68,7 +69,7 @@ async function listBuckets(targetFlag) {
   return parseBucketList(stdout);
 }
 
-const parsedTarget = parseNakTarget(process.env);
+const parsedTarget = resolveTarget({ argv: process.argv.slice(2), env: process.env });
 if (!parsedTarget.ok) bail(parsedTarget.message, parsedTarget.recovery);
 const target = parsedTarget.target;
 const targetFlag = `--${target}`;
@@ -88,7 +89,7 @@ banner(`Nak — backup (${targetLabel})`);
 // State the resolved target, then prove it is reachable - a dump
 // against a dead local stack otherwise surfaces as a raw pg_dump
 // "connection refused" with no hint the stack is the problem.
-info(targetStatusLine(target, parsedTarget.defaulted));
+info(targetStatusLine(parsedTarget));
 const viability = await checkTargetViability({ target, command: 'backup' });
 if (!viability.ok) bail(viability.message, viability.recovery);
 

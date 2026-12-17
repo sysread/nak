@@ -1,25 +1,65 @@
-// Shared NAK_TARGET handling for the backup/restore scripts
+// Shared target resolution for the backup/restore scripts
 // (backup.mjs, backup-push.mjs, restore.mjs).
 //
-// Every target-aware run must, before any work starts:
-//   1. resolve NAK_TARGET (local | linked, default local) and print
-//      which one it got - an operator staring at a failure needs to
-//      know WHICH project the run thought it was talking to;
+// The target comes from --local / --linked flags when given, else the
+// NAK_TARGET env var (local | linked), else the default (local). The
+// env stays for launchd/scripts/tests; the flags are the operator
+// shortcut. Every target-aware run must, before any work starts:
+//   1. resolve that precedence and print WHICH target it got AND
+//      where it came from - an operator staring at a failure needs to
+//      know which project the run thought it was talking to, and a
+//      flag silently overriding the env (or vice versa) is exactly
+//      the kind of surprise the echo exists to prevent;
 //   2. prove the target is actually reachable. A dump against a dead
 //      local stack otherwise surfaces as a raw pg_dump "connection
 //      refused" deep in the pipeline, with no hint that the stack is
-//      the problem or that NAK_TARGET=linked exists;
+//      the problem or that the target can be switched;
 //   3. reject unknown NAK_TARGET values loudly. An unrecognized value
 //      must not survive to the archive-suffix filter, where it
 //      silently matches nothing.
 //
-// `backup --auth` is target-agnostic and skips all of this.
+// `backup --auth` is target-agnostic and skips all of this; the
+// dispatcher rejects target flags on it loudly.
 //
 // Everything here returns results instead of bailing; the CLI scripts
 // own the bail (keeps the module unit-testable).
 import { connect } from 'node:net';
 import { readAccessToken } from './supabase.mjs';
 import { loadState } from './state-file.mjs';
+
+/**
+ * Resolve the run's target from CLI flags and the NAK_TARGET env var.
+ * Precedence: an explicit --local/--linked flag wins over NAK_TARGET,
+ * which wins over the default (local). A flag contradicting the env
+ * is not an error - the echo (targetStatusLine) names the override
+ * instead, so the resolution is never silent.
+ * Returns { ok: true, target, source, envValue } or
+ * { ok: false, message, recovery }.
+ *   source: 'flag' | 'env' | 'default' - where the target came from.
+ *   envValue: NAK_TARGET as trimmed ('' when unset), so the echo can
+ *     name an overridden or invalid env value.
+ */
+export function resolveTarget({ argv = [], env = process.env } = {}) {
+  const flags = argv.filter((a) => a === '--local' || a === '--linked');
+  if (flags.length > 1) {
+    return {
+      ok: false,
+      message: `Conflicting target flags: ${flags.join(' ')}`,
+      recovery: 'Pass at most one of --local or --linked (an explicit flag overrides NAK_TARGET).',
+    };
+  }
+  const envValue = (env.NAK_TARGET ?? '').trim();
+  const flag = flags[0]?.slice(2);
+  if (flag) return { ok: true, target: flag, source: 'flag', envValue };
+  const parsedEnv = parseNakTarget(env);
+  if (!parsedEnv.ok) return parsedEnv;
+  return {
+    ok: true,
+    target: parsedEnv.target,
+    source: parsedEnv.defaulted ? 'default' : 'env',
+    envValue,
+  };
+}
 
 /**
  * Parse the NAK_TARGET env var. Returns
@@ -42,11 +82,22 @@ export function parseNakTarget(env = process.env) {
 
 /**
  * The status line every target-aware run prints before any work.
+ * Takes the ok-half of resolveTarget's result: the target, the source
+ * it resolved from, and the raw env value.
  */
-export function targetStatusLine(target, defaulted) {
-  if (defaulted) return 'target: local (default; NAK_TARGET=linked selects the cloud project)';
-  if (target === 'linked') return 'target: linked (NAK_TARGET=linked; the linked cloud project)';
-  return 'target: local (NAK_TARGET=local; the local dev stack)';
+export function targetStatusLine({ target, source, envValue }) {
+  if (source === 'flag') {
+    // Anti-silence: a flag overriding the env (or beating an invalid
+    // env value) must say so on the echo, not just win quietly.
+    const overridden =
+      envValue !== '' && envValue !== target ? `; overriding NAK_TARGET=${envValue}` : '';
+    return `target: ${target} (from --${target} flag${overridden})`;
+  }
+  if (source === 'env') {
+    const where = target === 'linked' ? 'the linked cloud project' : 'the local dev stack';
+    return `target: ${target} (from NAK_TARGET env; ${where})`;
+  }
+  return 'target: local (default; --linked or NAK_TARGET=linked selects the cloud project)';
 }
 
 /**
