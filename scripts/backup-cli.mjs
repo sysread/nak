@@ -8,13 +8,28 @@
 //                                         upload the archive to pCloud
 //   mise run backup [--push] --local|--linked
 //                                         pick the target instead of NAK_TARGET
+//   mise run backup --help                full help (this file), exit 0
 //
-// The task is declared raw in .mise.toml, so task arguments arrive as
-// our argv. Unknown flags bail with usage rather than being silently
-// ignored (a mistyped flag on an unattended push must not mean "push
-// nothing and exit 0"). A target flag on --auth is rejected the same
-// way: --auth never touches a target, so accepting-and-ignoring one
-// would silently promise something the command cannot do.
+// The task is declared raw in .mise.toml, so supabase CLI progress
+// output streams to the TTY. Its usage spec makes mise render flag
+// help for `--help`/`-h` before we ever run; this file's own help
+// check covers direct invocation (`node scripts/backup-cli.mjs
+// --help`). Help wins over every other flag, including malformed
+// combinations: print and exit 0 before any validation or dispatch.
+// Unknown flags still bail rather than being silently ignored (a
+// mistyped flag on an unattended push must not mean "push nothing
+// and exit 0"). A target flag on --auth is rejected the same way:
+// --auth never touches a target, so accepting-and-ignoring one would
+// silently promise something the command cannot do.
+//
+// Flags reach us two ways. Run through mise, the task's usage spec
+// makes mise consume the declared flags: argv stays empty and each
+// flag arrives as a usage_* env var ("usage_push=true"). Run
+// directly, argv is the only source. We collect from both and then
+// rebuild argv with the effective flags, so the target-aware
+// sub-scripts (scripts/lib/target.mjs resolveTarget) see them either
+// way - and the target echo still credits "--linked flag" instead of
+// naming a NAK_TARGET that was never set.
 //
 // NAK_TARGET still works (env beats the local default; an explicit
 // --local/--linked flag beats the env). The target is resolved,
@@ -24,15 +39,70 @@
 import { bail } from './lib/ui.mjs';
 
 const args = process.argv.slice(2);
-const subcommands = args.filter((a) => a === '--auth' || a === '--push');
-const targetFlags = args.filter((a) => a === '--local' || a === '--linked');
-const unknown = args.filter((a) => !subcommands.includes(a) && !targetFlags.includes(a));
+
+// The full help. Carries what mise's rendered spec help cannot: the
+// command meanings, the target precedence, restore behavior, and
+// where archives live.
+const HELP = `mise run backup - back up the Supabase database and storage objects
+
+Usage: mise run backup [--auth | --push] [--local | --linked]
+
+Commands (at most one):
+  (none)     Back up now: schema, data, and storage objects into an
+             archive under backups/
+  --auth     Link pCloud over browser OAuth and verify access;
+             creates the age keypair when missing
+  --push     Back up, then age-encrypt and upload the archive to
+             pCloud (non-interactive, launchd-ready)
+
+Backup target (at most one):
+  --local    The local dev stack
+  --linked   The linked cloud project
+  Precedence: --local/--linked flag beats the NAK_TARGET env var,
+  which beats the default (local).
+
+Archives live in backups/ locally and, once pushed, on the
+pcloud:nak-backups remote.
+
+Restore (mise run restore) first asks where to restore from:
+LOCAL (the backups/ folder) or PCLOUD (the pcloud:nak-backups
+remote, listed via rclone). Restoring to the linked project is
+destructive: it wipes the cloud project before applying the
+archive.`;
+
+// Help wins over everything - even malformed flag combinations.
+if (args.includes('--help') || args.includes('-h')) {
+  console.log(HELP);
+  process.exit(0);
+}
+
+// Collect the effective flags from both sources (see header).
+const flagGiven = (name, envName) =>
+  args.includes(name) || process.env[envName] === 'true';
+const flags = [
+  ['--auth', 'usage_auth'],
+  ['--push', 'usage_push'],
+  ['--local', 'usage_local'],
+  ['--linked', 'usage_linked'],
+]
+  .filter(([name, envName]) => flagGiven(name, envName))
+  .map(([name]) => name);
+// The sub-scripts resolve the target from argv; name the effective
+// flags no matter which source supplied them.
+process.argv = [process.argv[0], process.argv[1], ...flags];
+
+const subcommands = flags.filter((f) => f === '--auth' || f === '--push');
+const targetFlags = flags.filter((f) => f === '--local' || f === '--linked');
 const usage =
   'Usage: mise run backup [--auth | --push] [--local | --linked]  ' +
   '(--auth links and verifies pCloud access, --push backs up and uploads, ' +
   '--local/--linked pick the backup target)';
 
-if (unknown.length > 0 || subcommands.length > 1 || targetFlags.length > 1) {
+// Conflicting target flags are left to the sub-script's resolveTarget,
+// which bails with the accurate "Conflicting target flags" message and
+// never starts work. Here we only reject what nothing downstream checks.
+const unknown = args.filter((a) => !subcommands.includes(a) && !targetFlags.includes(a));
+if (unknown.length > 0 || subcommands.length > 1) {
   bail('Unknown arguments', usage);
 }
 if (subcommands[0] === '--auth' && targetFlags.length > 0) {

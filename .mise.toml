@@ -302,17 +302,38 @@ run = "supabase functions deploy venice"
 raw = true
 
 [tasks.backup]
-description = "Back up the Supabase database (schema + data) and all storage objects to backups/ (<timestamp>-<target>.tar.gz; NAK_TARGET=local or linked). --auth links pCloud over browser OAuth and verifies access + the age keypair; --push runs the backup then age-encrypts and uploads the archive to pcloud:nak-backups (non-interactive, launchd-ready)."
-# raw = true so supabase CLI progress output streams to the TTY and
-# task arguments (--auth / --push) pass through to the dispatcher.
+description = "Back up the Supabase database (schema + data) and all storage objects to backups/ (<timestamp>-<target>.tar.gz). Target: --local (dev stack) or --linked (cloud project) beats the NAK_TARGET env; default local. --auth links pCloud over browser OAuth and verifies access + the age keypair; --push runs the backup then age-encrypts and uploads the archive to pcloud:nak-backups (non-interactive, launchd-ready)."
+# raw = true so supabase CLI progress output streams to the TTY.
+# The usage spec is what makes `mise run backup --help` render real
+# flag help instead of "does not accept any arguments". With a usage
+# spec, mise consumes the declared flags (the dispatcher's argv stays
+# empty) and hands them over as usage_* env vars -
+# scripts/backup-cli.mjs reads those and rebuilds its argv for the
+# sub-scripts.
 run = "node scripts/backup-cli.mjs"
 raw = true
+usage = '''
+flag "--auth" help="Link pCloud over browser OAuth and verify access + the age keypair"
+flag "--push" help="Back up, then age-encrypt and upload the archive to pCloud"
+flag "--local" help="Target the local dev stack (beats NAK_TARGET)"
+flag "--linked" help="Target the linked cloud project (beats NAK_TARGET)"
+flag "-h --help" help="Print this help"
+'''
 
 [tasks.restore]
-description = "Restore a Supabase project from a backup archive. First picks a source (LOCAL: the backups/ folder, or PCLOUD: the pcloud:nak-backups remote, listed via rclone and gum-filtered), then filters archives by target suffix. NAK_TARGET=local (default) or linked (DANGEROUS: wipes prod). Non-interactive: NAK_BACKUP_SOURCE=local|pcloud + NAK_BACKUP=<name>."
+description = "Restore a Supabase project from a backup archive. Picks a source first (LOCAL: the backups/ folder, or PCLOUD: the pcloud:nak-backups remote, listed via rclone and gum-filtered), then filters archives by target suffix. Target: --local (dev stack) or --linked (cloud project, DANGEROUS: wipes it) beats the NAK_TARGET env; default local. Non-interactive: NAK_BACKUP_SOURCE=local|pcloud + NAK_BACKUP=<name>."
+# raw = true so supabase CLI progress output streams to the TTY. The
+# usage spec mirrors the backup task: `mise run restore --help` renders
+# real flag help, and declared flags reach scripts/restore.mjs as
+# usage_* env vars (it reads both sources; see the backup task note).
 # gum drives the backup-selection picker. The script degrades to a
 # numbered list when gum is absent, so this declaration is a convenience,
 # not a hard dep.
 tools = { "aqua:charmbracelet/gum" = "0.16.2" }
 run = "node scripts/restore.mjs"
 raw = true
+usage = '''
+flag "--local" help="Target the local dev stack (beats NAK_TARGET)"
+flag "--linked" help="Target the linked cloud project (DANGEROUS: wipes it; beats NAK_TARGET)"
+flag "-h --help" help="Print this help"
+'''

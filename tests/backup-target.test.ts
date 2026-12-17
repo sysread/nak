@@ -134,6 +134,95 @@ describe('the CLI surface (spawned; only pre-work bails, no stack or network)', 
     expect(run.status).toBe(1);
     expect(run.stdout).toMatch(/Target flags do not apply to --auth/);
   });
+
+  it('--help exits 0 and prints the usage, naming all four flags', () => {
+    const run = spawnSync(process.execPath, ['scripts/backup-cli.mjs', '--help'], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+      timeout: 30_000,
+    });
+    expect(run.status).toBe(0);
+    expect(run.stdout).toMatch(/Usage: mise run backup/);
+    for (const flag of ['--auth', '--push', '--local', '--linked']) {
+      expect(run.stdout).toContain(flag);
+    }
+  });
+
+  it('-h is an alias: same help, exit 0', () => {
+    const run = spawnSync(process.execPath, ['scripts/backup-cli.mjs', '-h'], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+      timeout: 30_000,
+    });
+    expect(run.status).toBe(0);
+    expect(run.stdout).toMatch(/Usage: mise run backup/);
+  });
+
+  it('--help wins over --push: help prints and no backup starts', () => {
+    // Short timeout on purpose: if the dispatcher ever fails to exit
+    // before dispatching, this must die fast, not run a real backup.
+    const run = spawnSync(process.execPath, ['scripts/backup-cli.mjs', '--help', '--push'], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+      timeout: 10_000,
+    });
+    expect(run.status).toBe(0);
+    expect(run.stdout).toMatch(/Usage: mise run backup/);
+    expect(run.stdout).not.toMatch(/\[Step 1\]/);
+  });
+
+  it('conflicting target flags reach resolveTarget\'s accurate message', () => {
+    const run = spawnSync(process.execPath, ['scripts/backup-cli.mjs', '--local', '--linked'], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+      timeout: 30_000,
+    });
+    expect(run.status).toBe(1);
+    expect(run.stdout).toMatch(/Conflicting target flags: --local --linked/);
+  });
+
+  it('restore --help exits 0 and prints the usage', () => {
+    const run = spawnSync(process.execPath, ['scripts/restore.mjs', '--help'], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+      timeout: 30_000,
+    });
+    expect(run.status).toBe(0);
+    expect(run.stdout).toMatch(/Usage: mise run restore/);
+    for (const marker of ['LOCAL', 'PCLOUD', '--local', '--linked', 'NAK_BACKUP']) {
+      expect(run.stdout).toContain(marker);
+    }
+    expect(run.stdout).toMatch(/DANGEROUS/);
+  });
+
+  it('restore --help wins over --local: help prints, picker never starts', () => {
+    // Short timeout on purpose: if the dispatcher ever fails to exit
+    // before the flow, this must die fast, not start the picker.
+    const run = spawnSync(process.execPath, ['scripts/restore.mjs', '--help', '--local'], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+      timeout: 10_000,
+    });
+    expect(run.status).toBe(0);
+    expect(run.stdout).toMatch(/Usage: mise run restore/);
+    expect(run.stdout).not.toMatch(/Choose a backup source/);
+  });
+
+  it('restore resolves the target from usage_* env vars (mise plumbing)', () => {
+    // usage_linked=true must resolve the target to linked WITHOUT any
+    // argv: with no project ref on record, the linked viability check
+    // bails naming the ref. That exact bail proves the env flag won -
+    // a broken plumbing would resolve local instead (and on a live
+    // stack walk straight into the picker).
+    const run = spawnSync(process.execPath, ['scripts/restore.mjs'], {
+      cwd: REPO_ROOT,
+      env: { ...process.env, NAK_TARGET: '', SUPABASE_PROJECT_REF: '', usage_linked: 'true' },
+      encoding: 'utf8',
+      timeout: 10_000,
+    });
+    expect(run.status).toBe(1);
+    expect(run.stdout).toMatch(/No linked project ref found/);
+  });
 });
 
 describe('probeLocalStack (real TCP, no stack started)', () => {

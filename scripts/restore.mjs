@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 // mise run restore — restore a Supabase project from a backup archive.
 //
+//   mise run restore --help                full help (source picker, target
+//                                          precedence, non-interactive env)
+//
 // Target selection (same as backup; --local/--linked flag beats
 // NAK_TARGET, which beats the local default - see
 // scripts/lib/target.mjs):
@@ -82,6 +85,65 @@ import {
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
 const BACKUPS_DIR = join(REPO_ROOT, 'backups');
+
+const args = process.argv.slice(2);
+
+// The full help. Carries what mise's rendered spec help cannot: the
+// source picker, the target precedence and safety rule, the
+// non-interactive env forms, and where archives live.
+const HELP = `mise run restore - restore a Supabase project from a backup archive
+
+Usage: mise run restore [--local | --linked]
+
+Backup source (picked first):
+  LOCAL    The backups/ folder in the repo root (the plain
+           <timestamp>-<target>.tar.gz archives that "mise run
+           backup" writes)
+  PCLOUD   The pcloud:nak-backups remote, listed via rclone; the
+           picked archive is downloaded and decrypted into
+           backups/ first. Needs "mise run backup --auth" to have
+           run once (OAuth + age key).
+
+Backup target (at most one):
+  --local    The local dev stack: wiped and restarted, then restored.
+  --linked   The linked cloud project: DANGEROUS. Drops the public
+             schema and truncates auth.users before applying the
+             backup; requires explicit confirmation.
+  Precedence: --local/--linked flag beats the NAK_TARGET env var,
+  which beats the default (local). The same target-suffix rule
+  filters both source listings, so a linked archive can never be
+  restored to local and vice versa.
+
+Non-interactive (skips the pickers):
+  NAK_BACKUP_SOURCE=local|pcloud   pick the source
+  NAK_BACKUP=<name>                pick the archive
+
+Archives live in backups/ locally and, once pushed, on the
+pcloud:nak-backups remote.`;
+
+// Help wins over everything - even malformed flag combinations - and
+// runs before the target is resolved or anything is touched.
+if (args.includes('--help') || args.includes('-h')) {
+  console.log(HELP);
+  process.exit(0);
+}
+
+// Flags reach us two ways (same as scripts/backup-cli.mjs): through
+// mise, the task's usage spec makes mise consume --local/--linked -
+// argv stays empty and each arrives as a usage_* env var; directly,
+// argv is the only source. Collect from both and rebuild argv so
+// resolveTarget below sees the effective flags either way - and the
+// target echo still credits the flag instead of naming a NAK_TARGET
+// that was never set.
+const flagGiven = (name, envName) =>
+  args.includes(name) || process.env[envName] === 'true';
+const flags = [
+  ['--local', 'usage_local'],
+  ['--linked', 'usage_linked'],
+]
+  .filter(([name, envName]) => flagGiven(name, envName))
+  .map(([name]) => name);
+process.argv = [process.argv[0], process.argv[1], ...flags];
 
 // Bucket names are not hardcoded — restore reads them from the
 // backup's manifest or discovers them from the extracted storage/

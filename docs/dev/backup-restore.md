@@ -52,11 +52,23 @@ match nothing. A target flag overrides that check by resolving first
 (echoing `overriding NAK_TARGET=...`).
 
 The dispatcher (`backup-cli.mjs`) owns arg-shape validation only:
-unknown flags, both `--auth` and `--push`, or both target flags bail
-with usage. A target flag on `--auth` is rejected the same way -
-`--auth` never touches a target, so accepting-and-ignoring one would
-silently promise something the command cannot do. That is also why
-the dispatcher does not validate `NAK_TARGET` itself.
+`--help`/`-h` print the full help and exit 0 (help wins over every
+other flag, even malformed combinations), and unknown flags or both
+`--auth` and `--push` bail with usage. Conflicting target flags are
+left to `resolveTarget`, which bails with the accurate "Conflicting
+target flags" message before any work. A target flag on `--auth` is
+rejected the same way - `--auth` never touches a target, so
+accepting-and-ignoring one would silently promise something the
+command cannot do. That is also why the dispatcher does not validate
+`NAK_TARGET` itself.
+
+The task's usage spec in `.mise.toml` makes `mise run backup --help`
+render flag help at the mise level. It also changes how flags arrive:
+mise consumes the declared flags (the dispatcher's argv stays empty)
+and exposes them as `usage_*` env vars, which the dispatcher reads
+before rebuilding its argv for the sub-scripts. Direct invocation
+(`node scripts/backup-cli.mjs ...`) still passes flags as argv; the
+dispatcher reads both sources.
 
 ## The archive
 
@@ -119,7 +131,9 @@ every run; don't skip it.
 ## Restore
 
 `mise run restore` picks a SOURCE first (gum choose: LOCAL / PCLOUD),
-then an archive from that source:
+then an archive from that source. `--help`/`-h` print the full help
+(source meanings, target precedence, non-interactive env forms) and
+exit 0, winning over every other flag:
 
 + **LOCAL** - the existing gum picker over `backups/` in the repo
   root.
@@ -152,8 +166,11 @@ the vault-seed walk.
   flag/env/default precedence matrix (`resolveTarget`), the target
   status line per source, the local-stack probe (real TCP), viability
   validation with injected fakes (no stack or network needed), plus
-  two spawned-CLI pins that bail before any work (restore's conflicting
-  target flags; the dispatcher rejecting a target flag on `--auth`).
+  spawned-CLI pins that bail before any work (restore's conflicting
+  target flags; the dispatcher rejecting a target flag on `--auth`;
+  the `--help`/`-h` full-help pins for both the backup dispatcher and
+  restore; restore resolving its target from the `usage_*` env vars
+  the mise usage spec hands over).
 + `scripts/test-support/` - fake `rclone` (a local directory posing
   as the cloud drive), fake `age`/`age-keygen`. See its README: they
   let `--auth`, `--push`, and the pCloud restore path run end to end
