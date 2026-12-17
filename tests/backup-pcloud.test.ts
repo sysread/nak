@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 // @ts-expect-error - .mjs has no declarations, test behavior only
-import { parseAboutJson, parseLsjson, verifyRemoteAccess, isRemoteConfigured } from '../scripts/lib/rclone.mjs';
+import { parseAboutJson, parseLsjson, verifyRemoteAccess, isRemoteConfigured, redactRcloneSecrets } from '../scripts/lib/rclone.mjs';
 // @ts-expect-error - .mjs has no declarations, test behavior only
 import { recipientFromKeyFileText, encryptFile, decryptFile } from '../scripts/lib/age.mjs';
 // @ts-expect-error - .mjs has no declarations, test behavior only
@@ -19,7 +19,24 @@ function fakeRunner(results: Array<{ code: number; stdout?: string; stderr?: str
 }
 
 describe('parseAboutJson (rclone about --json)', () => {
-  it('parses the PascalCase quota shape rclone prints', () => {
+  it('parses the REAL lowercase shape rclone 1.76.1 emits on pCloud', () => {
+    // Verbatim from `rclone about pcloud: --json` on 2026-12-17 -
+    // the PascalCase-only parser read this healthy response as a
+    // failure and --auth bailed (the --auth bug of the same day).
+    const parsed = parseAboutJson(`{
+\t"total": 2199023255552,
+\t"used": 415087048885,
+\t"free": 1783936206667
+}`);
+    expect(parsed).toEqual({
+      totalBytes: 2199023255552,
+      usedBytes: 415087048885,
+      freeBytes: 1783936206667,
+      trashedBytes: null,
+    });
+  });
+
+  it('parses the PascalCase quota shape too (docs surface it that way)', () => {
     const parsed = parseAboutJson(
       '{"Total":2199023255552,"Used":1048576,"Free":2199022206976,"Trashed":512,"Other":0}'
     );
@@ -46,6 +63,24 @@ describe('parseAboutJson (rclone about --json)', () => {
     expect(parseAboutJson('{"Precision":1}')).toBeNull();
     expect(parseAboutJson('not json')).toBeNull();
     expect(parseAboutJson('["array"]')).toBeNull();
+  });
+});
+
+describe('redactRcloneSecrets (config create echoes the token)', () => {
+  const dumped = '[pcloud]\ntype = pcloud\nhostname = api.pcloud.com\ntoken = {"access_token":"SECRETBEARER","token_type":"bearer","expiry":"0001-01-01T00:00:00Z"}';
+
+  it('masks the token JSON on the config-dump line', () => {
+    expect(redactRcloneSecrets(dumped)).not.toContain('SECRETBEARER');
+    expect(redactRcloneSecrets(dumped)).toContain('[REDACTED]');
+  });
+
+  it('masks a bare access_token field', () => {
+    expect(redactRcloneSecrets('{"access_token":"SECRETBEARER"}')).toBe('{"access_token":"[REDACTED]"}');
+  });
+
+  it('leaves innocent output untouched', () => {
+    const clean = 'NOTICE: Waiting for code...\n2026/12/17 NOTICE: Got code';
+    expect(redactRcloneSecrets(clean)).toBe(clean);
   });
 });
 

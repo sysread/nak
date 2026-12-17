@@ -21,13 +21,14 @@
 // unattended and relies on the refresh token this flow stores.
 import { existsSync, readFileSync, mkdirSync, chmodSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { runInherit, which } from './lib/shell.mjs';
+import { runCapture, which } from './lib/shell.mjs';
 import { banner, step, info, ok, warn, bail, style } from './lib/ui.mjs';
 import {
   remoteName,
   remoteBase,
   isRemoteConfigured,
   verifyRemoteAccess,
+  redactRcloneSecrets,
   rcloneBin,
 } from './lib/rclone.mjs';
 import {
@@ -70,13 +71,19 @@ if (configured.configured) {
   info('Starting the pCloud OAuth flow - your browser will open');
   info('(rclone bundled client id: no app registration, no password)');
   try {
-    // stdio inherited: rclone prints the browser URL and, on a TTY,
-    // asks whether to open it; the operator may need to answer.
-    await runInherit(rcloneBin(), ['config', 'create', remote, 'pcloud']);
+    // Captured, NOT inherited: rclone ends a successful config
+    // create by printing the remote config to stdout, token
+    // included (observed live 2026-12-17). The browser still opens
+    // on its own; only the URL notices get captured, so they are
+    // re-printed redacted on failure.
+    const res = await runCapture(rcloneBin(), ['config', 'create', remote, 'pcloud']);
+    if (res.code !== 0) {
+      bail(`OAuth flow failed (rclone exit ${res.code})`, redactRcloneSecrets(res.stderr).trim().slice(0, 300) || 'Re-run: mise run backup --auth');
+    }
   } catch (err) {
     bail(`OAuth flow failed: ${String(err.message ?? err).slice(0, 200)}`, 'Re-run: mise run backup --auth');
   }
-  ok(`Remote "${remote}" configured`);
+  ok(`Remote "${remote}" configured (token stored in rclone.conf; never printed)`);
 }
 
 // --- Step 2: verify access (quota + write/delete smoke test) ---
@@ -90,7 +97,12 @@ if (!verification.ok && verification.aboutError) {
     warn(`Verification failed: ${verification.aboutError}`);
     info('Re-running the OAuth flow (token likely expired past refresh)');
     try {
-      await runInherit(rcloneBin(), ['config', 'reconnect', `${remote}:`]);
+      // Captured like config create: reconnect also prints the
+      // resulting config with its token on success.
+      const res = await runCapture(rcloneBin(), ['config', 'reconnect', `${remote}:`]);
+      if (res.code !== 0) {
+        bail(`Re-auth failed (rclone exit ${res.code})`, redactRcloneSecrets(res.stderr).trim().slice(0, 300));
+      }
     } catch (err) {
       bail(`Re-auth failed: ${String(err.message ?? err).slice(0, 200)}`);
     }

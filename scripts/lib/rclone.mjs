@@ -11,10 +11,15 @@ export function rcloneBin() {
   return process.env.NAK_RCLONE_BIN || 'rclone';
 }
 
-// rclone about <remote>: --json prints quota numbers under
-// PascalCase keys (Total, Used, Free, Trashed). Backends omit fields
-// they cannot know, so every value is nullable; the shape is
-// unusable only when neither Total nor Free came back.
+// rclone about <remote>: --json prints quota numbers. The key CASE
+// differs by surface: the CLI's human table shows PascalCase
+// (Total, Used, Free, Trashed) but the --json payload emits
+// LOWERCASE keys (verified against rclone 1.76.1 on pCloud - the
+// PascalCase-only parser read every real response as a parse
+// failure and --auth bailed on a perfectly healthy token). Accept
+// both. Backends omit fields they cannot know, so every value is
+// nullable; the shape is unusable only when neither Total nor Free
+// came back.
 export function parseAboutJson(text) {
   let obj;
   try {
@@ -24,14 +29,29 @@ export function parseAboutJson(text) {
   }
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
   const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const val = (k) => num(obj[k] ?? obj[k.toLowerCase()]);
   const parsed = {
-    totalBytes: num(obj.Total),
-    usedBytes: num(obj.Used),
-    freeBytes: num(obj.Free),
-    trashedBytes: num(obj.Trashed),
+    totalBytes: val('Total'),
+    usedBytes: val('Used'),
+    freeBytes: val('Free'),
+    trashedBytes: val('Trashed'),
   };
   if (parsed.totalBytes === null && parsed.freeBytes === null) return null;
   return parsed;
+}
+
+// rclone ends a successful `config create` by printing the resulting
+// remote config to stdout - INCLUDING the OAuth access token for
+// OAuth backends. Anywhere this script prints captured rclone
+// output, it must pass it through here first (observed live:
+// `config create pcloud pcloud` echoed the full token JSON to the
+// terminal; --log-level ERROR does not suppress the dump).
+export function redactRcloneSecrets(text) {
+  if (!text) return text;
+  return text
+    .replace(/"access_token"\s*:\s*"[^"]*"/g, '"access_token":"[REDACTED]"')
+    .replace(/"token"\s*:\s*"[^"]*"/g, '"token":"[REDACTED]"')
+    .replace(/(token\s*=\s*)\S+/g, '$1[REDACTED]');
 }
 
 // rclone lsjson prints a JSON array of entries with Path, Name, Size
