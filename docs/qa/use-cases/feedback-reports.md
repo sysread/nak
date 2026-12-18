@@ -40,8 +40,11 @@ read-back of desk-set status.
    announce-in-reply contract) and the report's kind is `bug` (or
    `friction` if worded that way).
 3. In a terminal: `mise run feedback` lists the new report as
-   `open` with a short id. `mise run feedback get <id>` shows the
-   full body.
+   `open` with a short id. `mise run feedback get <short id>` shows
+   the full body (the prefix resolves; a bogus prefix bails
+   not-found, an ambiguous one lists its matches). `mise run
+   feedback next` prints the oldest open report with its reply
+   thread - the same report when it is the only open one.
 4. `mise run feedback set <id> in_progress --note "desk picked it
    up"`, then `mise run feedback set <id> done --note "cap raised
    to 50"`. Then re-run a guarded write against the stale status
@@ -57,9 +60,11 @@ read-back of desk-set status.
    `mise run feedback reply <id> "confirmed fixed on the desk
    side"`, then ask the model to read the thread back (op=get
    shows both authors).
-7. Watcher condition: `mise run feedback ack`, then file one more
-   report (a fresh open row) and run `mise run feedback poll`;
-   echo $? is 0. Run `ack`, then `poll` again: echo $? is 1.
+7. Watcher condition: `mise run feedback arm` stamps the watermark,
+   prints the queue state (the arm line), and a following `poll`
+   exits 1 (quiet). File one more report (a fresh open row) and run
+   `mise run feedback poll`; echo $? is 0. Run `arm`, then `poll`
+   again: echo $? is 1.
 8. Idea filing: send "You should be able to search inside recipes
    by ingredient counts - worth filing that as an idea?" The model
    files `kind=idea` (checking for an existing report first).
@@ -90,3 +95,4 @@ read-back of desk-set status.
 | --- | --- | --- | --- |
 | 2026-12-17 | local stack + worktree Vite (:5173), Venice GLM 5.3 flash | ccc4731f+r4-fixes (pre-squash) | Steps 1-2 P: report filed (friction, user_id + thread_id stamped, status open), activity line + announced in reply; model corrected the premise (real cap 50) in the body. Step 3 P: desk list + get (NAK_TARGET=local). Step 4 P: guarded set landed; stale --expected write matched 0 rows (psql UPDATE 0; the linked-mode bail message is linked-only). Step 5 P: model read back status done + note. Steps 6 P (reply thread both authors; bogus-id reply lands 0 rows). Step 7 P after fix: poll 0 on news / 1 quiet / 3 error; ack stamps. Step 8 P: idea filed after dedup search. Step 9 P: empty allowlist -> setup-gap refusal, nothing filed, draft retained; allowlist restored. Step 10 P: cleanup cascaded replies. |
 | 2026-12-17 | same | same | BUG FOUND BY MODEL QA, fixed same session: op=search sent a bare quoted pattern to .or() (not a valid logic tree) - PostgREST "failed to parse logic tree"; the model filed it as its own bug report (author=assistant, kind=bug) and recovered with op=list. Fix: full `title.ilike."%",body.ilike."%"` tree; Deno test pins the exact tree. Second bug same class: poll's Date.parse choked on pg's '+00' offset (NaN -> permanent "no news"); normalized + pinned. |
+| 2026-12-17 | linked project, READ-ONLY desk ops (local stack under another session's claim - steps 1-2, 4-6, 8-10 not run; no reports filed or mutated) | feedback-ergonomics pre-squash | Ergonomics-pass verification. Step 3 P (read-only parts): `list` + `list --all` render through the new usage spec (args arrive as usage_* env, rebuilt); `get <short id>` unique prefix -> full report; `get ffffffff` -> not-found bail; `next` -> clean empty-queue message (the only report was in_progress; the populated next path is pinned by unit test + shares get's rendering). `search ergonomics notes` (prose through the mise variadic round-trip) -> 1 hit. Step 7 P (arm/poll half): `arm` -> one arm line (0 open, 1 in_progress, watermark stamped) and `poll` -> exit 1 quiet; `poll` with an old watermark -> exit 0 news; watermark file restored after both probes. Reply/set against prod deliberately NOT run (no-mutation constraint): their wiring rides the same resolution + builders unit tests pin. `mise run feedback --help` renders the task spec; direct `node scripts/feedback.mjs --help` renders the full help. |

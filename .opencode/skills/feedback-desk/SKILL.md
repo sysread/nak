@@ -14,18 +14,26 @@ it wakes a session when the queue has news. Watch this command:
     bash -lc 'cd <main-checkout> && mise run feedback poll'
 
 `poll` exits 0 when a new open/in_progress report OR any new reply
-exists since the watermark (exits 1 otherwise). On the notification,
-run the desk loop below and finish with `mise run feedback ack` to
-stamp the watermark. One watcher at a time; the queue state lives in
-.gitignored .nak/feedback-poll.json.
+exists since the watermark (exits 1 otherwise). The one-shot
+watcher cannot go up while news is pending - poll would fire
+immediately on the stale news. `mise run feedback arm` is the one
+verb for that dance: it acks (stamps the watermark), confirms the
+poll now reads quiet, and prints the queue state; register the
+watcher right after. On the notification, run the desk loop below
+and finish with `arm` again (or `ack`) to stamp the watermark. One
+watcher at a time; the queue state lives in .gitignored
+.nak/feedback-poll.json.
 
 ## The loop
 
-1. **Poll.** Run `mise run feedback` (linked project; the deploy job
-   applied the schema on merge, so the table exists). The default
-   listing is open + in_progress, newest first. `--all` includes
+1. **Poll.** Run `mise run feedback next` - the oldest open report
+   with its full thread, read-only; that is usually the whole read
+   you need. The default listing (`mise run feedback`) shows the
+   open + in_progress queue, newest first. `--all` includes
    done/wontfix; `search <phrase>` matches title/body across ALL
-   statuses - always search before treating an idea as new.
+   statuses - always search before treating an idea as new. Every
+   id argument takes the short id list prints (a hex prefix);
+   a prefix matching several reports lists them and bails.
 2. **Verify each report against the source.** A report is a claim,
    not a fact: read the code it names (tool cap, schema, flow) and
    decide CORRECT / WRONG / STALE. A wrong report gets
@@ -44,7 +52,8 @@ stamp the watermark. One watcher at a time; the queue state lives in
 5. **Close the loop.** When the fix lands (merged to main),
    `set <id> done --note "<one-line what changed>"`. The chat model
    sees status + note + the thread on its next read - the close IS
-   the notification; nothing pushes to it. Finish with `ack`.
+   the notification; nothing pushes to it. Finish with `arm` (ack +
+   quiet confirm) so the watcher can go back up.
 
 ## Approval via the thread (Jeff's ruling, 2026-12-17)
 

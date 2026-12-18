@@ -7,7 +7,7 @@
 // cannot import TS, so this is the copy's only drift net.
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error - .mjs has no declarations, test behavior only
-import { buildAdminUnionUpsertSql, buildGetSql, buildListSql, buildPollSql, buildReplySql, buildSearchSql, buildSetSql, escapeSqlString, isNewerThanWatermark, truncateNote, validateUuid, FEEDBACK_STATUSES } from '../scripts/lib/feedback.mjs';
+import { buildAdminUnionUpsertSql, buildArmSql, buildGetSql, buildListSql, buildNextSql, buildPollSql, buildReplySql, buildResolveSql, buildSearchSql, buildSetSql, buildThreadSql, escapeSqlString, isNewerThanWatermark, parseTuplesRows, rebuildArgv, resolvePrefix, splitShellWords, truncateNote, validateIdPrefix, validateUuid, ARM_COLUMNS, FEEDBACK_STATUSES, PREFIX_MATCH_LIST_CAP, RESOLVE_COLUMNS } from '../scripts/lib/feedback.mjs';
 import { FEEDBACK_STATUSES as CANONICAL_STATUSES } from '../src/lib/feedback';
 import { MAX_FEEDBACK_STATUS_NOTE_CHARS as CANONICAL_NOTE_CHARS } from '../src/lib/feedback';
 
@@ -133,5 +133,180 @@ describe('feedback desk lib', () => {
     expect(
       isNewerThanWatermark('1970-01-01 00:00:00+00', '2026-12-17T09:00:00+00:00')
     ).toBe(false);
+  });
+});
+
+describe('feedback desk id prefixes', () => {
+  it('accepts 1-32 hex characters and nothing else', () => {
+    expect(validateIdPrefix('92e263f9')).toBe(true);
+    expect(validateIdPrefix('0')).toBe(true);
+    expect(validateIdPrefix('0B9A4F5E')).toBe(true); // case-insensitive
+    expect(validateIdPrefix('')).toBe(false);
+    expect(validateIdPrefix('92e263f9-6c7d')).toBe(false); // dashes are not a prefix
+    expect(validateIdPrefix('g')).toBe(false);
+    expect(validateIdPrefix('z'.repeat(32))).toBe(false);
+    expect(validateIdPrefix('a'.repeat(33))).toBe(false);
+    expect(validateIdPrefix("'; drop table public.feedback_reports; --")).toBe(
+      false
+    );
+  });
+
+  it('resolve builder matches the lowercased prefix as uuid text', () => {
+    const sql = buildResolveSql('92E263F9');
+    expect(sql).toContain(`where id::text like '92e263f9%'`);
+    expect(sql).toContain('order by created_at');
+    expect(sql).toContain(RESOLVE_COLUMNS.join(', '));
+  });
+
+  it('resolve builder matches a full uuid exactly', () => {
+    // set's pre-read goes through the same builder with the resolved
+    // uuid; the select keeps the one column order the local tuples
+    // transport parses.
+    const sql = buildResolveSql(UUID);
+    expect(sql).toContain(`where id = '${UUID}'`);
+    expect(sql).not.toContain('like');
+  });
+
+  it('resolve builder refuses shapes that are neither uuid nor prefix', () => {
+    expect(() => buildResolveSql('junk')).toThrow();
+    expect(() => buildResolveSql('92e263f9-6c7d')).toThrow();
+  });
+
+  it('classify: exactly one match proceeds', () => {
+    const row = { id: UUID, status: 'open', kind: 'bug', created_at: 'x', title: 't' };
+    const verdict = resolvePrefix([row], '92e263f9');
+    expect(verdict.kind).toBe('unique');
+    expect(verdict.row.id).toBe(UUID);
+  });
+
+  it('classify: several matches list (capped), none bails', () => {
+    const rows = Array.from({ length: PREFIX_MATCH_LIST_CAP + 5 }, (_, i) => ({
+      id: `0000000${i}-0000-0000-0000-000000000000`,
+      status: 'open',
+      kind: 'bug',
+      created_at: 'x',
+      title: `report ${i}`,
+    }));
+    const ambiguous = resolvePrefix(rows, '0');
+    expect(ambiguous.kind).toBe('ambiguous');
+    expect(ambiguous.total).toBe(rows.length);
+    expect(ambiguous.rows.length).toBe(PREFIX_MATCH_LIST_CAP);
+    expect(resolvePrefix([], '0').kind).toBe('none');
+  });
+});
+
+describe('feedback desk next + arm builders', () => {
+  it('next builder picks the oldest still-open report', () => {
+    const sql = buildNextSql();
+    expect(sql).toContain(`where status = 'open'`);
+    expect(sql).toContain('order by created_at asc limit 1');
+  });
+
+  it('thread builder reads one report thread in reading order', () => {
+    const sql = buildThreadSql(UUID);
+    expect(sql).toContain('from public.feedback_report_replies');
+    expect(sql).toContain(`where report_id = '${UUID}'`);
+    expect(sql).toContain('order by created_at asc');
+    expect(() => buildThreadSql('junk')).toThrow();
+  });
+
+  it('arm builder stamps from the same news clock the poll compares', () => {
+    const arm = buildArmSql();
+    const poll = buildPollSql();
+    // The greatest(...) expression is shared verbatim so the stamp and
+    // the confirm cannot drift onto different clocks.
+    const newsExpr = poll.slice('select '.length, -' as latest;'.length);
+    expect(arm).toContain(newsExpr);
+    expect(arm).toContain('as open_count');
+    expect(arm).toContain('as in_progress_count');
+    expect(ARM_COLUMNS).toEqual(['latest', 'open_count', 'in_progress_count']);
+  });
+
+  it('parses psql -At rows, re-joining pipes into the last column', () => {
+    const rows = parseTuplesRows(
+      'd8713307-0000-0000-0000-000000000000|open|bug|2026-12-18 00:23:04|title with | pipe\n',
+      RESOLVE_COLUMNS
+    );
+    expect(rows).toEqual([
+      {
+        id: 'd8713307-0000-0000-0000-000000000000',
+        status: 'open',
+        kind: 'bug',
+        created_at: '2026-12-18 00:23:04',
+        title: 'title with | pipe',
+      },
+    ]);
+    expect(parseTuplesRows('', RESOLVE_COLUMNS)).toEqual([]);
+  });
+});
+
+describe('feedback desk arg plumbing (the mise usage-spec contract)', () => {
+  // splitShellWords reverses how mise renders a variadic positional's
+  // value: words joined with spaces, quoted when needed, escaped
+  // inside the quotes. Each input below is the EXACT string mise
+  // 2026.11.3 produced for that text (probed live).
+  const RENDERED_CASES: Array<[string, string[]]> = [
+    ['multi word text here', ['multi', 'word', 'text', 'here']],
+    [`'don'\\''t panic'`, ["don't panic"]],
+    [`'don'\\''t' 'panic'`, ["don't", 'panic']], // two words: the quote closes before the space
+    [`'say \\"hi\\" now'`, ['say "hi" now']],
+    [`'50%_done'`, ['50%_done']],
+    [`'back\\\\slash'`, ['back\\slash']],
+    [`'tab\\there'`, ['tab\there']],
+    [`'line1\\nline2'`, ['line1\nline2']],
+    [`''`, ['']],
+    // Observed unquoted: dash-words after the id join the variadic verbatim.
+    ['--all start', ['--all', 'start']],
+    ['', []],
+  ];
+
+  it('splits the shell-rendered variadic value back into words', () => {
+    for (const [rendered, expected] of RENDERED_CASES) {
+      expect(splitShellWords(rendered)).toEqual(expected);
+    }
+  });
+
+  it('rebuilds argv from the usage_* env vars mise hands over', () => {
+    expect(rebuildArgv({ usage_cmd: '' })).toEqual(['list']);
+    expect(rebuildArgv({ usage_cmd: 'list', usage_all: 'true' })).toEqual([
+      'list',
+      '--all',
+    ]);
+    expect(
+      rebuildArgv({ usage_cmd: 'get', usage_id: '92e263f9' })
+    ).toEqual(['get', '92e263f9']);
+    expect(rebuildArgv({ usage_cmd: 'get' })).toEqual(['get']);
+    expect(
+      rebuildArgv({
+        usage_cmd: 'reply',
+        usage_id: '92e263f9',
+        usage_text: `'don'\\''t panic'`,
+      })
+    ).toEqual(['reply', '92e263f9', "don't panic"]);
+    expect(
+      rebuildArgv({
+        usage_cmd: 'set',
+        usage_id: '92e263f9',
+        usage_status: 'done',
+        usage_note: 'multi word note',
+      })
+    ).toEqual(['set', '92e263f9', 'done', '--note', 'multi word note']);
+    expect(
+      rebuildArgv({
+        usage_cmd: 'set',
+        usage_id: '92e263f9',
+        usage_status: 'done',
+        usage_expected: 'open',
+      })
+    ).toEqual(['set', '92e263f9', 'done', '--expected', 'open']);
+    expect(rebuildArgv({ usage_cmd: 'arm' })).toEqual(['arm']);
+    // Unknown ops reach the CLI's unknown-command bail in one piece.
+    expect(rebuildArgv({ usage_cmd: 'bogus' })).toEqual(['bogus']);
+  });
+
+  it('direct runs keep argv as the source', () => {
+    // No usage_* env in play: the argv slice passes through untouched.
+    process.argv = ['node', 'scripts/feedback.mjs', 'get', '92e263f9'];
+    expect(rebuildArgv({})).toEqual(['get', '92e263f9']);
   });
 });

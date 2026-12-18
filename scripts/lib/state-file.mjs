@@ -14,8 +14,16 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const STATE_DIR = join(__dirname, '..', '..', '.nak');
-const STATE_PATH = join(STATE_DIR, 'state.json');
+
+// NAK_STATE_PATH overrides where state.json lives. The spawned-CLI
+// tests point it at an empty temp path so the machine's real linkage
+// record can never decide a test's outcome (the state file is
+// module-anchored, so a cwd change cannot).
+const statePathOverride = process.env.NAK_STATE_PATH?.trim();
+const STATE_DIR = statePathOverride
+  ? dirname(statePathOverride)
+  : join(__dirname, '..', '..', '.nak');
+const STATE_PATH = statePathOverride ?? join(STATE_DIR, 'state.json');
 
 export async function loadState() {
   if (!existsSync(STATE_PATH)) return null;

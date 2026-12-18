@@ -9,6 +9,7 @@
  *
  *   mise run feedback                         list open + in_progress
  *   mise run feedback list --all              list every status
+ *   mise run feedback next                    oldest open report + thread
  *   mise run feedback get <id>                one report, full body
  *   mise run feedback search <phrase>         title/body ILIKE
  *   mise run feedback reply <id> <text>       desk-side thread reply
@@ -17,6 +18,15 @@
  *   mise run feedback poll / ack              thatch-watcher pair:
  *       poll exits 0 when the queue has news since the watermark
  *       (1 = quiet, 3 = error); ack stamps the watermark
+ *   mise run feedback arm                     ack + confirm quiet:
+ *       stamps the watermark, verifies the watcher will not fire
+ *       immediately, and prints the queue state (exit 0 armed,
+ *       1 = news landed while arming, 3 = error)
+ *
+ * Ids: every id argument accepts the FULL uuid or a hex PREFIX of it
+ * (the short id `list` prints is the first 8 characters). A prefix
+ * matching exactly one report proceeds; several lists them and bails;
+ * none is a not-found bail.
  *
  * Target: the LINKED cloud project via the Management API (project
  * ref from .nak/state.json or $SUPABASE_PROJECT_REF, token from
@@ -25,6 +35,12 @@
  * of hanging on a TTY. NAK_TARGET=local instead spawns
  * scripts/dev-sql.mjs (psql against the local stack, loopback-
  * guarded there) so QA works without a Management API.
+ *
+ * Arguments reach this script two ways: through mise, the task's
+ * usage spec consumes argv and hands each slot over as a usage_* env
+ * var (rebuildArgv folds them back into argv shape); run directly,
+ * argv is the source. `--help` through mise renders the spec's help
+ * without running this script; the check below covers direct runs.
  *
  * SQL construction lives in scripts/lib/feedback.mjs (unit-tested);
  * every user-controlled value is validated or escaped there. runSql
@@ -37,6 +53,7 @@ import {
   step,
   info,
   ok,
+  warn,
 } from './lib/ui.mjs';
 import { readAccessToken, runSql } from './lib/supabase.mjs';
 import { loadState } from './lib/state-file.mjs';
@@ -45,15 +62,25 @@ import { readFileSync } from 'node:fs';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
+  ARM_COLUMNS,
+  buildArmSql,
   buildGetSql,
   buildListSql,
+  buildNextSql,
   buildPollSql,
   buildReplySql,
+  buildResolveSql,
   buildSearchSql,
   buildSetSql,
+  buildThreadSql,
   FEEDBACK_STATUSES,
-  POLL_STATE_RELPATH,
   isNewerThanWatermark,
+  parseTuplesRows,
+  POLL_STATE_RELPATH,
+  rebuildArgv,
+  resolvePrefix,
+  RESOLVE_COLUMNS,
+  validateIdPrefix,
   validateUuid,
 } from './lib/feedback.mjs';
 
@@ -97,20 +124,101 @@ function localQuery(sql) {
   });
 }
 
+/** The local path for queries the CLI must PARSE rather than show
+ * (prefix resolution, the arm row): dev-sql --tuples runs psql -At,
+ * one row per line, pipe-separated. The LAST column of `columns`
+ * absorbs every remaining part, so a pipe inside that column's value
+ * (a report title) re-joins correctly; the other columns must be
+ * scalar. A newline inside a value still breaks the line split -
+ * titles are single-line by construction, and this path exists for
+ * QA. */
+async function localQueryRows(sql, columns) {
+  const out = await new Promise((resolve, reject) => {
+    const child = spawn('node', ['scripts/dev-sql.mjs', '--tuples', sql], {
+      stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    let buf = '';
+    child.stdout.on('data', (d) => (buf += d));
+    child.on('exit', (code) => {
+      if (code !== 0) {
+        reject(new Error(`dev-sql exited ${code} (see stderr above)`));
+        return;
+      }
+      resolve(buf);
+    });
+    child.on('error', (err) => reject(err));
+  });
+  return parseTuplesRows(out, columns);
+}
+
+// --- id resolution -------------------------------------------------------
+
+/** One linked-mode query with the standard token/ref prelude. The
+ * commands each owned this dance inline; resolution needed it too,
+ * so the id helpers share it. */
+async function linkedQuery(sql) {
+  const token = await readAccessToken();
+  if (!token) {
+    bail(
+      'No Supabase access token found.',
+      'Run `supabase login` (or set SUPABASE_ACCESS_TOKEN), then retry.'
+    );
+  }
+  const ref = await linkedRef();
+  return runSql(ref, sql);
+}
+
+/** Accept a full uuid or a hex id prefix and return the report ROW
+ * the desk should act on ({ id, ...columns }). A prefix matching
+ * exactly one report proceeds; several list (capped) and bail; none
+ * bails not-found. A full uuid short-circuits - no query, the
+ * builders take it as-is - unless `always` asks for the row anyway
+ * (`set` pre-reads the current status through the same query). */
+async function resolveReportId(raw, { local, always = false } = {}) {
+  const full = validateUuid(raw);
+  if (!full && !validateIdPrefix(raw)) {
+    bail(
+      `not a report id or id prefix: ${raw}.`,
+      'Pass the full uuid or a hex prefix (list prints the first 8 characters).'
+    );
+  }
+  if (full && !always) return { id: raw, row: null };
+  const sql = buildResolveSql(raw);
+  const matches = local
+    ? await localQueryRows(sql, RESOLVE_COLUMNS)
+    : await linkedQuery(sql);
+  const verdict = resolvePrefix(
+    Array.isArray(matches) ? matches : [],
+    String(raw).toLowerCase()
+  );
+  if (verdict.kind === 'unique') return { id: verdict.row.id, row: verdict.row };
+  if (verdict.kind === 'none') {
+    bail(`No report matching '${verdict.prefix}' - already deleted, or never existed.`);
+  }
+  bail(
+    `Prefix '${verdict.prefix}' matches ${verdict.total} reports - pass more characters:`,
+    verdict.rows.map(rowLine).join('\n')
+  );
+}
+
 // --- output ------------------------------------------------------------
 
 function shortId(id) {
   return id.slice(0, 8);
 }
 
-function printRow(r) {
+/** One line pair for a list row; a string so the ambiguous-prefix
+ * bail can embed the same rendering. */
+function rowLine(r) {
   const note = r.status_note ? `  note: ${r.status_note}` : '';
-  console.log(
-    `[${shortId(r.id)}] ${r.kind.padEnd(8)} ${r.status.padEnd(11)} ${r.title}${note}`
-  );
-  console.log(
+  return (
+    `[${shortId(r.id)}] ${r.kind.padEnd(8)} ${r.status.padEnd(11)} ${r.title}${note}\n` +
     `           filed ${r.created_at}${r.tool_name ? `  tool: ${r.tool_name}` : ''}`
   );
+}
+
+function printRow(r) {
+  console.log(rowLine(r));
 }
 
 function printFull(r) {
@@ -124,11 +232,88 @@ function printFull(r) {
   console.log(`body:   ${r.body}`);
 }
 
+function printThread(rows) {
+  if (!Array.isArray(rows) || rows.length === 0) {
+    console.log('thread: (no replies)');
+    return;
+  }
+  console.log(`thread (${rows.length} ${rows.length === 1 ? 'reply' : 'replies'}, oldest first):`);
+  for (const reply of rows) {
+    console.log(`\n  [${reply.author}  ${reply.created_at}]`);
+    console.log(
+      String(reply.body ?? '')
+        .split('\n')
+        .map((line) => `  ${line}`)
+        .join('\n')
+    );
+  }
+}
+
+// --- help --------------------------------------------------------------
+
+const HELP = `mise run feedback - the administrator's desk over the feedback_reports queue
+
+Usage: mise run feedback [op]
+
+Ops:
+  list [--all]        List the queue (open + in_progress; --all adds done/wontfix)
+  next                The oldest open report with its full reply thread
+  get <id>            One report, full body
+  search <phrase>     Title/body search across ALL statuses (always search
+                      before treating an idea as new)
+  reply <id> <text>   Desk-side reply on the report's thread
+  set <id> <status> [--note "..."] [--expected <status>]
+                      Statuses: open | in_progress | done | wontfix. The
+                      write is transition-guarded: --expected asserts the
+                      row's current status (retry after a lost race).
+  poll                Watcher condition: exit 0 when the queue has news
+                      since the watermark, 1 = quiet, 3 = error
+  ack                 Stamp the poll watermark (what the desk has seen)
+  arm                 Ack + confirm quiet in one verb: stamps the
+                      watermark, verifies the poll now reads quiet, prints
+                      the queue state - register the watcher right after
+                      (exit 0 armed, 1 = news landed while arming, re-run)
+
+Ids: <id> takes the full uuid or a hex PREFIX of it (list prints the
+first 8 characters). A prefix matching exactly one report proceeds;
+several list and bail; none is a not-found bail.
+
+Environment: SUPABASE_PROJECT_REF or .nak/state.json pick the linked
+project; SUPABASE_ACCESS_TOKEN or \`supabase login\` supply the token.
+NAK_TARGET=local goes through scripts/dev-sql.mjs (the local stack) for
+QA - the real queue is the linked project. The script never prompts.`;
+
+/** The local poll output is psql's aligned table; pull the first
+ * timestamptz-looking token (the greatest() row). Negative UTC
+ * offsets included - a '-07' render must not read as "no data". */
+function localLatestFromTable(out) {
+  const m = out.match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?[-+]\d{2}/);
+  return m ? m[0].replace(' ', 'T') : null;
+}
+
+/** Stamp the poll watermark (what ack does; arm reuses it). An empty
+ * queue's rendered epoch stamps as-is: it reads quiet against any
+ * real news. */
+async function stampWatermark(latest) {
+  const statePath = join(process.cwd(), POLL_STATE_RELPATH);
+  await mkdir(dirname(statePath), { recursive: true });
+  await writeFile(
+    statePath,
+    JSON.stringify({ last_seen: latest ?? new Date().toISOString() }, null, 2)
+  );
+}
+
 // --- commands ----------------------------------------------------------
 
 async function main() {
+  const argv = rebuildArgv();
+  // Help wins over everything (direct runs only - through mise, the
+  // spec's help renders without executing this script).
+  if (argv.includes('--help') || argv.includes('-h')) {
+    console.log(HELP);
+    return;
+  }
   banner('Nak - feedback desk');
-  const argv = process.argv.slice(2);
   const target = process.env.NAK_TARGET?.trim() || 'linked';
   const local = target === 'local';
 
@@ -137,18 +322,19 @@ async function main() {
 
   // set: linked or local, same SQL, different transport. The
   // transition guard needs the row's CURRENT status in the WHERE -
-  // read it first (unless --expected overrides, for the
-  // retry-after-a-lost-race case), then write conditionally. A
-  // concurrent desk's move between the read and the write shows up
-  // as a zero-row update, not a silent overwrite.
+  // the resolution query pre-reads it (unless --expected overrides,
+  // for the retry-after-a-lost-race case with a full uuid already in
+  // hand), then the write lands conditionally. A concurrent desk's
+  // move between the read and the write shows up as a zero-row
+  // update, not a silent overwrite.
   if (cmd === 'set') {
-    const [id, nextStatus] = rest;
+    const [rawId, nextStatus] = rest;
     const noteIdx = rest.indexOf('--note');
     const note = noteIdx >= 0 ? rest[noteIdx + 1] ?? '' : '';
     const expectedIdx = rest.indexOf('--expected');
     const expectedOverride = expectedIdx >= 0 ? rest[expectedIdx + 1] : null;
-    if (!id || !validateUuid(id)) {
-      bail('set requires a report id (uuid).');
+    if (!rawId || !(validateUuid(rawId) || validateIdPrefix(rawId))) {
+      bail('set requires a report id (uuid or id prefix).');
     }
     if (!FEEDBACK_STATUSES.includes(nextStatus)) {
       bail(`set requires a status: ${FEEDBACK_STATUSES.join(' | ')}.`);
@@ -158,27 +344,11 @@ async function main() {
     }
     step(1, 'Setting status (transition-guarded)');
     let expected = expectedOverride;
-    if (!expected) {
-      if (local) {
-        bail(
-          'local set cannot pre-read the current status.',
-          'Pass --expected <status> (what the row says now).'
-        );
-      }
-      const token0 = await readAccessToken();
-      if (!token0) {
-        bail(
-          'No Supabase access token found.',
-          'Run `supabase login` (or set SUPABASE_ACCESS_TOKEN), then retry.'
-        );
-      }
-      const ref0 = await linkedRef();
-      const current = await runSql(ref0, buildGetSql(id));
-      const curRow = Array.isArray(current) ? current[0] : null;
-      if (!curRow) {
-        bail(`No report with id ${id} - already deleted, or never existed.`);
-      }
-      expected = curRow.status;
+    let id = rawId;
+    if (!expected || !validateUuid(rawId)) {
+      const resolved = await resolveReportId(rawId, { local, always: true });
+      id = resolved.id;
+      if (!expected) expected = resolved.row.status;
     }
     const sql = buildSetSql(id, expected, nextStatus, note);
     if (local) {
@@ -191,7 +361,7 @@ async function main() {
     if (landed.length === 0) {
       bail(
         `Zero rows updated - the report's status moved off '${expected}' before this write.`,
-        'Another desk moved it. Re-read with `mise run feedback get ' + id + '` and retry.'
+        'Another desk moved it. Re-read with `mise run feedback get ' + shortId(id) + '` and retry.'
       );
     }
     ok(`Report ${shortId(id)} -> ${landed[0].status}`);
@@ -240,22 +410,17 @@ async function main() {
   }
 
   if (cmd === 'get') {
-    const id = rest[0];
-    if (!id || !validateUuid(id)) bail('get requires a report id (uuid).');
+    const rawId = rest[0];
+    if (!rawId || !(validateUuid(rawId) || validateIdPrefix(rawId))) {
+      bail('get requires a report id (uuid or id prefix).');
+    }
+    step(1, 'Fetching report');
+    const { id } = await resolveReportId(rawId, { local });
     if (local) {
       console.log(await localQuery(buildGetSql(id)));
       return;
     }
-    step(1, 'Fetching report');
-    const token = await readAccessToken();
-    if (!token) {
-      bail(
-        'No Supabase access token found.',
-        'Run `supabase login` (or set SUPABASE_ACCESS_TOKEN), then retry.'
-      );
-    }
-    const ref = await linkedRef();
-    const rows = await runSql(ref, buildGetSql(id));
+    const rows = await linkedQuery(buildGetSql(id));
     const row = Array.isArray(rows) ? rows[0] : null;
     if (!row) {
       bail(`No report with id ${id} - already deleted, or never existed.`);
@@ -265,29 +430,24 @@ async function main() {
   }
 
   if (cmd === 'reply') {
-    const id = rest[0];
+    const rawId = rest[0];
     const text = rest.slice(1).join(' ').trim();
-    if (!id || !validateUuid(id)) bail('reply requires a report id (uuid).');
+    if (!rawId || !(validateUuid(rawId) || validateIdPrefix(rawId))) {
+      bail('reply requires a report id (uuid or id prefix).');
+    }
     if (!text) bail('reply requires text (in quotes if it has spaces).');
     step(1, 'Replying (author: desk)');
+    const { id } = await resolveReportId(rawId, { local });
     if (local) {
       // Print the RETURNING table: "(0 rows)" is the missing-report
       // signal in local mode.
       console.log(await localQuery(buildReplySql(id, text)));
       return;
     }
-    const token = await readAccessToken();
-    if (!token) {
-      bail(
-        'No Supabase access token found.',
-        'Run `supabase login` (or set SUPABASE_ACCESS_TOKEN), then retry.'
-      );
-    }
-    const ref = await linkedRef();
     // The insert SELECTs the report row for user_id, so a foreign or
     // missing id inserts zero rows - the RETURNING makes that
     // detectable, reported instead of swallowed.
-    const rows = await runSql(ref, buildReplySql(id, text));
+    const rows = await linkedQuery(buildReplySql(id, text));
     if (!Array.isArray(rows) || rows.length === 0) {
       bail(`No report with id ${id} - the reply did not land.`);
     }
@@ -295,58 +455,90 @@ async function main() {
     return;
   }
 
-  if (cmd === 'poll' || cmd === 'ack') {
+  if (cmd === 'next') {
+    // The desk's most common read as one verb: the oldest report
+    // still open (in_progress rows are being worked) with its full
+    // reply thread. Read-only.
+    step(1, 'Fetching the oldest open report');
+    if (local) {
+      // Local QA prints the psql tables verbatim, like the other
+      // local reads. The thread query needs the report id - the id
+      // is the report table's FIRST uuid column (select * order).
+      const out = await localQuery(buildNextSql());
+      console.log(out);
+      const m = out.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+      if (!m) return;
+      console.log(await localQuery(buildThreadSql(m[0])));
+      return;
+    }
+    const rows = await linkedQuery(buildNextSql());
+    const row = Array.isArray(rows) ? rows[0] : null;
+    if (!row) {
+      info(
+        'Queue clear - nothing open. In-progress reports are being worked (`mise run feedback list` shows them).'
+      );
+      return;
+    }
+    printFull(row);
+    printThread(await linkedQuery(buildThreadSql(row.id)));
+    return;
+  }
+
+  if (cmd === 'poll' || cmd === 'ack' || cmd === 'arm') {
     // Watcher conditions (thatch_watch_command_create): poll exits 0
     // when the queue has news newer than the watermark, 1 when it
     // does not, 3 on a config/query error - a terminal failure must
     // be distinguishable from a quiet queue when a watcher never
     // fires. ack stamps the watermark (the desk loop runs it after
-    // working the queue). Output is discarded by the watcher; keep
-    // both silent-ish and FAST. Local mode works too (QA + dev
-    // watcher testing); the real queue is the linked project.
-    const token = await readAccessToken();
-    if (!token && !local) {
-      if (cmd === 'poll') {
-        // A config error is a TERMINAL failure: exit 3, not the
-        // quiet 1 - a watcher on exit_codes [0, 3] must fire on
-        // this instead of silently never firing.
+    // working the queue). arm = ack + confirm quiet as one verb: a
+    // one-shot watcher cannot go up while news is pending (poll
+    // would fire immediately), so arm stamps and then verifies the
+    // poll condition reads quiet, printing the queue shape to arm
+    // over. Output is discarded by the watcher; keep poll/ack
+    // silent-ish and FAST. Local mode works too (QA + dev watcher
+    // testing); the real queue is the linked project.
+    if (!local) {
+      const token = await readAccessToken();
+      if (!token) {
+        if (cmd === 'poll') {
+          // A config error is a TERMINAL failure: exit 3, not the
+          // quiet 1 - a watcher on exit_codes [0, 3] must fire on
+          // this instead of silently never firing.
+          process.stderr.write(
+            'feedback poll error: no Supabase access token. Run `supabase login` (or set SUPABASE_ACCESS_TOKEN).\n'
+          );
+          process.exit(3);
+        }
+        bail(
+          'No Supabase access token found.',
+          'Run `supabase login` (or set SUPABASE_ACCESS_TOKEN), then retry.'
+        );
+      }
+    }
+    const queryNews = async (sql, columns) => {
+      try {
+        if (local) {
+          // Aligned-table output parses only the scalar latest
+          // (localLatestFromTable); the arm row asks for tuples.
+          return columns
+            ? await localQueryRows(sql, columns)
+            : localLatestFromTable(await localQuery(sql));
+        }
+        const rows = await runSql(await linkedRef(), sql);
+        if (!columns) {
+          const latestRaw = Array.isArray(rows) ? rows[0]?.latest : null;
+          // pg renders timestamptz as an ISO-ish string; normalize
+          // the space form so Date.parse sees it.
+          return typeof latestRaw === 'string' ? latestRaw.replace(' ', 'T') : null;
+        }
+        return Array.isArray(rows) ? rows : [];
+      } catch (err) {
         process.stderr.write(
-          'feedback poll error: no Supabase access token. Run `supabase login` (or set SUPABASE_ACCESS_TOKEN).\n'
+          `feedback ${cmd} error: ${err?.message ?? err}\n`
         );
         process.exit(3);
       }
-      bail(
-        'No Supabase access token found.',
-        'Run `supabase login` (or set SUPABASE_ACCESS_TOKEN), then retry.'
-      );
-    }
-    let latest = null;
-    try {
-      if (local) {
-        // dev-sql prints psql's aligned table; pull the first
-        // timestamptz-looking token (the greatest() row). Negative
-        // UTC offsets included - a '-07' render must not read as
-        // "no data".
-        const out = await localQuery(buildPollSql());
-        const m = out.match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?[-+]\d{2}/);
-        latest = m ? m[0].replace(' ', 'T') : null;
-      } else {
-        const ref = await linkedRef();
-        const rows = await runSql(ref, buildPollSql());
-        const latestRaw = Array.isArray(rows) ? rows[0]?.latest : null;
-        // pg renders timestamptz as an ISO-ish string; normalize the
-        // space form so Date.parse sees it.
-        latest =
-          typeof latestRaw === 'string'
-            ? latestRaw.replace(' ', 'T')
-            : null;
-      }
-    } catch (err) {
-      process.stderr.write(
-        `feedback ${cmd} error: ${err?.message ?? err}\n`
-      );
-      process.exit(3);
-    }
+    };
     const statePath = join(process.cwd(), POLL_STATE_RELPATH);
     let watermark = null;
     try {
@@ -355,22 +547,44 @@ async function main() {
       // No watermark yet: everything is news.
     }
     if (cmd === 'poll') {
+      const latest = await queryNews(buildPollSql());
       if (isNewerThanWatermark(latest, watermark)) process.exit(0);
       process.exit(1);
     }
-    // ack: stamp what the desk is about to see / has just handled.
-    await mkdir(dirname(statePath), { recursive: true });
-    await writeFile(
-      statePath,
-      JSON.stringify({ last_seen: latest ?? new Date().toISOString() }, null, 2)
+    if (cmd === 'ack') {
+      // Stamp what the desk is about to see / has just handled.
+      const latest = await queryNews(buildPollSql());
+      await stampWatermark(latest);
+      ok(`Watermark stamped: ${latest ?? 'now'}.`);
+      return;
+    }
+    // arm: stamp the queue's newest timestamp (ack), then confirm the
+    // poll condition reads quiet against it - news landing between
+    // the stamp and the confirm is the one race, reported, never
+    // papered over.
+    const armRows = await queryNews(buildArmSql(), ARM_COLUMNS);
+    const armRow = Array.isArray(armRows) ? armRows[0] : null;
+    const latest = armRow?.latest ?? null;
+    const openCount = Number(armRow?.open_count ?? 0);
+    const inProgress = Number(armRow?.in_progress_count ?? 0);
+    await stampWatermark(latest);
+    const confirmLatest = await queryNews(buildPollSql());
+    if (isNewerThanWatermark(confirmLatest, latest ?? new Date().toISOString())) {
+      warn(
+        `News landed while arming (${openCount} open, ${inProgress} in_progress) - re-run 'mise run feedback arm'.`
+      );
+      process.exit(1);
+    }
+    ok(
+      `Queue quiet: ${openCount} open, ${inProgress} in_progress (watermark ${latest ?? 'now'}).` +
+        ` Arm your watcher now: thatch_watch_command_create on 'cd <main-checkout> && mise run feedback poll'.`
     );
-    ok(`Watermark stamped: ${latest ?? 'now'}.`);
     return;
   }
 
   bail(
     `unknown command "${cmd}".`,
-    'Commands: list [--all] | get <id> | search <phrase> | reply <id> <text> | set <id> <status> [--note "..."] [--expected <status>] | poll | ack'
+    'Commands: list [--all] | next | get <id> | search <phrase> | reply <id> <text> | set <id> <status> [--note "..."] [--expected <status>] | poll | ack | arm'
   );
 }
 

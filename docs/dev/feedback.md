@@ -56,7 +56,10 @@ and read; the family accounts get the tool declared on the wire
   this; the barrel import line is now load-bearing).
 - `scripts/lib/feedback.mjs` - the desk script's pure SQL builders
   (transition guard, LIKE escaping, allowlist union, note
-  truncation); `tests/feedback-script.test.ts`.
+  truncation, id-prefix resolution, the poll/arm news expression)
+  plus the arg-plumbing helpers the mise usage-spec contract needs
+  (rebuildArgv, splitShellWords, parseTuplesRows);
+  `tests/feedback-script.test.ts`.
 - `scripts/feedback.mjs` - the desk CLI (`mise run feedback`).
 - `scripts/admin-grant.mjs` - the ONLY grant path
   (`mise run admin-grant`); the setup config editor deliberately
@@ -79,15 +82,22 @@ and read; the family accounts get the tool declared on the wire
   keeps the readable list safe) and throws the two-case refusal
   (unseeded allowlist -> "run admin-grant"; non-member ->
   administrator-only).
-- **`mise run feedback`** - the desk: `list [--all]`, `get <id>`,
+- **`mise run feedback`** - the desk: `list [--all]`, `next` (the
+  oldest open report with its full reply thread), `get <id>`,
   `search <phrase>`, `reply <id> <text>`, `set <id> <status>
   [--note] [--expected]`, `poll` / `ack` (the thatch-watcher
   condition pair: poll exits 0 on news since the watermark; ack
-  stamps it). Linked project via the Management API;
-  `NAK_TARGET=local` spawns dev-sql for QA and dev watcher testing
-  (poll/ack included) - the real queue is the linked project.
-  Never prompts - it bails when the token or project ref
-  is missing (agent-driven runs fail loudly).
+  stamps it), and `arm` (ack + confirm quiet in one verb - the
+  watermark stamps, the poll condition is verified to read quiet,
+  and the queue state prints; register the watcher right after).
+  Ids accept the full uuid or a hex PREFIX (the short id list
+  prints): exactly one match proceeds, several list and bail, none
+  bails not-found. `--help` renders the task's usage spec (through
+  mise) or the full help (direct runs). Linked project via the
+  Management API; `NAK_TARGET=local` spawns dev-sql for QA and dev
+  watcher testing (poll/ack/arm included) - the real queue is the
+  linked project. Never prompts - it bails when the token or
+  project ref is missing (agent-driven runs fail loudly).
 - **`mise run admin-grant`** - lists the project's users
   (`select id, email from auth.users` through the same runSql
   trust boundary; fallback: the user-edit.mjs service-role
@@ -199,6 +209,20 @@ and read; the family accounts get the tool declared on the wire
 - **The desk script never prompts** - missing token or project ref
   is a loud bail, because agent sessions have no TTY. Set
   SUPABASE_PROJECT_REF or run supabase-init once.
+- **The task's usage spec makes mise consume argv** - the op and
+  its positionals arrive as usage_* env vars, never argv (probed
+  live on mise 2026.11.3). scripts/feedback.mjs rebuilds argv via
+  rebuildArgv in scripts/lib/feedback.mjs; a variadic prose slot
+  (reply text, search phrase) arrives as ONE shell-rendered string
+  that splitShellWords un-renders - its test vectors are the exact
+  renderings mise produced, so a mise dialect change fails the
+  gate instead of corrupting a desk reply. Positionals in the spec
+  are optional so the SCRIPT owns every "requires X" message.
+- **A full uuid skips the resolution query; a prefix costs one** -
+  get/reply with a full uuid behave exactly as before. set always
+  resolves (prefix or uuid): the resolution query doubles as the
+  transition guard's current-status pre-read, which is also why
+  the old "local set needs --expected" limitation is gone.
 - **A stale dev-start stack predates the DDL** - dev-start applies
   schema only at bring-up; apply the new DDL via `mise run
   dev-sql` before QA on a running stack.

@@ -30,6 +30,16 @@ export function validateUuid(value) {
   return typeof value === 'string' && UUID_RE.test(value);
 }
 
+/** An id PREFIX: 1-32 hex characters, no dashes - the short id `list`
+ * prints is the first 8. Full uuids go through validateUuid instead;
+ * a dashed partial is rejected so the like-pattern stays a plain hex
+ * match on the canonical uuid rendering. */
+const ID_PREFIX_RE = /^[0-9a-f]{1,32}$/i;
+
+export function validateIdPrefix(value) {
+  return typeof value === 'string' && ID_PREFIX_RE.test(value);
+}
+
 /** Escape a string for a Postgres single-quoted literal: double the
  * single quotes (standard-conforming strings; backslashes are
  * literal). */
@@ -61,6 +71,72 @@ export function buildGetSql(id) {
   return (
     `select * from public.feedback_reports ` +
     `where id = '${escapeSqlString(id)}';`
+  );
+}
+
+/** Column order for buildResolveSql - the parse contract the local
+ * (tuples) transport reassembles rows by; keep the select and this
+ * list in lockstep, with the free-text title last (localQueryRows
+ * re-joins pipes into the last column). */
+export const RESOLVE_COLUMNS = ['id', 'status', 'kind', 'created_at', 'title'];
+
+/** Resolve an id to report rows: a full uuid matches exactly, a hex
+ * prefix (lowercased) matches everything the canonical uuid text
+ * starts with. Callers classify with resolvePrefix - exactly one row
+ * proceeds, more than one is ambiguous, zero is not-found. */
+export function buildResolveSql(idOrPrefix) {
+  const exact = validateUuid(idOrPrefix);
+  if (!exact && !validateIdPrefix(idOrPrefix)) {
+    throw new Error(`not a valid report id or prefix: ${idOrPrefix}`);
+  }
+  const safe = escapeSqlString(String(idOrPrefix).toLowerCase());
+  return (
+    `select ${RESOLVE_COLUMNS.join(', ')} from public.feedback_reports ` +
+    `where ${exact ? `id = '${safe}'` : `id::text like '${safe}%'`} ` +
+    `order by created_at;`
+  );
+}
+
+/** How many matches an ambiguous prefix lists before the bail tells
+ * the operator to pass more characters. */
+export const PREFIX_MATCH_LIST_CAP = 20;
+
+/** Classify a buildResolveSql result. Pure so the three outcomes
+ * (unique proceeds, ambiguous lists, none bails) are pinned without a
+ * transport. */
+export function resolvePrefix(matches, prefix) {
+  if (!Array.isArray(matches) || matches.length === 0) {
+    return { kind: 'none', prefix };
+  }
+  if (matches.length === 1) return { kind: 'unique', row: matches[0] };
+  return {
+    kind: 'ambiguous',
+    prefix,
+    rows: matches.slice(0, PREFIX_MATCH_LIST_CAP),
+    total: matches.length,
+  };
+}
+
+/** The desk's next item: the OLDEST report still status='open' -
+ * in_progress rows are already being worked. select * so get-style
+ * full rendering (body included) works off the one row. */
+export function buildNextSql() {
+  return (
+    `select * from public.feedback_reports ` +
+    `where status = 'open' ` +
+    `order by created_at asc limit 1;`
+  );
+}
+
+/** A report's reply thread, oldest first (reading order). */
+export function buildThreadSql(reportId) {
+  if (!validateUuid(reportId)) {
+    throw new Error(`not a valid report id: ${reportId}`);
+  }
+  return (
+    `select author, body, created_at from public.feedback_report_replies ` +
+    `where report_id = '${escapeSqlString(reportId)}' ` +
+    `order by created_at asc;`
   );
 }
 
@@ -140,16 +216,55 @@ export function buildReplySql(reportId, body) {
   );
 }
 
-/** The poll condition: the newest thing the desk has not seen.
- * Returns the epoch-able max of (a) open/in_progress report
- * timestamps and (b) ANY reply's timestamp - a reply on a closed
- * report is still news ("still broken after your fix"). */
+/** Parse psql -At output (dev-sql --tuples): one row per line,
+ * pipe-separated, mapped onto `columns` positionally. The LAST
+ * column absorbs every remaining part, so a pipe inside that
+ * column's value (a report title) re-joins correctly; the other
+ * columns must be scalar. A newline inside a value still breaks the
+ * line split - titles are single-line by construction, and this
+ * format exists only for the desk's local QA path. */
+export function parseTuplesRows(out, columns) {
+  const last = columns.length - 1;
+  return String(out)
+    .split('\n')
+    .filter((line) => line.length > 0)
+    .map((line) => {
+      const parts = line.split('|');
+      const row = {};
+      columns.forEach((col, i) => {
+        if (i < last) row[col] = parts[i] ?? null;
+      });
+      row[columns[last]] = parts.slice(last).join('|');
+      return row;
+    });
+}
+
+/** The "is there news" expression shared by poll and arm: the
+ * epoch-able max of (a) open/in_progress report timestamps and (b)
+ * ANY reply's timestamp - a reply on a closed report is still news
+ * ("still broken after your fix"). */
+const LATEST_NEWS_EXPR =
+  `greatest(` +
+  `(select coalesce(max(created_at), 'epoch'::timestamptz) from public.feedback_reports where status in ('open', 'in_progress')), ` +
+  `(select coalesce(max(created_at), 'epoch'::timestamptz) from public.feedback_report_replies)` +
+  `)`;
+
 export function buildPollSql() {
+  return `select ${LATEST_NEWS_EXPR} as latest;`;
+}
+
+/** Column order for buildArmSql - the local (tuples) parse contract;
+ * keep the select and this list in lockstep. */
+export const ARM_COLUMNS = ['latest', 'open_count', 'in_progress_count'];
+
+/** One row for arming the watcher: the same latest the poll compares
+ * (so the arm's stamp and the confirm use one clock) plus the queue
+ * shape the arm line reports. */
+export function buildArmSql() {
   return (
-    `select greatest(` +
-    `(select coalesce(max(created_at), 'epoch'::timestamptz) from public.feedback_reports where status in ('open', 'in_progress')), ` +
-    `(select coalesce(max(created_at), 'epoch'::timestamptz) from public.feedback_report_replies)` +
-    `) as latest;`
+    `select ${LATEST_NEWS_EXPR} as latest, ` +
+    `(select count(*) from public.feedback_reports where status = 'open') as open_count, ` +
+    `(select count(*) from public.feedback_reports where status = 'in_progress') as in_progress_count;`
   );
 }
 
@@ -172,4 +287,116 @@ export function isNewerThanWatermark(latestIso, watermarkIso) {
   if (Number.isNaN(latest)) return false;
   if (Number.isNaN(seen)) return true;
   return latest > seen;
+}
+
+/** Split one shell-rendered word list back into words. mise hands a
+ * variadic positional over as a SINGLE env var whose value is the
+ * words joined with spaces, quoting any word that needs it and
+ * escaping inside the quotes (observed dialect, pinned in tests:
+ * apostrophes as the POSIX close-quote-escape-reopen idiom, double
+ * quotes and backslashes and tabs and newlines backslash-escaped,
+ * the whole word wrapped in single quotes). Direct-argument runs
+ * never go through this - argv is already a word list. */
+export function splitShellWords(rendered) {
+  const words = [];
+  let cur = '';
+  let started = false;
+  let inQuotes = false;
+  for (let i = 0; i < rendered.length; i++) {
+    const c = rendered[i];
+    if (inQuotes) {
+      if (c === "'") {
+        inQuotes = false;
+      } else if (c === '\\') {
+        const n = rendered[i + 1];
+        if (n === '\\') {
+          cur += '\\';
+          i++;
+        } else if (n === '"') {
+          cur += '"';
+          i++;
+        } else if (n === 't') {
+          cur += '\t';
+          i++;
+        } else if (n === 'n') {
+          cur += '\n';
+          i++;
+        } else {
+          // Unknown escape: keep the backslash literally rather than
+          // swallow the character after it.
+          cur += c;
+        }
+      } else {
+        cur += c;
+      }
+    } else if (c === "'") {
+      inQuotes = true;
+      started = true;
+    } else if (c === '\\' && rendered[i + 1] === "'") {
+      // The POSIX apostrophe idiom surfaces here, between quote runs.
+      cur += "'";
+      i++;
+      started = true;
+    } else if (c === ' ') {
+      if (started) {
+        words.push(cur);
+        cur = '';
+        started = false;
+      }
+    } else {
+      cur += c;
+      started = true;
+    }
+  }
+  if (started) words.push(cur);
+  return words;
+}
+
+/** Fold the two argument sources into one argv-shaped array. Run
+ * through mise, the feedback task's usage spec consumes argv: the op
+ * lands in usage_cmd (empty string for the bare default), each
+ * declared slot in its own usage_* env var. Run directly
+ * (node scripts/feedback.mjs ...), argv is the source and the env
+ * vars are absent. The rebuild lets every command keep parsing one
+ * argv shape regardless of the transport. */
+export function rebuildArgv(env = process.env) {
+  if (env.usage_cmd === undefined) return process.argv.slice(2);
+  const cmd = env.usage_cmd || 'list';
+  const id = env.usage_id;
+  switch (cmd) {
+    case 'list':
+      return ['list', ...(env.usage_all === 'true' ? ['--all'] : [])];
+    case 'get':
+      return ['get', ...(id === undefined ? [] : [id])];
+    case 'search':
+      return ['search', ...splitShellWords(env.usage_phrase ?? '')];
+    case 'reply':
+      return [
+        'reply',
+        ...(id === undefined ? [] : [id]),
+        ...splitShellWords(env.usage_text ?? ''),
+      ];
+    case 'set': {
+      const argv = ['set'];
+      if (id !== undefined) argv.push(id);
+      if (env.usage_status !== undefined) argv.push(env.usage_status);
+      if (env.usage_note !== undefined) argv.push('--note', env.usage_note);
+      if (env.usage_expected !== undefined) {
+        argv.push('--expected', env.usage_expected);
+      }
+      return argv;
+    }
+    case 'next':
+      return ['next'];
+    case 'poll':
+      return ['poll'];
+    case 'ack':
+      return ['ack'];
+    case 'arm':
+      return ['arm'];
+    default:
+      // Unknown op: hand it to the CLI's unknown-command bail so the
+      // message stays in one place.
+      return [cmd];
+  }
 }

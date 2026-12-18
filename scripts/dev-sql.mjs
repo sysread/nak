@@ -21,6 +21,10 @@
  *   mise run dev-sql "select count(*) from public.threads"
  *   echo "select id, title from public.threads limit 5" | mise run dev-sql
  *
+ * --tuples switches the output to psql's tuples-only format (one row
+ * per line, pipe-separated, unaligned): for callers that PARSE the
+ * result instead of showing it. Human-facing queries keep the default
+ * aligned table.
  * Exit code is psql's, so a failing query fails the task.
  */
 import { spawn, spawnSync } from 'node:child_process';
@@ -73,20 +77,25 @@ function assertLoopback(label, url) {
 }
 
 function readSql() {
-  const fromArgs = process.argv.slice(2).join(' ').trim();
+  // --tuples is an output-format flag, not SQL: strip it before the
+  // remaining words join into the statement.
+  const words = process.argv.slice(2).filter((a) => a !== '--tuples');
+  const fromArgs = words.join(' ').trim();
   if (fromArgs.length > 0) return fromArgs;
   const fromStdin = readFileSync(0, 'utf8').trim();
   if (fromStdin.length > 0) return fromStdin;
   fail('no SQL given.', 'Pass it as an argument or on stdin.');
 }
 
+const tuples = process.argv.slice(2).includes('--tuples');
 const dbUrl = localDbUrl();
 const sql = readSql();
 // ON_ERROR_STOP so a bad statement exits non-zero; client-min-messages
 // keeps the idempotency-guard NOTICE flood out of one-off query output.
+// -At: tuples-only (one row per line, pipe-separated) for --tuples.
 const child = spawn(
   'psql',
-  [dbUrl, '-v', 'ON_ERROR_STOP=1', '-c', sql],
+  [dbUrl, '-v', 'ON_ERROR_STOP=1', ...(tuples ? ['-At'] : []), '-c', sql],
   { stdio: 'inherit', env: { ...process.env, PGOPTIONS: '--client-min-messages=warning' } }
 );
 child.on('exit', (code) => process.exit(code ?? 0));

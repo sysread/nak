@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createServer } from 'node:net';
 import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 // @ts-expect-error - .mjs has no declarations, test behavior only
 import { parseNakTarget, resolveTarget, targetStatusLine, probeLocalStack, checkTargetViability } from '../scripts/lib/target.mjs';
@@ -237,9 +238,22 @@ describe('the CLI surface (spawned; only pre-work bails, no stack or network)', 
     // bails naming the ref. That exact bail proves the env flag won -
     // a broken plumbing would resolve local instead (and on a live
     // stack walk straight into the picker).
+    //
+    // NAK_STATE_PATH empties the linkage record for the child: the
+    // real .nak/state.json is module-anchored (a cwd change cannot
+    // hide it), and without the override this test's verdict depends
+    // on whether the machine running it has linked the project. The
+    // path is never written - loadState sees no file and returns
+    // null.
     const run = spawnSync(process.execPath, ['scripts/restore.mjs'], {
       cwd: REPO_ROOT,
-      env: { ...process.env, NAK_TARGET: '', SUPABASE_PROJECT_REF: '', usage_prod: 'true' },
+      env: {
+        ...process.env,
+        NAK_TARGET: '',
+        SUPABASE_PROJECT_REF: '',
+        NAK_STATE_PATH: join(tmpdir(), `nak-restore-hermetic-${process.pid}.json`),
+        usage_prod: 'true',
+      },
       encoding: 'utf8',
       timeout: 10_000,
     });

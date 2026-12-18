@@ -249,10 +249,46 @@ run = "node scripts/dev-sql.mjs"
 raw = true
 
 [tasks.feedback]
-description = "The administrator's feedback desk over the reports the chat model files from nak (bugs/friction/ideas in feedback_reports). Default: list the open queue. Subcommands: list [--all], get <id>, search <phrase>, reply <id> <text>, set <id> <status> [--note \"...\"] [--expected <status>], poll/ack (thatch-watcher condition: poll exits 0 on news since the watermark). Targets the linked project (state file or SUPABASE_PROJECT_REF); NAK_TARGET=local goes through dev-sql - poll/ack work locally for QA, the real queue is linked."
-# raw = true so subcommand args (--note prose, uuids) pass through verbatim.
+description = "The administrator's feedback desk over the reports the chat model files from nak (bugs/friction/ideas in feedback_reports). Default: list the open queue. Subcommands: list [--all], next (oldest open report + its reply thread), get <id>, search <phrase>, reply <id> <text>, set <id> <status> [--note \"...\"] [--expected <status>], poll/ack + arm (thatch-watcher support: poll exits 0 on news since the watermark, 1 quiet, 3 error; ack stamps it; arm = ack + confirm quiet in one verb). Ids take the full uuid or a hex prefix (list prints the first 8 characters). Targets the linked project (state file or SUPABASE_PROJECT_REF); NAK_TARGET=local goes through dev-sql - poll/ack/arm work locally for QA, the real queue is linked."
+# raw = true so the script owns the TTY (its banners and bails stream
+# to the terminal instead of being captured by mise).
 run = "node scripts/feedback.mjs"
 raw = true
+# The usage spec is what makes `mise run feedback --help` render the ops
+# and flags instead of "This task does not accept any arguments" (the
+# same bug the backup task had). mise CONSUMES the declared args: the op
+# and its positionals arrive as usage_* env vars, never argv -
+# scripts/feedback.mjs rebuilds argv from them (rebuildArgv in
+# scripts/lib/feedback.mjs). Positionals are optional so the script
+# owns every "requires X" message; prose slots (reply text, search
+# phrase) are variadic and arrive shell-rendered (splitShellWords
+# un-renders them).
+usage = '''
+cmd "list" help="List the queue (open + in_progress)" {
+  flag "--all" help="Include done/wontfix rows"
+}
+cmd "next" help="The oldest open report with its full reply thread"
+cmd "get" help="One report, full body" {
+  arg "[id]" help="Report uuid or hex id prefix"
+}
+cmd "search" help="Title/body search across all statuses" {
+  arg "[phrase]" var=#true help="Phrase to search for"
+}
+cmd "reply" help="Desk-side reply on the report's thread" {
+  arg "[id]" help="Report uuid or hex id prefix"
+  arg "[text]" var=#true help="Reply text (quote it if it has spaces)"
+}
+cmd "set" help="Set status (transition-guarded)" {
+  arg "[id]" help="Report uuid or hex id prefix"
+  arg "[status]" help="open | in_progress | done | wontfix"
+  flag "--note <note>" help="One-line status note (the model reads it back)"
+  flag "--expected <status>" help="Assert the row's current status (retry after a lost race)"
+}
+cmd "poll" help="Watcher condition: exit 0 on news since the watermark, 1 quiet, 3 error"
+cmd "ack" help="Stamp the poll watermark"
+cmd "arm" help="Ack + confirm quiet: stamp the watermark, verify the poll reads quiet, print the queue state"
+flag "-h --help" help="Print this help"
+'''
 
 [tasks.admin-grant]
 description = "Grant (or --list) the feedback tool's administrator allowlist (app_config.admin_user_ids): lists the project's users, upserts the picked uuid. Interactive by default; pass an email to stay non-interactive. This is the ONLY grant path - the setup config editor deliberately has no admin field."
