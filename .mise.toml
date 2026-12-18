@@ -281,6 +281,7 @@ cmd "reply" help="Desk-side reply on the report's thread" {
 cmd "set" help="Set status (transition-guarded)" {
   arg "[id]" help="Report uuid or hex id prefix"
   arg "[status]" help="open | in_progress | done | wontfix"
+  arg "[note]" var=#true help="Status note as bare words (the thread reply body); --note overrides"
   flag "--note <note>" help="One-line status note (the model reads it back)"
   flag "--expected <status>" help="Assert the row's current status (retry after a lost race)"
 }

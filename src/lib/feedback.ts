@@ -33,6 +33,14 @@ export const FEEDBACK_SEARCH_LIMIT = 20;
  * silently dropped. */
 export const FEEDBACK_LIST_LIMIT = 50;
 
+/** How long after the desk's last heartbeat it reads as "alive": the
+ * poll cadence is ~60s when a watcher is armed, with a ~30-min
+ * automation as the safety net - so alive means within the
+ * safety-net window plus margin. Beyond it the tool's
+ * intake_status op reports the desk as 'unattended' (never lying by
+ * omission). */
+export const DESK_ALIVE_WINDOW_MINUTES = 45;
+
 /** Valid kind values (mirrors the DB check constraint; the schema's
  * op enum validates against this before the edge tool runs). */
 export const FEEDBACK_KINDS = ['bug', 'friction', 'idea'] as const;

@@ -43,6 +43,7 @@ export {
   applyServerSettings,
   setPriceCaps,
   setModelFeatureRejections,
+  setIsAdmin,
 } from './app-state/settings';
 export {
   activate,

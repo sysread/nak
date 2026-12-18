@@ -114,7 +114,16 @@ export const feedbackSchema = {
     properties: {
       op: {
         type: 'string',
-        enum: ['report', 'list', 'get', 'search', 'reply', 'close', 'reopen'],
+        enum: [
+          'report',
+          'list',
+          'get',
+          'search',
+          'reply',
+          'close',
+          'reopen',
+          'intake_status',
+        ],
         description:
           'The operation to run. report: file a new report (kind, ' +
           'title, and body are ALL required). list: ' +
@@ -123,7 +132,8 @@ export const feedbackSchema = {
           'transitions. search: find reports matching a phrase. ' +
           'reply: add a follow-up to an existing report. close: ' +
           'resolve a report (done/wontfix). reopen: reopen a closed ' +
-          'report.',
+          "report. intake_status: is the desk listening? (the " +
+          'desk\'s heartbeat + the open count - read-only).',
       },
       kind: {
         type: 'string',

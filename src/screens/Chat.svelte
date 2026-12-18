@@ -50,6 +50,7 @@
     resetForSignOut,
     setPriceCaps,
     setModelFeatureRejections,
+    setIsAdmin,
   } from '$lib/state.svelte';
   import {
     notifications,
@@ -142,6 +143,7 @@
   type MemoriesComponent = typeof import('./Memories.svelte').default;
   type SkillsComponent = typeof import('./Skills.svelte').default;
   type RulesComponent = typeof import('./Rules.svelte').default;
+  type FeedbackComponent = typeof import('./Feedback.svelte').default;
   type WikiComponent = typeof import('./Wiki.svelte').default;
   type LibraryComponent = typeof import('./Library.svelte').default;
   type SamskarasComponent = typeof import('./Samskaras.svelte').default;
@@ -196,6 +198,11 @@
     rulesStore,
     runRulesSearch,
   } from '$lib/rules-store.svelte';
+  import {
+    feedbackStore,
+    runFeedbackSearch,
+    loadFeedbackReport,
+  } from '$lib/feedback-store.svelte';
   import {
     skillsStore,
     runSkillsSearch,
@@ -331,6 +338,7 @@
   type MemoryListComponent = typeof import('../components/MemoryList.svelte').default;
   type SkillListComponent = typeof import('../components/SkillList.svelte').default;
   type RuleListComponent = typeof import('../components/RulesList.svelte').default;
+  type FeedbackListComponent = typeof import('../components/FeedbackList.svelte').default;
   type CohortPanelComponent = typeof import('../components/CohortPanel.svelte').default;
   type AskUserCardComponent = typeof import('../components/AskUserCard.svelte').default;
   import { extractedTextDrawer } from '$lib/extractedTextDrawer.svelte';
@@ -375,6 +383,7 @@
   let MemoryListComp: MemoryListComponent | null = $state(null);
   let SkillListComp: SkillListComponent | null = $state(null);
   let RuleListComp: RuleListComponent | null = $state(null);
+  let FeedbackListComp: FeedbackListComponent | null = $state(null);
   let CohortPanelComp: CohortPanelComponent | null = $state(null);
   let AskUserCardComp: AskUserCardComponent | null = $state(null);
   let AuthComp: AuthComponent | null = $state(null);
@@ -383,6 +392,7 @@
   let MemoriesComp: MemoriesComponent | null = $state(null);
   let SkillsComp: SkillsComponent | null = $state(null);
   let RulesComp: RulesComponent | null = $state(null);
+  let FeedbackComp: FeedbackComponent | null = $state(null);
   let WikiComp: WikiComponent | null = $state(null);
   let LibraryComp: LibraryComponent | null = $state(null);
   let SamskarasComp: SamskarasComponent | null = $state(null);
@@ -434,6 +444,9 @@
     }
     if (drawerTab === 'rules' && !RulesComp) {
       void import('./Rules.svelte').then((m) => (RulesComp = m.default));
+    }
+    if (drawerTab === 'feedback' && !FeedbackComp) {
+      void import('./Feedback.svelte').then((m) => (FeedbackComp = m.default));
     }
   });
   $effect(() => {
@@ -516,6 +529,11 @@
         (m) => (RuleListComp = m.default)
       );
     }
+    if (drawerTab === 'feedback' && !FeedbackListComp) {
+      void import('../components/FeedbackList.svelte').then(
+        (m) => (FeedbackListComp = m.default)
+      );
+    }
   });
   // Cohort panels are collapsed by default; the first expand-click on
   // any message triggers the chunk fetch. Subsequent panels for other
@@ -576,6 +594,13 @@
   // top-bar buttons.
   let samskaraOverviewTrigger = $state(false);
 
+  // Trigger flag for the Feedback "File report" top-bar button. The
+  // filing form lives inside Feedback.svelte (the panel owns the
+  // form state), so the top-bar button routes through a $bindable
+  // trigger - the wiki/samskara pattern. Admin-only surface; the
+  // button renders only for admins.
+  let feedbackFileTrigger = $state(false);
+
   // Trigger flags for the memory librarian top-bar buttons. Two
   // separate buttons because the user might want to run one pass
   // without the other (deep-sleep is the cosine-similarity sweep;
@@ -597,7 +622,7 @@
    * entries.
    */
   const drawerTab = $derived<
-    'chats' | 'groceries' | 'recipes' | 'memories' | 'wiki' | 'skills' | 'library' | 'artifacts' | 'samskara' | 'rules'
+    'chats' | 'groceries' | 'recipes' | 'memories' | 'wiki' | 'skills' | 'library' | 'artifacts' | 'samskara' | 'rules' | 'feedback'
   >(route.drawer ?? 'chats');
   // Recipe and memory search/listing state has moved to the
   // RecipeList / MemoryList sidebar components.
@@ -666,6 +691,19 @@
     }
   }
 
+  // Feedback drawer tab. Administrator-only (D5): the tab button
+  // renders for admins only, so this picker has no non-admin path.
+  // Same lazy-load shape as rules - FeedbackList's $effect fires the
+  // first listing via the shared `feedbackStore`, but kicking it on
+  // tab-pick lets a deep-linked panel (?drawer=feedback&report=<id>)
+  // land on a non-empty listing.
+  function onPickFeedbackTab(): void {
+    navigate({ drawer: 'feedback' }, { replace: true });
+    if (app.supabase && !feedbackStore.loaded && !feedbackStore.loading) {
+      void runFeedbackSearch(app.supabase);
+    }
+  }
+
   // Library drawer tab. Same lazy-load shape as wiki - LibraryList's $effect
   // fires the first search via the shared `documentStore`, but kicking it on
   // tab-pick lets a deep-linked panel land on a non-empty listing.
@@ -727,6 +765,16 @@
     if (!app.supabase) return;
     if (rulesStore.loaded || rulesStore.loading) return;
     void runRulesSearch(app.supabase);
+  });
+
+  // Parallel for the feedback tab (deep links, the tab-pick path is
+  // onPickFeedbackTab). Same loaded-gate rationale: an empty queue
+  // would re-fire the load forever otherwise.
+  $effect(() => {
+    if (route.drawer !== 'feedback') return;
+    if (!app.supabase) return;
+    if (feedbackStore.loaded || feedbackStore.loading) return;
+    void runFeedbackSearch(app.supabase);
   });
 
   // Parallel for the wiki tab. Same `loaded`-gate rationale - an
@@ -2570,6 +2618,10 @@
       // fields a model's backend rejects; disables matching controls in
       // Settings -> Model profiles). Swallows its own errors too ({}).
       setModelFeatureRejections(await app.supabase.getModelFeatureRejections());
+      // Same pattern for the admin flag (the Feedback tab's
+      // visibility; false on any error or missing session). UI only -
+      // the /feedback route re-checks the allowlist per request.
+      setIsAdmin(await app.supabase.getIsAdmin());
       // Only (re)seed the active set if the user hasn't already
       // started toggling prompts on the current thread. Avoids
       // clobbering their per-thread selection when settings arrive
@@ -7648,6 +7700,23 @@
               title="Rules - standing instructions for how Nak treats you, fired by semantic match"
             >Rules</button>
           </div>
+          {#if app.isAdmin}
+            <!-- The Feedback tab is the administrator's queue surface
+                 (D5): hidden entirely for non-admin accounts, whose
+                 crafted requests the route refuses server-side
+                 anyway. -->
+            <div class="row thread-row">
+              <button
+                type="button"
+                role="tab"
+                class="thread grow"
+                class:active={drawerTab === 'feedback'}
+                aria-selected={drawerTab === 'feedback'}
+                onclick={() => onPickFeedbackTab()}
+                title="Feedback - the bug/friction/idea queue nak files about its own tools"
+              >Feedback</button>
+            </div>
+          {/if}
           <div class="row thread-row">
             <button
               type="button"
@@ -7954,6 +8023,17 @@
         {#if RuleListComp}
           <RuleListComp onSelect={closeDrawerOnMobile} />
         {/if}
+      {:else if drawerTab === 'feedback'}
+        <!-- Feedback tab. FeedbackList owns the search and the
+             title + status rows. Clicking a report surfaces it in
+             the main panel. onSelect mirrors the other tabs on
+             mobile. The tab renders for admins only (D5) - this
+             branch is unreachable for a non-admin because the tab
+             button is hidden; the guard keeps a hand-edited URL from
+             mounting the list. -->
+        {#if app.isAdmin && FeedbackListComp}
+          <FeedbackListComp onSelect={closeDrawerOnMobile} />
+        {/if}
       {:else if drawerTab === 'samskara'}
         <!-- Samskara diagnostics tab. SamskaraBrowseList owns the
              search, the tier/sort/hide-similar controls, and selection.
@@ -8191,6 +8271,27 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+          </svg>
+        {/snippet}
+        {#snippet feedbackFileIcon()}
+          <!-- Feather "file-plus" - a document with an up-arrow cross,
+               reads as "file a new report". -->
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <polyline points="14 2 14 8 20 8" />
+            <line x1="12" y1="18" x2="12" y2="12" />
+            <line x1="9" y1="15" x2="15" y2="15" />
+          </svg>
+        {/snippet}
+        {#snippet feedbackRefreshIcon()}
+          <!-- Feather "refresh-cw" - the queue has no realtime (D1);
+               this is the poll-on-open posture's manual refresh. -->
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="23 4 23 10 17 10" />
+            <polyline points="1 20 1 14 7 14" />
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
           </svg>
         {/snippet}
         {#if drawerTab === 'chats' || drawerTab === 'artifacts'}
@@ -8465,6 +8566,37 @@
           <TopBarActions {actions} menuLabel="Rules actions" />
           <div class="title-wrap">
             <span class="title-btn panel-section-label">Rules</span>
+          </div>
+        {:else if drawerTab === 'feedback'}
+          <!-- Feedback top-bar (administrator only). Refresh: the
+               queue has no realtime (D1) - the desk's moves land on
+               the next load or this poll; the open report reloads
+               with it. File report: flips the $bindable trigger the
+               Feedback panel watches. -->
+          {@const actions = [
+            {
+              id: 'refresh-reports',
+              label: 'Refresh',
+              title: 'Re-read the queue and the open report',
+              onclick: () => {
+                if (!app.supabase) return;
+                void runFeedbackSearch(app.supabase);
+                const id = route.feedback_report_id;
+                if (id) void loadFeedbackReport(app.supabase, id);
+              },
+              icon: feedbackRefreshIcon,
+            },
+            {
+              id: 'file-report',
+              label: 'File report',
+              title: 'File a new feedback report',
+              onclick: () => (feedbackFileTrigger = true),
+              icon: feedbackFileIcon,
+            },
+          ]}
+          <TopBarActions {actions} menuLabel="Feedback actions" />
+          <div class="title-wrap">
+            <span class="title-btn panel-section-label">Feedback</span>
           </div>
         {:else}
           <!-- Library top-bar. The upload form lives in Library.svelte's
@@ -9882,6 +10014,24 @@
              surface. Selecting a rule (route.rule) shows its detail. -->
         {#if RulesComp}
           <RulesComp />
+        {/if}
+      {:else if drawerTab === 'feedback'}
+        <!-- Feedback panel (administrator only, D5). The sidebar
+             FeedbackList shares the same `feedbackStore` so a search
+             keystroke filters both surfaces. File / reply / close /
+             reopen happen inline; with no selection the landing
+             surface shows. A non-admin who hand-edits the URL gets
+             the refusal line - the route re-checks the allowlist
+             server-side regardless (D1). -->
+        {#if app.isAdmin}
+          {#if FeedbackComp}
+            <FeedbackComp bind:triggerFileView={feedbackFileTrigger} />
+          {/if}
+        {:else}
+          <p class="subtle">
+            Feedback is the administrator's surface. Reports about
+            nak's tools go through the administrator.
+          </p>
         {/if}
       {:else if drawerTab === 'samskara'}
         <!-- Samskara diagnostics panel. Overview is the default landing

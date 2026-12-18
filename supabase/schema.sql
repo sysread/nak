@@ -18926,10 +18926,10 @@ create trigger feedback_report_touch_updated_at
 alter table public.feedback_reports enable row level security;
 
 -- Reply threads on a report: the back-and-forth between the chat
--- model (author='assistant', via the feedback tool's reply op) and
--- the administrator's desk (author='desk', via scripts/feedback.mjs
--- reply). Replies are CONTENT - they never move status (the
--- authority line in docs/dev/feedback.md). Same posture as the
+-- model (author='nak', via the feedback tool's reply op), the
+-- administrator typing in the UI (author='human'), and the desk
+-- CLI (author='desk'). Replies are CONTENT - they never move status
+-- (the authority line in docs/dev/feedback.md). Same posture as the
 -- reports table: RLS with zero policies (browser-blind), the edge
 -- function's service-role client writes through the b-strict
 -- discipline. Cascades with the report (the desk's cleanup deletes
@@ -18938,7 +18938,7 @@ create table if not exists public.feedback_report_replies (
   id uuid primary key default gen_random_uuid(),
   report_id uuid not null references public.feedback_reports(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade,
-  author text not null check (author in ('assistant', 'desk')),
+  author text not null check (author in ('human', 'nak', 'desk')),
   body text not null check (char_length(body) between 1 and 2000),
   created_at timestamptz not null default now()
 );
@@ -18947,6 +18947,46 @@ create index if not exists feedback_report_replies_report_created_idx
   on public.feedback_report_replies (report_id, created_at);
 
 alter table public.feedback_report_replies enable row level security;
+
+-- The three-author vocabulary (the messages_role_check pattern):
+-- backfill the v1 name ('assistant' -> 'nak' - same writer, renamed
+-- when the UI joined), then swap the constraint. Both statements are
+-- idempotent (the update matches zero rows on re-runs; the drop +
+-- re-add converges).
+update public.feedback_report_replies set author = 'nak' where author = 'assistant';
+alter table public.feedback_report_replies
+  drop constraint if exists feedback_report_replies_author_check;
+alter table public.feedback_report_replies
+  add constraint feedback_report_replies_author_check
+  check (author in ('human', 'nak', 'desk'));
+
+-- Who filed the report: 'nak' (the chat model's tool - the default;
+-- existing rows are all chat filings) or 'human' (the administrator
+-- typing in the UI). The route stamps it; the tool keeps the
+-- default.
+alter table public.feedback_reports
+  add column if not exists filed_by text not null default 'nak';
+
+do $$ begin
+  if not exists (
+    select 1 from pg_constraint where conname = 'feedback_reports_filed_by_check'
+  ) then
+    alter table public.feedback_reports
+      add constraint feedback_reports_filed_by_check
+      check (filed_by in ('nak', 'human'));
+  end if;
+end $$;
+
+-- The desk's LIVENESS heartbeat: stamped by the desk CLI's poll/ack
+-- cycle (service-role writes via the Management API - the same trust
+-- boundary as every app_config write). Null = the desk has never
+-- run; the feedback tool's intake_status op reads it (with the open
+-- count) so the chat model can answer "is anyone listening?"
+-- honestly - a stale heartbeat reads as 'unattended', never by
+-- omission. Nullable on purpose: an unseeded heartbeat is a real
+-- state, not a default to fake.
+alter table public.app_config
+  add column if not exists feedback_desk_last_seen timestamptz;
 
 -- Status-transition audit trail: one row per status move, whoever
 -- moved it. 'account' = Jeff governing from nak chat (the feedback
@@ -18971,6 +19011,25 @@ create index if not exists feedback_status_transitions_report_created_idx
   on public.feedback_status_transitions (report_id, created_at);
 
 alter table public.feedback_status_transitions enable row level security;
+
+-- The desk's per-report CLAIM (the claim-RPC pattern's columns and
+-- TTL semantics, without the RPC: the desk's Management-API path is
+-- service-role-equivalent raw SQL, so the claim is a guarded UPDATE
+-- - `and status = 'open' and (desk_claim_holder is null or
+-- desk_claim_expires < now())` - not a security-definer function;
+-- there is no unprivileged caller to fence out). A desk claims a
+-- report when it starts working it; a second desk's reads see
+-- claimed-by and skip; writes from the desk are claim-guarded; a
+-- dead desk's claim self-heals via the TTL. The REPORTER's account
+-- is never claim-blocked (the owner outranks the desk).
+alter table public.feedback_reports
+  add column if not exists desk_claim_holder text;
+alter table public.feedback_reports
+  add column if not exists desk_claim_expires timestamptz;
+
+create index if not exists feedback_reports_claimed_idx
+  on public.feedback_reports (desk_claim_holder)
+  where desk_claim_holder is not null;
 
 -- ---------------------------------------------------------------------------
 -- Data API reachability grants

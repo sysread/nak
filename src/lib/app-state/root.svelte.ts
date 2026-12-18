@@ -101,6 +101,16 @@ interface AppState {
    * function strips rejected fields from outgoing requests regardless.
    */
   modelFeatureRejections: Readonly<Record<string, readonly string[]>>;
+  /**
+   * Whether the signed-in account is on app_config.admin_user_ids -
+   * the Feedback drawer tab's visibility flag (D5). Seeded false;
+   * hydrated by Chat's refreshSettings after sign-in (the priceCaps
+   * pattern - the read needs a session) and reset on sign-out. UI
+   * ONLY: the /feedback route re-checks the allowlist server-side per
+   * request, so a stale or wrong value only ever hides or shows a
+   * tab, never widens access.
+   */
+  isAdmin: boolean;
   /** UI theme — seeded from localStorage cache, then from Supabase. */
   colorMode: ColorMode;
   accent: Accent;
@@ -283,6 +293,7 @@ export const app = $state<AppState>({
   editImageModel: undefined,
   priceCaps: NO_PRICE_CAPS,
   modelFeatureRejections: {},
+  isAdmin: false,
   colorMode: cachedTheme?.mode ?? DEFAULT_MODE,
   accent: cachedTheme?.accent ?? DEFAULT_ACCENT,
   uiStyle: cachedTheme?.style ?? DEFAULT_STYLE,

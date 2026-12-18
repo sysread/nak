@@ -2,7 +2,8 @@
  * Venice edge-function proxy slice of the Supabase data layer: every
  * browser call that rides functions.invoke into the `venice` edge
  * function - /decisions, /embed, /usage-analytics, /models, and
- * /text-parser. The function holds the shared Venice key server-side;
+ * /text-parser, plus the admin UI's /feedback op surface. The
+ * function holds the shared Venice key server-side;
  * the browser never sees it, and failures surface as VeniceError so
  * call sites render the same error shape a direct Venice call would
  * have produced.
@@ -274,6 +275,36 @@ export async function extractText(
     );
   }
   return text;
+}
+
+/**
+ * Relay one op call to the venice function's /feedback route - the
+ * admin UI's REST surface over the feedback ops module (the chat
+ * tool and the desk CLI are the other two consumers). `body` is the
+ * op wire shape - `{ op: 'list' }`, `{ op: 'get', id }`, `{ op:
+ * 'reply', report_id, body }`, ... built by the ui/feedback payload
+ * builders - and this proxy attaches nothing but the session JWT
+ * (functions.invoke carries it as the Authorization header; the
+ * gateway's verify_jwt gates the call, the route's userIdFromJwt
+ * identifies it, and the ops module re-checks the admin allowlist
+ * per request).
+ *
+ * The ops module's throws are APPLICATION outcomes (the admin-gate
+ * refusal, the close/reopen lost-race guard, per-op validation) and
+ * the route reports them as HTTP 400 { error } - so unlike decide()
+ * there is no retry posture: every failure here is either the
+ *VeniceError translation (transport) or the route's honest refusal
+ * message riding the same error shape, and the caller surfaces it.
+ */
+export async function feedbackOp(
+  client: SupabaseClient,
+  body: Record<string, unknown>
+): Promise<unknown> {
+  const { data, error } = await client.functions.invoke('venice/feedback', {
+    body,
+  });
+  if (error) throw await veniceFunctionError(error);
+  return data;
 }
 
 /** Retry posture for decide(): the decision caller is fire-and-forget

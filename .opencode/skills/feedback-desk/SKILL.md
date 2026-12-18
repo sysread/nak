@@ -45,16 +45,27 @@ watcher at a time; the queue state lives in .gitignored
    (design decisions, anything touching prod). Mark
    `in_progress --note "delegated to <session>"` when work starts
    elsewhere.
-4. **Talk back.** `reply <id> "<text>"` lands a desk-side note in
-   the report's thread (author 'desk'); the chat model reads the
-   thread on its next get and can reply back (author 'assistant').
-   Use it for questions back to the model/user and follow-ups;
-   status stays a separate command.
+4. **Talk back - the thread IS the status channel.** nak is a PWA:
+   the reporter has no push wake, so the report thread's replies
+   are the only feedback he gets that the desk is alive. Every
+   `set <id> <status> <note>` posts the note AS A THREAD REPLY in
+   the same atomic statement - one command = transition + audit +
+   visible reply (no note given, the transition line itself is the
+   reply body). The cadence: on filing - an ack reply promptly; on
+   verified/in-progress - what was verified at source and what
+   happens next; on questions or ambiguities - ask ON THE THREAD
+   (that is the ambiguity-hammering surface; the reporter answers
+   in nak chat); on landed - the SHA and the reopen invitation.
+   Replies read like a colleague's notes: full sentences, state +
+   evidence + next step - not log lines. `reply <id> "<text>"` is
+   the standalone form (questions, follow-ups - no status move).
+   The UI's close/reopen posts its note the same way through the
+   route.
 5. **Close the loop.** When the fix lands (merged to main),
-   `set <id> done --note "<one-line what changed>"`. The chat model
-   sees status + note + the thread on its next read - the close IS
-   the notification; nothing pushes to it. Finish with `arm` (ack +
-   quiet confirm) so the watcher can go back up.
+   `set <id> done --note "<one-line what changed + the SHA>"`. The
+   chat model sees status + note + the thread on its next read - the
+   close IS the notification; nothing pushes to it. Finish with
+   `arm` (ack + quiet confirm) so the watcher can go back up.
 
 ## Approval via the thread (Jeff's ruling, 2026-12-17)
 

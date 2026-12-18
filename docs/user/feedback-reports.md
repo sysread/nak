@@ -56,3 +56,9 @@ report, it's moot" or "reopen it, it's back" - Nak makes the
 change and says so, with your reason recorded in the report's
 audit trail. Only the working state ("in progress") stays with
 the desk side.
+
+Ask "is anyone listening?" and Nak checks the desk's heartbeat -
+when the desk has gone quiet (its watcher died, the laptop
+closed), it tells you plainly instead of leaving reports to sit.
+When the desk IS working a report, the report shows it (claimed,
+with an expiry - a dead desk's claim expires on its own).

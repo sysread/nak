@@ -51,8 +51,11 @@ export function truncateNote(value, cap = 500) {
   return value.length <= cap ? value : value.slice(0, cap);
 }
 
+// The desk listing rows: filed_by rides every listing (list, search,
+// resolve) so the desk can see which reports Jeff filed from the UI
+// (filed_by='human') versus the chat model's (default 'nak').
 const DESK_COLUMNS =
-  'id, kind, status, status_note, title, tool_name, created_at';
+  'id, kind, status, status_note, title, tool_name, created_at, filed_by';
 
 /** The desk poll: open + in_progress across all users by default
  * (the administrator's queue), or every status with { all: true }.
@@ -78,7 +81,9 @@ export function buildGetSql(id) {
  * (tuples) transport reassembles rows by; keep the select and this
  * list in lockstep, with the free-text title last (localQueryRows
  * re-joins pipes into the last column). */
-export const RESOLVE_COLUMNS = ['id', 'status', 'kind', 'created_at', 'title'];
+export const RESOLVE_COLUMNS = [
+  'id', 'status', 'kind', 'created_at', 'filed_by', 'title',
+];
 
 /** Resolve an id to report rows: a full uuid matches exactly, a hex
  * prefix (lowercased) matches everything the canonical uuid text
@@ -146,10 +151,22 @@ export function buildThreadSql(reportId) {
  * CLI reports as a lost race instead of a silent overwrite (the
  * followups close-guard shape). */
 /** The desk's status write, ATOMIC: one CTE updates the row (the
- * WHERE carries the expected current status - the transition guard)
- * and inserts the audit row from the moved row, so the trail cannot
- * have a gap. A zero-row result is the lost-race signal. */
-export function buildSetSql(id, expectedStatus, nextStatus, note = '') {
+ * WHERE carries the expected current status - the transition guard -
+ * PLUS the claim guard: another live desk's claim blocks this
+ * write), inserts the audit row, posts the note as a desk thread
+ * reply, and clears the claim (a transition releases it). One
+ * command = claim-respecting transition + audit + visible reply.
+ * When no note is given, the transition line itself is the reply
+ * body (the channel never goes quiet on a transition). A zero-row
+ * result is the lost-race OR claim-blocked signal (the CLI
+ * distinguishes by re-reading). */
+export function buildSetSql(
+  id,
+  expectedStatus,
+  nextStatus,
+  note = '',
+  holder = null
+) {
   if (!validateUuid(id)) throw new Error(`not a valid report id: ${id}`);
   if (!FEEDBACK_STATUSES.includes(nextStatus)) {
     throw new Error(`not a valid status: ${nextStatus}`);
@@ -157,21 +174,47 @@ export function buildSetSql(id, expectedStatus, nextStatus, note = '') {
   if (!FEEDBACK_STATUSES.includes(expectedStatus)) {
     throw new Error(`not a valid expected status: ${expectedStatus}`);
   }
-  const safeNote = escapeSqlString(truncateNote(note ?? ''));
+  const replyBody = note && note.trim()
+    ? truncateNote(note.trim())
+    : `status: ${nextStatus}`;
+  const safeNote = escapeSqlString(replyBody);
+  // The claim guard: a live foreign claim blocks the write; our own
+  // claim never does. No holder configured = no claim guard (the
+  // single-desk setup skips the ceremony). Claiming rides the
+  // working transition: set -> in_progress CLAIMS the report;
+  // leaving in_progress (open/done/wontfix) RELEASES it.
+  const claimGuard = holder
+    ? `and (desk_claim_holder is null or desk_claim_holder = '${escapeSqlString(holder)}' or desk_claim_expires < now()) `
+    : '';
+  const claimSet =
+    holder && nextStatus === 'in_progress'
+      ? `, desk_claim_holder = '${escapeSqlString(holder)}', desk_claim_expires = now() + interval '${DESK_CLAIM_TTL_MINUTES} minutes'`
+      : '';
+  const claimClear =
+    holder && nextStatus !== 'in_progress'
+      ? `, desk_claim_holder = null, desk_claim_expires = null`
+      : '';
   return (
     `with moved as (` +
     `update public.feedback_reports ` +
-    `set status = '${escapeSqlString(nextStatus)}', status_note = '${safeNote}' ` +
+    `set status = '${escapeSqlString(nextStatus)}', status_note = '${safeNote}'${claimSet}${claimClear} ` +
     `where id = '${escapeSqlString(id)}' ` +
     `and status = '${escapeSqlString(expectedStatus)}' ` +
-    `returning id, status ` +
-    `) insert into public.feedback_status_transitions ` +
+    claimGuard +
+    `returning id, status, user_id ` +
+    `), audit as (` +
+    `insert into public.feedback_status_transitions ` +
     `(report_id, actor, from_status, to_status, note) ` +
     `select id, 'desk', '${escapeSqlString(expectedStatus)}', status, '${safeNote}' from moved ` +
-    // The INSERT's RETURNING can only see the inserted columns -
-    // status is not one (to_status is); alias it back to the shape
-    // the CLI reads.
-    `returning id, to_status as status, note as status_note;`
+    `), reply as (` +
+    `insert into public.feedback_report_replies ` +
+    `(report_id, user_id, author, body) ` +
+    `select id, user_id, 'desk', '${safeNote}' from moved ` +
+    // The reply CTE's RETURNING is the query's output (aliased back
+    // to the shape the CLI reads); a WITH of only data-modifying
+    // statements needs a final SELECT.
+    `returning id, to_status as status, note as status_note` +
+    `) select id, status, status_note from reply;`
   );
 }
 
@@ -283,6 +326,28 @@ export function buildArmSql() {
     `(select count(*) from public.feedback_reports where status = 'open') as open_count, ` +
     `(select count(*) from public.feedback_reports where status = 'in_progress') as in_progress_count;`
   );
+}
+
+/** The desk's claim TTL: a dead desk's claim self-heals via this
+ * expiry (the claim-RPC pattern's TTL semantics). */
+export const DESK_CLAIM_TTL_MINUTES = 30;
+
+/** The desk's id (the claim holder): validated-or-minted - the CLI
+ * reads .nak/desk-id.json, passes the value here, and persists the
+ * result (a uuid minted once per checkout, so two desk sessions on
+ * two laptops get different holders and claims arbitrate them). */
+export function deskId(existing) {
+  return typeof existing === 'string' && validateUuid(existing)
+    ? existing
+    : crypto.randomUUID();
+}
+
+/** The desk's liveness heartbeat stamp: the poll/ack/arm cycle runs
+ * this so the chat model's intake_status op can answer "is anyone
+ * listening?" honestly (the service-role-equivalent Management API
+ * write - the same trust boundary as the admin-allowlist upsert). */
+export function buildHeartbeatSql() {
+  return `update public.app_config set feedback_desk_last_seen = now() where id = true;`;
 }
 
 /** The ack write: fold the seen timestamp into the watermark file.

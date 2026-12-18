@@ -27,6 +27,11 @@ export const FEEDBACK_SEARCH_LIMIT = 20;
  * in the result, not silently dropped. */
 export const FEEDBACK_LIST_LIMIT = 50;
 
+/** How long after the desk's last heartbeat it reads as "alive"
+ * (the safety-net window plus margin); beyond it intake_status
+ * reports the desk as 'unattended'. */
+export const DESK_ALIVE_WINDOW_MINUTES = 45;
+
 /** Valid kind values (mirrors the DB check constraint; the tool
  * validates against this before the DB sees the row). */
 export const FEEDBACK_KINDS = ['bug', 'friction', 'idea'] as const;

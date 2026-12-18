@@ -11,6 +11,7 @@ import { assert, assertEquals, assertRejects } from '@std/assert';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ToolContext } from '../venice/performToolCall.ts';
 import { feedbackTool } from '../venice/tools/feedback.ts';
+import { dispatchFeedbackOp } from '../venice/tools/feedback-ops.ts';
 
 interface ChainRecord {
   eqFilters: Array<[string, unknown]>;
@@ -225,6 +226,7 @@ Deno.test('report stamps user_id and thread_id, never status', async () => {
     body: 'The 20-result cap fights multi-topic lookups.',
     tool_name: 'memory_search',
     thread_id: 't-1',
+    filed_by: 'nak',
     // status is NOT in the insert payload: the DB default owns it.
   });
   assert(!('status' in (rec.insertPayload ?? {})));
@@ -460,6 +462,44 @@ Deno.test('reopen moves a closed report back to open with an audit row', async (
   });
 });
 
+Deno.test('close with postReply (the UI path) posts the note as a human reply; the chat tool does not', async () => {
+  // The thread is the reporter's status channel: a UI-side
+  // close/reopen posts its note as a visible reply; the CHAT tool's
+  // close never self-replies (the conversation was the channel).
+  const base = { gateRow: ADMIN_ROW, guardRow: { id: 'r-1', status: 'open' } };
+  const viaUi = fake({ ...base });
+  await dispatchFeedbackOp(
+    { op: 'close', report_id: 'r-1', resolution: 'done', note: 'shipped' },
+    viaUi.ctx,
+    { author: 'human', postReply: true },
+  );
+  // Audit row + the visible status reply (author='human').
+  const uiInserts = viaUi.chains
+    .filter((c) => c.insertPayload !== null)
+    .map((c) => c.insertPayload as Record<string, unknown>);
+  assertEquals(uiInserts.length, 2);
+  assertEquals(uiInserts[0]!.actor, 'account');
+  assertEquals(uiInserts[1], {
+    report_id: 'r-1',
+    user_id: 'u-1',
+    author: 'human',
+    body: 'shipped',
+  });
+
+  const viaChat = fake({ ...base });
+  await dispatchFeedbackOp(
+    { op: 'close', report_id: 'r-1', resolution: 'done', note: 'shipped' },
+    viaChat.ctx,
+    { author: 'nak' },
+  );
+  // The chat tool's close: the audit row only - the conversation was
+  // the channel.
+  assertEquals(
+    viaChat.chains.filter((c) => c.insertPayload !== null).length,
+    1,
+  );
+});
+
 Deno.test('reopen refuses a report that is not closed', async () => {
   const f = fake({ gateRow: ADMIN_ROW, guardRow: { id: 'r-1', status: 'open' } });
   await assertRejects(
@@ -495,7 +535,7 @@ Deno.test('reply checks the report exists under the caller, then inserts author=
   assertEquals(insert.insertPayload, {
     report_id: 'r-1',
     user_id: 'u-1',
-    author: 'assistant',
+    author: 'nak',
     body: 'still broken after the cap raise',
   });
 });

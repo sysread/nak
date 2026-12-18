@@ -7,7 +7,7 @@
 // cannot import TS, so this is the copy's only drift net.
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error - .mjs has no declarations, test behavior only
-import { buildAdminUnionUpsertSql, buildArmSql, buildGetSql, buildListSql, buildNextSql, buildPollSql, buildReplySql, buildResolveSql, buildSearchSql, buildSetSql, buildThreadSql, escapeSqlString, isNewerThanWatermark, parseTuplesRows, rebuildArgv, resolvePrefix, splitShellWords, truncateNote, validateIdPrefix, validateUuid, ARM_COLUMNS, FEEDBACK_STATUSES, PREFIX_MATCH_LIST_CAP, RESOLVE_COLUMNS } from '../scripts/lib/feedback.mjs';
+import { buildAdminUnionUpsertSql, buildArmSql, buildGetSql, buildHeartbeatSql, buildListSql, buildNextSql, buildPollSql, buildReplySql, buildResolveSql, buildSearchSql, buildSetSql, buildThreadSql, deskId, escapeSqlString, isNewerThanWatermark, parseTuplesRows, rebuildArgv, resolvePrefix, splitShellWords, truncateNote, validateIdPrefix, validateUuid, ARM_COLUMNS, FEEDBACK_STATUSES, PREFIX_MATCH_LIST_CAP, RESOLVE_COLUMNS } from '../scripts/lib/feedback.mjs';
 import { FEEDBACK_STATUSES as CANONICAL_STATUSES } from '../src/lib/feedback';
 import { MAX_FEEDBACK_STATUS_NOTE_CHARS as CANONICAL_NOTE_CHARS } from '../src/lib/feedback';
 
@@ -49,6 +49,43 @@ describe('feedback desk lib', () => {
     expect(sql).toContain('from moved');
   });
 
+  it('claims: in_progress claims with the holder; leaving releases; foreign claims block', () => {
+    const holder = 'aaaaaaa1-1111-1111-1111-111111111111';
+    const claiming = buildSetSql(UUID, 'open', 'in_progress', 'on it', holder);
+    expect(claiming).toContain(`desk_claim_holder = '${holder}'`);
+    expect(claiming).toContain(`interval '30 minutes'`);
+    // The claim guard: a live foreign claim blocks; ours/expired don't.
+    expect(claiming).toContain('desk_claim_holder is null or desk_claim_holder');
+    const releasing = buildSetSql(UUID, 'in_progress', 'done', 'did it', holder);
+    expect(releasing).toContain('desk_claim_holder = null');
+    expect(releasing).not.toContain(`interval '30 minutes'`);
+    // No holder = no claim ceremony (single-desk setups).
+    const bare = buildSetSql(UUID, 'open', 'done', 'n');
+    expect(bare).not.toContain('desk_claim_holder =');
+  });
+
+  it('deskId validates or mints (pure - the CLI owns the file)', () => {
+    expect(deskId(UUID)).toBe(UUID);
+    const minted = deskId(null);
+    expect(validateUuid(minted)).toBe(true);
+    expect(deskId('junk')).not.toBe('junk');
+  });
+
+  it('set builder posts the note as a desk THREAD REPLY in the same CTE (the thread is the status channel)', () => {
+    const sql = buildSetSql(UUID, 'open', 'done', 'shipped in 50b5d18');
+    // The reply insert rides the same CTE (author=desk, the note as
+    // the body) - one command = transition + audit + visible reply.
+    expect(sql).toContain('insert into public.feedback_report_replies');
+    expect(sql).toContain("'desk', 'shipped in 50b5d18'");
+    // No note given: the transition line itself is the reply body -
+    // the channel never goes quiet on a transition.
+    const bare = buildSetSql(UUID, 'open', 'done');
+    expect(bare).toContain("'desk', 'status: done'");
+    // Nothing writes on a lost race: the reply insert selects FROM
+    // moved (zero moved rows -> zero reply rows).
+    expect(sql).toContain('from moved');
+  });
+
   it('set builder truncates an over-cap note to 500 chars', () => {
     const sql = buildSetSql(UUID, 'open', 'done', 'x'.repeat(600));
     // 500 chars + quotes: the escaped literal is 500 long.
@@ -75,6 +112,23 @@ describe('feedback desk lib', () => {
     expect(open).toMatch(/limit (\d+)/);
   });
 
+  it('list and search rows carry filed_by (the three-way attribution render)', () => {
+    // The attribution column rides every listing row so the desk can
+    // see which reports Jeff filed from the UI (filed_by='human')
+    // versus the chat model's (default 'nak').
+    expect(buildListSql({ all: false })).toContain('filed_by');
+    expect(buildListSql({ all: true })).toContain('filed_by');
+    expect(buildSearchSql('phrase')).toContain('filed_by');
+  });
+
+  it('resolve columns keep the free-text title LAST (the tuples parse contract)', () => {
+    // localQueryRows re-joins pipes into the LAST column, so the
+    // column list may grow only before title. filed_by is scalar and
+    // slots in ahead of it.
+    expect(RESOLVE_COLUMNS[RESOLVE_COLUMNS.length - 1]).toBe('title');
+    expect(RESOLVE_COLUMNS).toContain('filed_by');
+  });
+
   it('search builder escapes LIKE metacharacters and quotes the phrase', () => {
     const sql = buildSearchSql('50%_done stuff');
     expect(sql).toContain('50\\%\\_done stuff');
@@ -98,6 +152,12 @@ describe('feedback desk lib', () => {
     const replySql = buildReplySql(UUID, 'x'.repeat(2001));
     expect(replySql).toContain(`'${'x'.repeat(2000)}'`);
     expect(replySql).not.toContain('x'.repeat(2001));
+  });
+
+  it('heartbeat builder stamps the singleton (the desk liveness)', () => {
+    expect(buildHeartbeatSql()).toBe(
+      'update public.app_config set feedback_desk_last_seen = now() where id = true;'
+    );
   });
 
   it('reply builder stamps author=desk and scopes the user_id to the report owner', () => {
@@ -237,7 +297,7 @@ describe('feedback desk next + arm builders', () => {
 
   it('parses psql -At rows, re-joining pipes into the last column', () => {
     const rows = parseTuplesRows(
-      'd8713307-0000-0000-0000-000000000000|open|bug|2026-12-18 00:23:04|title with | pipe\n',
+      'd8713307-0000-0000-0000-000000000000|open|bug|2026-12-18 00:23:04|nak|title with | pipe\n',
       RESOLVE_COLUMNS
     );
     expect(rows).toEqual([
@@ -246,6 +306,7 @@ describe('feedback desk next + arm builders', () => {
         status: 'open',
         kind: 'bug',
         created_at: '2026-12-18 00:23:04',
+        filed_by: 'nak',
         title: 'title with | pipe',
       },
     ]);

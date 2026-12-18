@@ -73,6 +73,30 @@ export async function getPriceCaps(client: SupabaseClient): Promise<ModelPriceCa
 }
 
 /**
+ * Is the signed-in account on the app_config.admin_user_ids
+ * allowlist? Gates the Feedback drawer tab's visibility. The column
+ * is authenticated-readable (app_config's one select policy), so this
+ * read exposes nothing new; selects only admin_user_ids - never
+ * venice_api_key - for the same reason getPriceCaps does. Returns
+ * false on any error or missing session: the tab hiding is the safe
+ * degradation, and the flag is UI ONLY - the /feedback route
+ * re-checks the allowlist server-side per request, so a stale or
+ * wrong value can never widen access.
+ */
+export async function getIsAdmin(client: SupabaseClient): Promise<boolean> {
+  const session = await getSession(client);
+  if (!session) return false;
+  const { data, error } = await client
+    .from('app_config')
+    .select('admin_user_ids')
+    .eq('id', true)
+    .maybeSingle();
+  if (error || !data) return false;
+  const ids = (data as { admin_user_ids?: unknown } | null)?.admin_user_ids;
+  return Array.isArray(ids) && ids.includes(session.user.id);
+}
+
+/**
  * Read the project-global model_feature_rejections table: wire fields
  * (e.g. 'venice_parameters.disable_thinking') that a model's backend
  * rejects with strict validation, discovered and recorded at runtime

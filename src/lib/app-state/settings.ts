@@ -73,6 +73,18 @@ export function setModelFeatureRejections(
   app.modelFeatureRejections = rejections;
 }
 
+/**
+ * Apply the admin flag in memory. Exported for the same reason as
+ * setPriceCaps: there is no persist* counterpart - the browser never
+ * writes the allowlist (service-role writes via `mise run
+ * admin-grant` only), so Chat's refreshSettings calls this directly
+ * with whatever getIsAdmin() returned. False is also the failure
+ * value - getIsAdmin degrades to "not admin" rather than throwing.
+ */
+export function setIsAdmin(isAdmin: boolean): void {
+  app.isAdmin = isAdmin;
+}
+
 function setSystemPrompts(prompts: SystemPrompt[]): void {
   app.systemPrompts = prompts;
 }

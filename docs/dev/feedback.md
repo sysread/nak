@@ -117,11 +117,16 @@ and read; the family accounts get the tool declared on the wire
   `tool_name` (64, null), `thread_id` (null - server-stamped
   provenance, never an argument), `status` check
   (open / in_progress / done / wontfix, default open),
-  `status_note` (500, null), timestamps. Indexes:
+  `status_note` (500, null), `filed_by` (nak | human, default
+  nak - the writer identity), the desk-claim pair
+  (`desk_claim_holder` text null, `desk_claim_expires`
+  timestamptz null - the claim-RPC pattern's columns and TTL
+  without the RPC), timestamps. Indexes:
   `(status, created_at desc)` partial where status in
   (open, in_progress) - the desk poll, no user_id (the desk sees
   the whole queue); `(user_id, created_at desc)` - the tool's
-  list.
+  list; `(desk_claim_holder)` partial where non-null - the claim
+  lookup.
 - **`feedback_report_replies`**: `id`, `report_id` (FK
   feedback_reports on delete cascade), `user_id` (the report
   owner's, selected from the report row so a foreign insert lands
@@ -165,6 +170,16 @@ and read; the family accounts get the tool declared on the wire
   never a blind overwrite. Reopen (done/wontfix -> open) can come
   from either side. The model deliberately has NO generic status
   op.
+- **The desk's liveness + claims**: the CLI's poll/ack/arm stamp
+  `app_config.feedback_desk_last_seen` (the heartbeat); the tool's
+  `intake_status` op reads it + the open count - `desk_alive`
+  within the 45-min window (the ~30-min safety net plus margin),
+  'unattended' beyond - so the model answers "is anyone
+  listening?" honestly. Claims: `set ... in_progress` claims the
+  report with the checkout's desk id (30-min TTL, self-healed on
+  death); a live foreign claim blocks the desk's write; the
+  reporter's account is never claim-blocked; the read paths show
+  claimed-by + expiry.
 - **The never-gate-the-wire application**: the tool is declared
   for every account; the refusal is dispatch-time with an honest
   error result. Withholding the tool for non-admins would trade a

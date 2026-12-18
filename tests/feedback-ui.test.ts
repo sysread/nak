@@ -1,0 +1,304 @@
+/**
+ * Coverage for the feedback UI's pure primitives (src/lib/ui/
+ * feedback.ts): the author/actor label maps, status chip labels and
+ * classes, list-row formatting, the op-payload builders, the form
+ * validators, and the lost-race classifier the store's close/reopen
+ * path keys on. Plain vitest, node env - no mount, no DOM.
+ */
+import { describe, it, expect } from 'vitest';
+import {
+  ROW_SNIPPET_CHARS,
+  actorLabel,
+  authorLabel,
+  closeFeedbackPayload,
+  feedbackActionNotice,
+  feedbackEmptyMessage,
+  feedbackFileFormError,
+  feedbackGovernFormError,
+  feedbackPanelSurface,
+  feedbackReplyFormError,
+  filedDateLabel,
+  isFeedbackLostRaceError,
+  reportFeedbackPayload,
+  replyFeedbackPayload,
+  reopenFeedbackPayload,
+  statusChipClass,
+  statusChipLabel,
+  titleSnippet,
+} from '../src/lib/ui/feedback';
+import {
+  MAX_FEEDBACK_BODY_CHARS,
+  MAX_FEEDBACK_REPLY_BODY_CHARS,
+  MAX_FEEDBACK_STATUS_NOTE_CHARS,
+  MAX_FEEDBACK_TITLE_CHARS,
+  MAX_FEEDBACK_TOOL_NAME_CHARS,
+} from '../src/lib/feedback';
+
+describe('author labels', () => {
+  it('renders the three-way attribution per D3', () => {
+    // human -> "You": the only human who can see the section is Jeff.
+    expect(authorLabel('human')).toBe('You');
+    expect(authorLabel('nak')).toBe('Nak');
+    expect(authorLabel('desk')).toBe('Desk');
+  });
+
+  it('renders the legacy assistant spelling as Nak', () => {
+    // Rows written before the author-check migration are backfilled
+    // to 'nak', but a drifted payload spelling 'assistant' still
+    // reads as the same writer instead of leaking the raw value.
+    expect(authorLabel('assistant')).toBe('Nak');
+  });
+
+  it('falls back to the raw value for an unknown author', () => {
+    // Mislabeling a new author as one of the known three would lie;
+    // the raw string is the honest fallback.
+    expect(authorLabel('ghost')).toBe('ghost');
+  });
+});
+
+describe('actor labels', () => {
+  it('renders the transition actor vocabulary', () => {
+    // Actor is a different axis from author: 'account' is a
+    // close/reopen from the administrator's side (chat or UI),
+    // 'desk' the CLI. The render labels match the author map's
+    // "You" / "Desk" because the account is Jeff's either way.
+    expect(actorLabel('account')).toBe('You');
+    expect(actorLabel('desk')).toBe('Desk');
+    expect(actorLabel('ghost')).toBe('ghost');
+  });
+});
+
+describe('status chips', () => {
+  it('labels every known status', () => {
+    expect(statusChipLabel('open')).toBe('Open');
+    expect(statusChipLabel('in_progress')).toBe('In progress');
+    expect(statusChipLabel('done')).toBe('Done');
+    expect(statusChipLabel('wontfix')).toBe("Won't fix");
+  });
+
+  it('renders no chip for an unknown status', () => {
+    // The recipe-records outcome-chip pattern: an unknown value
+    // renders nothing rather than a lying default chip.
+    expect(statusChipLabel('moot')).toBeNull();
+    expect(statusChipClass('moot')).toBeNull();
+  });
+
+  it('gives every known status a chip class', () => {
+    // The class is the whole color contract - the component owns the
+    // CSS rules; the primitive just names the chip.
+    expect(statusChipClass('open')).toBe('feedback-status-open');
+    expect(statusChipClass('in_progress')).toBe('feedback-status-in-progress');
+    expect(statusChipClass('done')).toBe('feedback-status-done');
+    expect(statusChipClass('wontfix')).toBe('feedback-status-wontfix');
+  });
+});
+
+describe('list-row formatting', () => {
+  it('collapses a long title to one line at the snippet ceiling', () => {
+    const long = 'x'.repeat(ROW_SNIPPET_CHARS + 10);
+    const cut = titleSnippet(long);
+    expect(cut.length).toBe(ROW_SNIPPET_CHARS);
+    expect(cut.endsWith('...')).toBe(true);
+  });
+
+  it('collapses whitespace runs so a multiline title reads as one row', () => {
+    expect(titleSnippet('  bug:\n  memory_search   caps  ')).toBe(
+      'bug: memory_search caps'
+    );
+  });
+
+  it('keeps a short title verbatim', () => {
+    expect(titleSnippet('search caps')).toBe('search caps');
+  });
+
+  it('renders the queue-clear copy for an empty list and the no-matches copy for a search', () => {
+    expect(feedbackEmptyMessage('   ')).toContain('Queue clear');
+    expect(feedbackEmptyMessage('caps')).toBe('No matches.');
+  });
+
+  it('formats a short filed date, empty for an unparseable stamp', () => {
+    expect(filedDateLabel('2026-12-17T10:00:00Z')).toBe('Dec 17');
+    expect(filedDateLabel('not a date')).toBe('');
+  });
+});
+
+describe('op-payload builders', () => {
+  it('builds the report payload, omitting an empty tool name', () => {
+    expect(
+      reportFeedbackPayload({
+        kind: 'bug',
+        title: 't',
+        body: 'b',
+        toolName: 'memory_search',
+      })
+    ).toEqual({
+      op: 'report',
+      kind: 'bug',
+      title: 't',
+      body: 'b',
+      tool_name: 'memory_search',
+    });
+    expect(
+      reportFeedbackPayload({ kind: 'idea', title: 't', body: 'b' })
+    ).toEqual({ op: 'report', kind: 'idea', title: 't', body: 'b' });
+  });
+
+  it('builds the reply / close / reopen payloads', () => {
+    expect(replyFeedbackPayload('r1', 'still broken')).toEqual({
+      op: 'reply',
+      report_id: 'r1',
+      body: 'still broken',
+    });
+    expect(closeFeedbackPayload('r1', 'done', 'moot')).toEqual({
+      op: 'close',
+      report_id: 'r1',
+      resolution: 'done',
+      note: 'moot',
+    });
+    expect(reopenFeedbackPayload('r1', 'live again')).toEqual({
+      op: 'reopen',
+      report_id: 'r1',
+      note: 'live again',
+    });
+  });
+});
+
+describe('form validators', () => {
+  it('validates the filing form against the canonical caps', () => {
+    expect(
+      feedbackFileFormError({
+        kind: 'bug',
+        title: 't',
+        body: 'b',
+        toolName: '',
+      })
+    ).toBeNull();
+    expect(
+      feedbackFileFormError({ kind: 'moot', title: 't', body: 'b', toolName: '' })
+    ).toContain('kind');
+    expect(
+      feedbackFileFormError({ kind: 'bug', title: '', body: 'b', toolName: '' })
+    ).toContain('title');
+    expect(
+      feedbackFileFormError({
+        kind: 'bug',
+        title: 'x'.repeat(MAX_FEEDBACK_TITLE_CHARS + 1),
+        body: 'b',
+        toolName: '',
+      })
+    ).toContain('Title');
+    expect(
+      feedbackFileFormError({ kind: 'bug', title: 't', body: '', toolName: '' })
+    ).toContain('body');
+    expect(
+      feedbackFileFormError({
+        kind: 'bug',
+        title: 't',
+        body: 'x'.repeat(MAX_FEEDBACK_BODY_CHARS + 1),
+        toolName: '',
+      })
+    ).toContain('Body');
+    expect(
+      feedbackFileFormError({
+        kind: 'bug',
+        title: 't',
+        body: 'b',
+        toolName: 'x'.repeat(MAX_FEEDBACK_TOOL_NAME_CHARS + 1),
+      })
+    ).toContain('Tool name');
+  });
+
+  it('validates the reply body', () => {
+    expect(feedbackReplyFormError('still broken')).toBeNull();
+    // The caller trims; the validator refuses the empty result.
+    expect(feedbackReplyFormError('')).toContain('reply');
+    expect(
+      feedbackReplyFormError('x'.repeat(MAX_FEEDBACK_REPLY_BODY_CHARS + 1))
+    ).toContain('Reply');
+  });
+
+  it('validates the close/reopen note and resolution', () => {
+    expect(feedbackGovernFormError('done', 'moot')).toBeNull();
+    expect(feedbackGovernFormError(null, 'live again')).toBeNull();
+    // close needs a resolution choice; reopen passes null.
+    expect(feedbackGovernFormError(null, 'note')).toBeNull();
+    expect(
+      feedbackGovernFormError('moot' as 'done' | 'wontfix' | null, 'note')
+    ).toContain('resolution');
+    expect(feedbackGovernFormError('done', '')).toContain('note');
+    expect(
+      feedbackGovernFormError(
+        'done',
+        'x'.repeat(MAX_FEEDBACK_STATUS_NOTE_CHARS + 1)
+      )
+    ).toContain('Note');
+  });
+});
+
+describe('lost-race classifier', () => {
+  it('recognizes the ops module guard-refusal wording', () => {
+    // governOp's conditional UPDATE reads as a zero-row write when a
+    // concurrent move wins; its refusal is the one message the
+    // store's auto-refetch keys on.
+    expect(
+      isFeedbackLostRaceError(
+        'the report\'s status moved off "open" before this close landed - re-read with op=get and try again'
+      )
+    ).toBe(true);
+    expect(
+      isFeedbackLostRaceError(
+        'the report\'s status moved off "done" before this reopen landed - re-read with op=get and try again'
+      )
+    ).toBe(true);
+  });
+
+  it('refuses everything else', () => {
+    expect(
+      isFeedbackLostRaceError('the feedback tool is available to the administrator account only.')
+    ).toBe(false);
+    expect(isFeedbackLostRaceError('Network error contacting the venice function')).toBe(false);
+  });
+});
+
+describe('panel surface', () => {
+  it('routes a report id to the detail surface', () => {
+    expect(feedbackPanelSurface('r1', false)).toBe('detail');
+    // A routed detail wins over a stray filing flag - starting the
+    // filing form clears the route, so both set is not a state the
+    // panel can reach.
+    expect(feedbackPanelSurface('r1', true)).toBe('detail');
+  });
+
+  it('falls back to the filing form, then the landing surface', () => {
+    expect(feedbackPanelSurface(null, true)).toBe('file');
+    expect(feedbackPanelSurface(null, false)).toBe('landing');
+  });
+});
+
+describe('action notice', () => {
+  const DONE = {
+    file: 'Report filed.',
+    reply: 'Reply posted.',
+    close: 'Report closed.',
+    reopen: 'Report reopened.',
+  };
+
+  it('renders nothing while idle', () => {
+    expect(feedbackActionNotice({ kind: 'idle' }, DONE)).toBeNull();
+  });
+
+  it('renders the busy line, the per-action done line, and the error', () => {
+    expect(
+      feedbackActionNotice({ kind: 'busy', action: 'reply' }, DONE)
+    ).toEqual({ className: 'subtle', text: 'Working...' });
+    expect(
+      feedbackActionNotice({ kind: 'done', action: 'close' }, DONE)
+    ).toEqual({ className: 'subtle', text: 'Report closed.' });
+    expect(
+      feedbackActionNotice(
+        { kind: 'error', action: 'file', message: 'Add a title first.' },
+        DONE
+      )
+    ).toEqual({ className: 'error', text: 'Add a title first.' });
+  });
+});

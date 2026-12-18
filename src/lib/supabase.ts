@@ -356,6 +356,10 @@ export class SupabaseService {
     return settingsApi.getModelFeatureRejections(this.client);
   }
 
+  async getIsAdmin(): Promise<boolean> {
+    return settingsApi.getIsAdmin(this.client);
+  }
+
   async fetchUsage(opts: UsageRequestOptions = {}): Promise<UsageModelBucket[]> {
     return veniceProxyApi.fetchUsage(this.client, opts);
   }
@@ -386,6 +390,10 @@ export class SupabaseService {
 
   async decide(body: Record<string, unknown>): Promise<unknown> {
     return veniceProxyApi.decide(this.client, body);
+  }
+
+  async feedbackOp(body: Record<string, unknown>): Promise<unknown> {
+    return veniceProxyApi.feedbackOp(this.client, body);
   }
 
   async updateSettings(patch: Partial<UserSettings>): Promise<UserSettings> {

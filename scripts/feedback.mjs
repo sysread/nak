@@ -65,6 +65,7 @@ import {
   ARM_COLUMNS,
   buildArmSql,
   buildGetSql,
+  buildHeartbeatSql,
   buildListSql,
   buildNextSql,
   buildPollSql,
@@ -85,6 +86,23 @@ import {
 } from './lib/feedback.mjs';
 
 // --- target resolution -------------------------------------------------
+
+/** The desk id (the claim holder): read .nak/desk-id.json, mint +
+ * persist when absent. Lives in the same gitignored .nak dir as the
+ * poll watermark; two checkouts = two desk ids = claims arbitrate. */
+async function ensureDeskId() {
+  const path = join(process.cwd(), '.nak', 'desk-id.json');
+  try {
+    const existing = JSON.parse(readFileSync(path, 'utf8')).desk_id;
+    if (typeof existing === 'string' && validateUuid(existing)) return existing;
+  } catch {
+    // First claim on this checkout: mint + persist.
+  }
+  const id = deskId(null);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, JSON.stringify({ desk_id: id }, null, 2));
+  return id;
+}
 
 async function linkedRef() {
   if (process.env.SUPABASE_PROJECT_REF?.trim()) {
@@ -208,11 +226,14 @@ function shortId(id) {
 }
 
 /** One line pair for a list row; a string so the ambiguous-prefix
- * bail can embed the same rendering. */
+ * bail can embed the same rendering. Rows Jeff filed from the web UI
+ * carry a short [human] tag - the default (filed_by='nak', the chat
+ * model) renders nothing, so the common case's output is unchanged. */
 function rowLine(r) {
   const note = r.status_note ? `  note: ${r.status_note}` : '';
+  const tag = r.filed_by === 'human' ? '  [human]' : '';
   return (
-    `[${shortId(r.id)}] ${r.kind.padEnd(8)} ${r.status.padEnd(11)} ${r.title}${note}\n` +
+    `[${shortId(r.id)}] ${r.kind.padEnd(8)} ${r.status.padEnd(11)} ${r.title}${tag}${note}\n` +
     `           filed ${r.created_at}${r.tool_name ? `  tool: ${r.tool_name}` : ''}`
   );
 }
@@ -226,6 +247,10 @@ function printFull(r) {
   console.log(`kind:   ${r.kind}   status: ${r.status}`);
   if (r.tool_name) console.log(`tool:   ${r.tool_name}`);
   if (r.thread_id) console.log(`thread: ${r.thread_id}`);
+  // Same tag discipline as the list rows: the non-default filer is
+  // the news (a UI-filed report reads differently than a chat-model
+  // one), the default renders nothing.
+  if (r.filed_by === 'human') console.log(`filed by: human (web UI)`);
   console.log(`filed:  ${r.created_at}   updated: ${r.updated_at}`);
   if (r.status_note) console.log(`note:   ${r.status_note}`);
   console.log(`title:  ${r.title}`);
@@ -326,13 +351,31 @@ async function main() {
   // for the retry-after-a-lost-race case with a full uuid already in
   // hand), then the write lands conditionally. A concurrent desk's
   // move between the read and the write shows up as a zero-row
-  // update, not a silent overwrite.
+  // update, not a silent overwrite. The CLAIM: the desk id (a uuid
+  // persisted per checkout in .nak/desk-id.json) rides every set -
+  // in_progress claims the report, leaving releases it, and a live
+  // foreign claim blocks (two laptops arbitrate; TTL self-heals a
+  // dead desk).
   if (cmd === 'set') {
     const [rawId, nextStatus] = rest;
     const noteIdx = rest.indexOf('--note');
-    const note = noteIdx >= 0 ? rest[noteIdx + 1] ?? '' : '';
+    const flagNote = noteIdx >= 0 ? rest[noteIdx + 1] ?? '' : '';
     const expectedIdx = rest.indexOf('--expected');
     const expectedOverride = expectedIdx >= 0 ? rest[expectedIdx + 1] : null;
+    // The positional note (Jeff's ergonomics report dc00ea81:
+    // multi-word notes typed bare died at mise's 'unexpected
+    // word'... they still do through mise - the usage spec's
+    // variadic positional is the fix there - but a direct run
+    // gets the words joined here). --note wins when both exist.
+    const positional = [];
+    for (let i = 2; i < rest.length; i++) {
+      if (rest[i] === '--note' || rest[i] === '--expected') {
+        i++; // skip the flag's value
+        continue;
+      }
+      positional.push(rest[i]);
+    }
+    const note = flagNote || positional.join(' ').trim();
     if (!rawId || !(validateUuid(rawId) || validateIdPrefix(rawId))) {
       bail('set requires a report id (uuid or id prefix).');
     }
@@ -350,7 +393,8 @@ async function main() {
       id = resolved.id;
       if (!expected) expected = resolved.row.status;
     }
-    const sql = buildSetSql(id, expected, nextStatus, note);
+    const holder = await ensureDeskId();
+    const sql = buildSetSql(id, expected, nextStatus, note, holder);
     if (local) {
       console.log(await localQuery(sql));
       return;
@@ -546,14 +590,32 @@ async function main() {
     } catch {
       // No watermark yet: everything is news.
     }
+    // The liveness heartbeat: a successful poll/ack/arm run proves
+    // the desk session is present, so stamp it (the tool's
+    // intake_status op reads it). Best-effort: a failed stamp must
+    // not corrupt the poll's exit code - the desk reads as
+    // unattended, which is then TRUE for the model, and the next
+    // successful run re-stamps.
+    const stampHeartbeat = async () => {
+      try {
+        if (local) await localQuery(buildHeartbeatSql());
+        else await runSql(await linkedRef(), buildHeartbeatSql());
+      } catch (err) {
+        process.stderr.write(
+          `feedback heartbeat stamp failed: ${err?.message ?? err}\n`
+        );
+      }
+    };
     if (cmd === 'poll') {
       const latest = await queryNews(buildPollSql());
+      await stampHeartbeat();
       if (isNewerThanWatermark(latest, watermark)) process.exit(0);
       process.exit(1);
     }
     if (cmd === 'ack') {
       // Stamp what the desk is about to see / has just handled.
       const latest = await queryNews(buildPollSql());
+      await stampHeartbeat();
       await stampWatermark(latest);
       ok(`Watermark stamped: ${latest ?? 'now'}.`);
       return;
@@ -568,6 +630,7 @@ async function main() {
     const openCount = Number(armRow?.open_count ?? 0);
     const inProgress = Number(armRow?.in_progress_count ?? 0);
     await stampWatermark(latest);
+    await stampHeartbeat();
     const confirmLatest = await queryNews(buildPollSql());
     if (isNewerThanWatermark(confirmLatest, latest ?? new Date().toISOString())) {
       warn(

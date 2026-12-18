@@ -67,6 +67,10 @@ function seedProfileDefaults(): void {
   // resolves sees no integrations rather than a prior account's.
   app.mcpIntegrations = [];
   app.mcpToolSchemas = [];
+  // The admin flag is per-account; seed false so a reader of the
+  // Feedback tab's visibility before the post-sign-in fetch resolves
+  // sees the tab hidden rather than a prior account's value.
+  app.isAdmin = false;
 }
 
 /**

@@ -71,7 +71,8 @@ export type DrawerTab =
   | 'library'
   | 'artifacts'
   | 'samskara'
-  | 'rules';
+  | 'rules'
+  | 'feedback';
 
 export interface Route {
   cid: string | null;
@@ -125,6 +126,16 @@ export interface Route {
    */
   rule: string | null;
   /**
+   * Feedback report id for the focused report panel. Absent means the
+   * panel shows the tab's landing surface (the filing hint). Same
+   * "list in drawer, detail in panel" shape as `rule`; the param is
+   * singular against the plural drawer value 'feedback'
+   * (the memory/memories convention). Deep-link contract:
+   * ?drawer=feedback&report=<id> - the param only reads with its
+   * drawer tab, never as a bare ?report=.
+   */
+  feedback_report_id: string | null;
+  /**
    * Presence flag ('1') for the Daily digest panel on the Chats tab.
    * Routed (rather than a local flag) so browser back closes the
    * panel and a refresh restores it. Unlike the wiki changelog it is
@@ -147,6 +158,7 @@ const ROUTED_KEYS = [
   'skill',
   'rule',
   'digest',
+  'report',
 ] as const;
 const MODAL_VALUES: readonly Modal[] = [
   'settings',
@@ -169,6 +181,7 @@ const DRAWER_VALUES: readonly DrawerTab[] = [
   'artifacts',
   'samskara',
   'rules',
+  'feedback',
 ];
 
 export const route = $state<Route>({
@@ -184,6 +197,7 @@ export const route = $state<Route>({
   skill: null,
   rule: null,
   digest: null,
+  feedback_report_id: null,
 });
 
 function readEnum<T extends string>(
@@ -216,6 +230,7 @@ export function parseUrl(search: string = typeof location !== 'undefined' ? loca
     skill: readString(params, 'skill'),
     rule: readString(params, 'rule'),
     digest: readString(params, 'digest'),
+    feedback_report_id: readString(params, 'report'),
   };
 }
 
@@ -243,6 +258,7 @@ export function buildSearch(
   if (r.skill) params.set('skill', r.skill);
   if (r.rule) params.set('rule', r.rule);
   if (r.digest) params.set('digest', r.digest);
+  if (r.feedback_report_id) params.set('report', r.feedback_report_id);
   const s = params.toString();
   return s ? `?${s}` : '';
 }
@@ -308,6 +324,13 @@ function applyPatch(patch: Partial<Route>): boolean {
   }
   if (patch.digest !== undefined && patch.digest !== route.digest) {
     route.digest = patch.digest;
+    changed = true;
+  }
+  if (
+    patch.feedback_report_id !== undefined &&
+    patch.feedback_report_id !== route.feedback_report_id
+  ) {
+    route.feedback_report_id = patch.feedback_report_id;
     changed = true;
   }
   return changed;
@@ -417,6 +440,7 @@ export const __test = {
     route.skill = null;
     route.rule = null;
     route.digest = null;
+    route.feedback_report_id = null;
   },
   syncFromUrl,
 };

@@ -66,6 +66,8 @@ import { inlineAttachmentImages } from './inline-images.ts';
 import { retryWikiThread, runWikiSweepTick } from './agents/wiki.ts';
 import { runDigestSweepTick } from './agents/digest.ts';
 import { runWikiManualUpdate } from './agents/wiki_manual.ts';
+import { dispatchFeedbackOp } from './tools/feedback-ops.ts';
+import type { ToolContext } from './performToolCall.ts';
 import { runWikiRecordsSweepTick } from './agents/wiki_records.ts';
 import { runReflectionSweepTick } from './agents/reflection.ts';
 import { runCurationSweepTick } from './agents/curation.ts';
@@ -916,6 +918,59 @@ const handleDeepSleepRun = detachedManualRunHandler('deep-sleep', (admin, userId
  * is awaited). Liveness is recovered on the reloaded side from the
  * per-thread claim, surfaced by list_wiki_skipped_threads as `retrying`.
  */
+/**
+ * The admin UI's feedback surface (POST /feedback) - the third
+ * consumer of the feedback ops module (the chat tool and the desk
+ * CLI are the other two). Identity follows the wiki handlers'
+ * pattern: userIdFromJwt -> 401 on null (including the
+ * anon-key-is-a-valid-JWT-with-no-sub case) -> user-scoped work.
+ * The admin allowlist is re-checked per request by the ops module's
+ * gate (assertAdmin), so a family account's crafted request gets
+ * the honest refusal; the tables stay zero-policy RLS - this route
+ * is the ONLY browser path. POST-only: the router and CORS are
+ * POST-shaped. Writer identity is 'human' (the administrator
+ * typing): replies stamp author='human', filings stamp
+ * filed_by='human'; transition actor stays 'account' (the ops
+ * module owns that vocabulary).
+ */
+async function handleFeedback(req: Request): Promise<Response> {
+  const userId = userIdFromJwt(req);
+  if (!userId) return json({ error: 'unauthorized' }, 401);
+  const admin = requireAdmin();
+  if (admin instanceof Response) return admin;
+
+  let body: Record<string, unknown>;
+  try {
+    body = await req.json();
+  } catch {
+    return json({ error: 'invalid JSON body' }, 400);
+  }
+
+  const ctx: ToolContext = {
+    adminClient: admin,
+    userId,
+    threadId: null,
+    signal: new AbortController().signal,
+  };
+  try {
+    const result = await dispatchFeedbackOp(body, ctx, {
+      author: 'human',
+      // The thread is the reporter's status channel: a close/reopen
+      // typed in the UI posts its note as a visible reply.
+      postReply: true,
+    });
+    return json(result);
+  } catch (err) {
+    // The ops module's throws are HONEST REFUSALS / validation
+    // errors (the gate, the lost-race guard, per-op validation) -
+    // application outcomes the UI renders, not transport failures.
+    return json(
+      { error: err instanceof Error ? err.message : 'feedback op failed' },
+      400,
+    );
+  }
+}
+
 async function handleWikiRetry(req: Request): Promise<Response> {
   const userId = userIdFromJwt(req);
   if (!userId) return json({ error: 'unauthorized' }, 401);
@@ -1263,6 +1318,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (route === 'digest-sweep' && req.method === 'POST') return handleDigestSweep(req);
   if (route === 'mcp-catalog-refresh' && req.method === 'POST') return handleMcpCatalogRefresh(req);
   if (route === 'wiki-retry' && req.method === 'POST') return handleWikiRetry(req);
+  if (route === 'feedback' && req.method === 'POST') return handleFeedback(req);
   if (route === 'wiki-manual-update' && req.method === 'POST') return handleWikiManualUpdate(req);
   if (route === 'wiki-librarian-sweep' && req.method === 'POST') return handleWikiLibrarianSweep(req);
   if (route === 'wiki-librarian-run' && req.method === 'POST') return handleWikiLibrarianRun(req);

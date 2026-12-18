@@ -19,6 +19,7 @@ import * as mirror from '../supabase/functions/_shared/feedback-limits';
 // CANONICAL_EXTRAS so a future canonical export has to be added
 // here deliberately.
 const EXPECTED_KEYS = [
+  'DESK_ALIVE_WINDOW_MINUTES',
   'FEEDBACK_KINDS',
   'FEEDBACK_LIST_LIMIT',
   'FEEDBACK_SEARCH_LIMIT',
@@ -64,6 +65,9 @@ describe('feedback limits Deno-island mirror', () => {
       canonical.MAX_FEEDBACK_REPLY_BODY_CHARS
     );
     expect(mirror.FEEDBACK_KINDS).toEqual(canonical.FEEDBACK_KINDS);
+    expect(mirror.DESK_ALIVE_WINDOW_MINUTES).toBe(
+      canonical.DESK_ALIVE_WINDOW_MINUTES
+    );
     expect(mirror.FEEDBACK_STATUSES).toEqual(canonical.FEEDBACK_STATUSES);
   });
 });
