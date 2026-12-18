@@ -30,7 +30,7 @@ import { runCapture, which } from './lib/shell.mjs';
 import { banner, step, info, ok, warn, bail, style } from './lib/ui.mjs';
 import { remoteBase, isRemoteConfigured, parseLsjson, rcloneBin, remoteName } from './lib/rclone.mjs';
 import { ageBin, defaultKeyFilePath, recipientFromKeyFileText, encryptFile } from './lib/age.mjs';
-import { filterArchivesForTarget, pickNewestNewArchive, verifyUploadedSize } from './lib/pcloud-backup.mjs';
+import { childTargetFlag, filterArchivesForTarget, pickNewestNewArchive, verifyUploadedSize } from './lib/pcloud-backup.mjs';
 import { resolveTarget, targetStatusLine, checkTargetViability } from './lib/target.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
@@ -97,10 +97,14 @@ const namesBefore = (() => {
   const code = await new Promise((res, rej) => {
     const child = spawn(process.execPath, [
       join(REPO_ROOT, 'scripts', 'backup.mjs'),
-      // Forward the target flag so the child re-resolves to the same
-      // target and echoes the same source (flag), instead of degrading
-      // to the env route that this run may have overridden.
-      ...(parsedTarget.source === 'flag' ? [`--${target}`] : []),
+      // Forward the target FLAG so the child re-resolves to the
+      // same target and echoes the same source (flag), instead of
+      // degrading to the env route this run may have overridden.
+      // childTargetFlag derives the CURRENT flag spelling from the
+      // value ('linked' -> --prod); the naive `--${target}`
+      // reconstruction produced the retired --linked, which the
+      // child's resolver ignores (the 2026-12-17 --push --prod bug).
+      ...(parsedTarget.source === 'flag' ? [childTargetFlag(target)] : []),
     ], {
       stdio: 'inherit',
       env: process.env,

@@ -53,14 +53,14 @@ const SCHEMA_SOURCE = join(REPO_ROOT, 'supabase', 'schema.sql');
 // Buckets are discovered at backup time by listing the running
 // instance, not hardcoded. This prevents silent data loss if a new
 // bucket is added to schema.sql without updating this script.
-async function listBuckets(targetFlag) {
+async function listBuckets(targetArgs) {
   const { stdout, code, stderr } = await runCapture('supabase', [
-    'storage', 'ls', 'ss:///', targetFlag, '--experimental',
+    'storage', 'ls', 'ss:///', ...targetArgs, '--experimental',
   ]);
   if (code !== 0) {
     bail(
       'Failed to list storage buckets',
-      stderr.trim().slice(0, 300) || 'Is the Supabase stack running?',
+      (stderr || stdout).trim().slice(0, 300) || 'Is the Supabase stack running?',
     );
   }
   // Output shape is parsed by parseBucketList (scripts/lib/
@@ -72,8 +72,26 @@ async function listBuckets(targetFlag) {
 const parsedTarget = resolveTarget({ argv: process.argv.slice(2), env: process.env });
 if (!parsedTarget.ok) bail(parsedTarget.message, parsedTarget.recovery);
 const target = parsedTarget.target;
-const targetFlag = `--${target}`;
 const targetLabel = target === 'linked' ? 'linked cloud project' : 'local stack';
+
+// Target args for the supabase CLI. LINKED passes --project-ref
+// explicitly: --linked reads the gitignored supabase/.temp link
+// state, which worktrees and launchd runs do not have (observed
+// live 2026-12-17: LegacyProjectNotLinkedError from a worktree).
+// LOCAL keeps --local.
+let targetArgs;
+if (target === 'linked') {
+  const ref = process.env.SUPABASE_PROJECT_REF?.trim() || (await loadState())?.supabase?.projectRef;
+  if (!ref) {
+    bail(
+      'No linked project ref found',
+      'Set SUPABASE_PROJECT_REF (or run from a checkout with .nak/state.json), then re-run.',
+    );
+  }
+  targetArgs = ['--project-ref', ref];
+} else {
+  targetArgs = ['--local'];
+}
 
 // Resolve the linked project's ref the same way the wizard does: env
 // first, then .nak/state.json. Used for the auth-config export.
@@ -123,12 +141,15 @@ mkdirSync(join(workDir, 'storage'), { recursive: true });
 step(1, 'Dumping database schema');
 {
   const schemaPath = join(workDir, 'schema.sql');
-  info(`supabase db dump ${targetFlag} --schema-only -> schema.sql`);
-  const { code, stderr } = await runCapture('supabase', [
-    'db', 'dump', targetFlag, '-f', schemaPath,
+  info(`supabase db dump ${targetArgs.join(' ')} -> schema.sql`);
+  const { code, stderr, stdout } = await runCapture('supabase', [
+    'db', 'dump', ...targetArgs, '-f', schemaPath,
   ]);
   if (code !== 0) {
-    bail(`Schema dump failed (exit ${code})`, stderr.slice(0, 500));
+    // The CLI writes its error JSON to STDOUT, not stderr - surface
+    // whichever stream has content (observed live: a failed linked
+    // dump printed nothing because the bail only showed stderr).
+    bail(`Schema dump failed (exit ${code})`, (stderr || stdout).slice(0, 500));
   }
   ok(`Schema dumped`);
 }
@@ -137,12 +158,12 @@ step(1, 'Dumping database schema');
 step(2, 'Dumping database data (all schemas including auth + storage metadata)');
 {
   const dataPath = join(workDir, 'data.sql');
-  info(`supabase db dump ${targetFlag} --data-only -> data.sql`);
-  const { code, stderr } = await runCapture('supabase', [
-    'db', 'dump', targetFlag, '--data-only', '-f', dataPath,
+  info(`supabase db dump ${targetArgs.join(' ')} --data-only -> data.sql`);
+  const { code, stderr, stdout } = await runCapture('supabase', [
+    'db', 'dump', ...targetArgs, '--data-only', '-f', dataPath,
   ]);
   if (code !== 0) {
-    bail(`Data dump failed (exit ${code})`, stderr.slice(0, 500));
+    bail(`Data dump failed (exit ${code})`, (stderr || stdout).slice(0, 500));
   }
   ok(`Data dumped`);
 }
@@ -160,7 +181,7 @@ step(3, 'Including repo schema.sql (storage policies + idempotent schema)');
 
 // --- Step 4: Download storage objects ---
 step(4, 'Downloading storage objects');
-const buckets = await listBuckets(targetFlag);
+const buckets = await listBuckets(targetArgs);
 info(`Discovered ${buckets.length} bucket${buckets.length === 1 ? '' : 's'}: ${buckets.join(', ')}`);
 {
   for (const bucket of buckets) {
@@ -169,9 +190,9 @@ info(`Discovered ${buckets.length} bucket${buckets.length === 1 ? '' : 's'}: ${b
     // directory. Source URL needs a trailing slash for recursion.
     info(`Bucket: ${bucket}`);
 
-    const { code, stderr } = await runCapture('supabase', [
+    const { code, stderr, stdout } = await runCapture('supabase', [
       'storage', 'cp', '-r', `ss:///${bucket}/`, join(workDir, 'storage'),
-      targetFlag, '--experimental', '-j', '4',
+      ...targetArgs, '--experimental', '-j', '4',
     ]);
 
     if (code !== 0) {
@@ -180,7 +201,7 @@ info(`Discovered ${buckets.length} bucket${buckets.length === 1 ? '' : 's'}: ${b
       // error - there is simply nothing to copy. Distinguish it
       // from a genuine failure so an empty bucket does not read as
       // a data-loss warning.
-      const clean = stderr
+      const clean = (stderr || stdout)
         .replace(/^WARN:.*$/gm, '')
         .trim();
       if (/Object not found/i.test(clean)) {

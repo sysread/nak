@@ -130,3 +130,12 @@ export function pickNewestNewArchive(namesBefore, namesAfter) {
       .reverse()[0] ?? null
   );
 }
+
+// The target FLAG to hand a child backup.mjs run, derived from the
+// resolved target VALUE. The value is 'linked' but the flag was
+// renamed to --prod - reconstructing it as `--${target}` produces the
+// retired spelling, which the child's resolver ignores, silently
+// falling the child back to local (the 2026-12-17 --push --prod bug).
+export function childTargetFlag(target) {
+  return target === 'linked' ? '--prod' : '--local';
+}

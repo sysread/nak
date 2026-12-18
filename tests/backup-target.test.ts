@@ -4,6 +4,8 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 // @ts-expect-error - .mjs has no declarations, test behavior only
 import { parseNakTarget, resolveTarget, targetStatusLine, probeLocalStack, checkTargetViability } from '../scripts/lib/target.mjs';
+// @ts-expect-error - .mjs has no declarations, test behavior only
+import { childTargetFlag } from '../scripts/lib/pcloud-backup.mjs';
 
 const REPO_ROOT = join(__dirname, '..');
 
@@ -338,5 +340,17 @@ describe('checkTargetViability', () => {
     expect(verdict.ok).toBe(false);
     expect(verdict.message).toMatch(/access token/);
     expect(verdict.recovery).toMatch(/supabase login/);
+  });
+});
+
+describe('childTargetFlag (the push -> backup.mjs forward)', () => {
+  it('derives the CURRENT flag spelling from the target value', () => {
+    // The naive `--${target}` reconstruction resurrected the retired
+    // --linked spelling, which the child's resolver ignores - the
+    // child fell back to local and Jeff's --push --prod backed up
+    // nothing (2026-12-17).
+    expect(childTargetFlag('linked')).toBe('--prod');
+    expect(childTargetFlag('local')).toBe('--local');
+    expect(childTargetFlag('linked')).not.toBe('--linked');
   });
 });
