@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.nak.backup</string>
+
+	<key>Comment</key>
+	<string>Weekly nak off-site backup: dump the linked Supabase project, age-encrypt, push to pcloud:nak-backups. Installed at ~/Library/LaunchAgents/com.nak.backup.plist; see docs/dev/backup-restore.md (Scheduling).</string>
+
+	<!-- launchd has no direnv: source .envrc inline (export SUPABASE_ACCESS_TOKEN
+	     and friends) with set -a so the values land in the child environment.
+	     caffeinate -i holds an idle-sleep assertion for the whole run - the dump
+	     plus storage upload outlasts any default idle timeout. -->
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/bash</string>
+		<string>-c</string>
+		<string>cd /Users/jeff.ober/dev/nak &amp;&amp; set -a &amp;&amp; source .envrc &amp;&amp; set +a &amp;&amp; /usr/bin/caffeinate -i mise run backup --push --prod</string>
+	</array>
+
+	<!-- launchd's default PATH is /usr/bin:/bin:/usr/sbin:/sbin, which misses
+	     mise and the homebrew binaries the pipeline shells out to (rclone, age).
+	     mise run injects the tool shims (node, supabase) itself. -->
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+
+	<!-- Sundays 10:00 local. Unlike cron, launchd coalesces a fire missed while
+	     the laptop was asleep: it runs once on wake. -->
+	<key>StartCalendarInterval</key>
+	<dict>
+		<key>Weekday</key>
+		<integer>0</integer>
+		<key>Hour</key>
+		<integer>10</integer>
+		<key>Minute</key>
+		<integer>0</integer>
+	</dict>
+
+	<key>StandardOutPath</key>
+	<string>/Users/jeff.ober/Library/Logs/nak-backup.log</string>
+
+	<key>StandardErrorPath</key>
+	<string>/Users/jeff.ober/Library/Logs/nak-backup.log</string>
+</dict>
+</plist>

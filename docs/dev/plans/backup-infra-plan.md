@@ -1,7 +1,9 @@
 # Backup infrastructure plan
 
 Status: IMPLEMENTED on branch `backup-pcloud` (2026-12-17), revised
-same day for Jeff's approved CLI interface. The first revision (same
+same day for Jeff's approved CLI interface. Phase C's scheduled
+runner is built, installed, and proven (same day, `backup-phase-c`
+branch) - see SEQUENCING. The first revision (same
 doc, 2026-12-17) pivoted the destination from a new Backblaze B2
 account to Jeff's existing pCloud plan and proposed restic-over-rclone.
 The approved implementation pivoted the encryption/transport shape
@@ -322,10 +324,16 @@ attachment), then delete the throwaway. Never touches the linked ref.
 2. **Phase B (this branch, done):** off-site destination - `--auth`,
    `--push`, the restore source picker, age encryption, tests + QA
    use case.
-3. **Phase C (follow-on):** launchd LaunchAgent (`caffeinate -i`
-   wrapper, `NAK_TARGET=linked mise run backup --push`, alert on
-   non-zero exit), the weekly freshness automation, and the D6
-   restore rehearsal against a throwaway project.
+3. **Phase C (in progress, `backup-phase-c` branch):** the launchd
+   LaunchAgent is built, installed, and proven end to end
+   (`scripts/com.nak.backup.plist`: Sundays 10:00 local, `caffeinate
+   -i` wrapper, the `--push --prod` flag form, log at
+   `~/Library/Logs/nak-backup.log`; Scheduling section in
+   backup-restore.md). Failure alerting rides the weekly freshness
+   monitor (an 8-day staleness watch - the coordinator's opencode
+   automation, alerting via `thatch_notify_user`) rather than the
+   plist itself. Remaining in Phase C: the D6 restore rehearsal
+   against a throwaway project.
 
 ## Open questions for review
 
@@ -335,5 +343,8 @@ attachment), then delete the throwaway. Never touches the linked ref.
   (private key on laptop + 1Password/printed kit off-laptop).
 + OPEN: 1Password vs printed kit for the off-laptop key copy - Jeff's
   call; only its EXISTENCE off-laptop is non-negotiable.
-+ OPEN (Phase C): launchd schedule details (day + hour) and whether
-  the weekly monitor is an opencode automation or a thatch watch.
++ RESOLVED (Phase C): the launchd schedule is Sundays 10:00 local
+  (`StartCalendarInterval`, Weekday 0). The weekly monitor is the
+  coordinator's opencode automation: an 8-day staleness watch on the
+  newest local and remote archives, alerting via
+  `thatch_notify_user`.

@@ -106,8 +106,9 @@ and a write/delete smoke test, then creates the age keypair when
 missing and prints the off-laptop custody reminder.
 
 Non-interactive by design: `--push` never prompts; failures exit
-non-zero with a plain message. The launchd wrapper (Phase C, not yet
-built) just runs `NAK_TARGET=linked mise run backup --push`.
+non-zero with a plain message. The weekly launchd schedule runs
+exactly this command (`--push --prod`) unattended - see
+[Scheduling](#scheduling-launchd) below.
 
 ### Conventions and env
 
@@ -130,6 +131,57 @@ It lives on the laptop AND in an off-laptop emergency location
 (1Password or the printed kit). Both-gone without an off-laptop copy
 = the off-site copy is decorative. `--auth` prints this reminder on
 every run; don't skip it.
+
+## Scheduling (launchd)
+
+`scripts/com.nak.backup.plist` (checked into git) runs the push
+weekly, unattended. Installing it means copying it into
+`~/Library/LaunchAgents` and loading it with the modern bootstrap:
+
+```sh
+cp scripts/com.nak.backup.plist ~/Library/LaunchAgents/com.nak.backup.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.nak.backup.plist
+```
+
++ **Schedule:** Sundays 10:00 local (`StartCalendarInterval`,
+  Weekday 0). Unlike cron, launchd coalesces a fire missed while the
+  laptop was asleep: the job runs once on wake.
++ **The command:** `cd` to the main checkout, `set -a && source
+  .envrc && set +a` (launchd has no direnv; the sourced env carries
+  the Supabase access token the dump needs - no project ref is set,
+  the script reads `.nak/state.json`), then `caffeinate -i mise run
+  backup --push --prod`, so the laptop cannot idle-sleep mid-run.
++ **PATH:** the plist sets its own `PATH` (`/opt/homebrew/bin` first)
+  because launchd's default misses mise, rclone, and age; `mise run`
+  injects the tool shims (node, supabase) itself.
++ **Log:** stdout and stderr both append to
+  `~/Library/Logs/nak-backup.log`. A run ends with `Pushed.` on
+  success; a failure exits non-zero with a plain message in the same
+  log.
++ **Verify:** `launchctl print gui/$(id -u)/com.nak.backup` shows the
+  schedule, the run count, and the last exit code. To prove the
+  pipeline on demand:
+  `launchctl kickstart -k gui/$(id -u)/com.nak.backup`.
+
+Uninstalling is fully reversed by two commands:
+
+```sh
+launchctl bootout gui/$(id -u)/com.nak.backup
+rm ~/Library/LaunchAgents/com.nak.backup.plist
+```
+
+**Failure alerting** is the weekly freshness monitor's job, not the
+plist's: a separate opencode automation (owned by Jeff's coordinator
+session) checks that the newest `backups/*-linked.tar.gz` and the
+newest remote archive in `pcloud:nak-backups` are both < 8 days old
+and alerts via `thatch_notify_user` with the source label "nak
+backup" when either goes stale - quiet when healthy. A failed,
+crashed, or skipped Sunday run surfaces as that alert.
+
+The key-custody reminder above applies double to the unattended run:
+a scheduled push cannot re-auth interactively, so when the rclone
+OAuth token ever needs a manual reconnect, the run fails and waits
+for one interactive `mise run backup --auth`.
 
 ## Restore
 
