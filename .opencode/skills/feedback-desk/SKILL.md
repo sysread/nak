@@ -3,8 +3,8 @@
 Use when polling nak's own feedback queue: the chat model files
 bug/friction reports about its own tools and feature ideas from the
 user into the `feedback_reports` table, and this skill's loop turns
-the open queue into landed fixes. Keyed to the administrator account
-- the tool refuses every other account at dispatch.
+the open queue into landed fixes. Keyed to the administrator
+account; the tool refuses every other account at dispatch.
 
 ## Watch it (thatch watcher)
 
@@ -12,7 +12,9 @@ A `thatch_watch_command_create` watcher makes the desk proactive -
 it wakes a session when the queue has news. Watch this command
 (`direnv exec .` is required - see Supervision, known noises):
 
-    bash -lc 'cd <main-checkout> && direnv exec . mise run feedback poll'
+```sh
+bash -lc 'cd <main-checkout> && direnv exec . mise run feedback poll'
+```
 
 `poll` exits 0 when a new open/in_progress report OR any new reply
 exists since the watermark (exits 1 otherwise, 3 on error).
