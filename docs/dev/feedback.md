@@ -194,6 +194,26 @@ and read; the family accounts get the tool declared on the wire
   features; one-off transient errors are not reports; the
   check-before-filing dedup guard; announce-in-reply.
 
+## Unattended operation
+
+The desk runs unattended (overnight) on a two-layer watch. The
+one-shot watcher is the fast path: `thatch_watch_command_create`
+on `direnv exec . mise run feedback poll` (exit_codes [0, 3])
+fires within about a minute of a filing, then auto-cancels. A
+recurring opencode automation (every 30 minutes, prompt-action
+to the desk session) is the safety net: each wake checks the
+watcher list, re-arms the one-shot if it is missing, handles any
+news, and stays silent when the queue is quiet. Handling ends
+with `arm`; never leave the pipeline unarmed. ack consumes the
+WATCH watermark only - report and thread status are separate
+state. Known noises: a quiet poll (exit 1) prints "[feedback]
+ERROR task failed" through mise - that is the quiet path,
+expected; and `direnv exec .` is required in any watcher or
+automation command because the thatch runner has no direnv
+hook: a bare `mise run feedback poll` exits 3 ("No Supabase
+access token"). The desk skill's Supervision section is the
+full contract.
+
 ## Interactions with other features
 
 - **Tools** - the third combo tool in the registry; the toolbox
@@ -218,7 +238,9 @@ and read; the family accounts get the tool declared on the wire
   as fallible (verify `automation.list` after the due time); track
   dispatched delegates in the task list and verify done-reports
   against the repo; recurring alert automations embed an error
-  counter so they neither spam nor die silently.
+  counter so they neither spam nor die silently; unattended
+  windows run a one-shot watcher (fast path) plus a 30-minute
+  automation (safety net) so the pipeline never sits unarmed.
 - **The gate is per-call, not per-session** - an allowlist change
   takes effect on the very next dispatch. It also means the gate
   read is an extra query per feedback call; acceptable because

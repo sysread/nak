@@ -9,9 +9,10 @@ the open queue into landed fixes. Keyed to the administrator account
 ## Watch it (thatch watcher)
 
 A `thatch_watch_command_create` watcher makes the desk proactive -
-it wakes a session when the queue has news. Watch this command:
+it wakes a session when the queue has news. Watch this command
+(`direnv exec .` is required - see Supervision, known noises):
 
-    bash -lc 'cd <main-checkout> && mise run feedback poll'
+    bash -lc 'cd <main-checkout> && direnv exec . mise run feedback poll'
 
 `poll` exits 0 when a new open/in_progress report OR any new reply
 exists since the watermark (exits 1 otherwise). The one-shot
@@ -68,7 +69,7 @@ tells him, he says merge it, the thread shows what landed.
 ## Supervision (the desk is not passive)
 
 The desk owns a queue that must keep moving without anyone staring
-at it. Four standing disciplines:
+at it. Six standing disciplines:
 
 1. **Probe a watcher before trusting it.** Arming
    `thatch_watch_command_create` on `mise run feedback poll` (with
@@ -95,6 +96,28 @@ at it. Four standing disciplines:
    automation that can break must count its own failures
    (state.errs) and surface the count - a broken alert must not
    spam, and must not die silently either.
+5. **Unattended windows: fast path plus safety net.** The poll
+   watcher is one-shot - it fires on the first news, then
+   auto-cancels - so a wake that ends without re-arming halts the
+   pipeline silently. The standing pattern for unattended
+   operation: keep a recurring opencode automation (every 30
+   minutes, prompt-action to the desk session) as the safety net.
+   Each wake: check `thatch_watch_list`, re-arm the one-shot if
+   it is missing, handle any news, stay silent when quiet. The
+   one-shot stays the fast path (fires within about a minute of
+   a filing); the automation is the never-halts net. Finish every
+   handling wake with `arm`: ack consumes the WATCH watermark
+   only (the .nak/feedback-poll.json stamp) - report and thread
+   status are separate state, and closing the loop is still the
+   desk's job.
+6. **Known noises - read the exit code, not the text.** A quiet
+   poll (exit 1) makes mise print "[feedback] ERROR task
+   failed": that is the QUIET path wearing a failure banner,
+   expected on every quiet wake (0 = news, 1 = quiet, 3 = error).
+   And any watcher or automation poll command must run as
+   `direnv exec . mise run feedback poll` - the thatch runner has
+   no direnv hook, so a bare `mise run feedback poll` exits 3
+   with "No Supabase access token".
 
 ## Guards
 
