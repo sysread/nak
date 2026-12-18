@@ -26,6 +26,7 @@ import './feedback.ts';
 import './followups.ts';
 import './grocery.ts';
 import './image.ts';
+import './math.ts';
 import '../agents/context.ts';
 import '../agents/conversation_recall.ts';
 import '../agents/recall.ts';

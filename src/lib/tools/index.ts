@@ -58,6 +58,7 @@ import { wikiRecallSchema } from './wiki_recall.schema';
 import { contextSchema } from './context.schema';
 import { webSearchSchema } from './web_search.schema';
 import { updateTitleSchema } from './update_title.schema';
+import { mathSchema } from './math.schema';
 import { analyzeImageSchema } from './analyze_image.schema';
 import { analyzePdfPageSchema } from './analyze_pdf_page.schema';
 import { askUserSchema } from './ask_user.schema';
@@ -112,6 +113,7 @@ const wikiRecall = serverSideTool(wikiRecallSchema);
 const contextTool = serverSideTool(contextSchema);
 const webSearch = serverSideTool(webSearchSchema);
 const updateTitle = serverSideTool(updateTitleSchema);
+const math = serverSideTool(mathSchema);
 const analyzeImage = serverSideTool(analyzeImageSchema);
 const analyzePdfPage = serverSideTool(analyzePdfPageSchema);
 const askUser = serverSideTool(askUserSchema);
@@ -232,7 +234,7 @@ export const alwaysOnToolbox: Toolbox = {
     'recall tools, and read-only surfaces (search across ' +
     'memories / conversations / wiki; plus get for memories, ' +
     'conversations, and wiki) ' +
-    'plus web search, ' +
+    'plus math (strict arithmetic evaluation), web search, ' +
     'update_title, analyze_image, analyze_pdf_page, and ask_user. ' +
     'Recipe browsing lives in the recipes combination tool and the ' +
     'cooking log in the recipe_records combination tool (both cooking ' +
@@ -256,6 +258,7 @@ export const alwaysOnToolbox: Toolbox = {
     analyzeImage,
     analyzePdfPage,
     askUser,
+    math,
   ],
 };
 

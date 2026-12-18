@@ -57,6 +57,11 @@ is nothing to enable. Nak's capabilities beyond plain chat include:
   searchable reference material.
 - **Images** - generate a picture from a text description and attach
   it to the reply. See [Attachments](./attachments.md#generating-images).
+- **Math** - exact arithmetic: Nak runs math through a real
+  calculator instead of doing it in its head, so multi-step numbers
+  (percentages, scaling, compound expressions) come back right. If
+  the expression can't be evaluated, Nak says so instead of
+  guessing.
 - **Integrations** - tools from any MCP server (an external service
   you've connected in Settings). See
   [MCP integrations](./mcp-integrations.md).

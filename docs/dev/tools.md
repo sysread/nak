@@ -84,7 +84,9 @@ measurement stands: the gate's always-on set shipped ~32.6k chars
 per request - and prompt caching (Venice reports `cached_tokens`,
 ~95% on the second request of a turn) absorbs the repeat within a
 conversation, since the array is byte-stable turn-to-turn now that
-no toggle can reshape it.
+no toggle can reshape it. Re-measured 2026-12-17: 38 declared
+tools, ~73.5k chars of wire JSON; the `math` tool added that day
+projects to 1,120 chars (schema + the injected `activity` param).
 
 ### The always-on toolbox
 
@@ -167,6 +169,30 @@ Notable members (the full ordered list is `alwaysOnToolbox` in
   helpers (`parseAskUserContent`, `buildAskUserAnswerContent`) live
   in `src/lib/ask-user.ts`; see `./chat.md` for the suspend/resume
   contract.
+- `math` - evaluates ONE strict arithmetic expression per call
+  through a hand-written recursive-descent parser
+  (`supabase/functions/_shared/math-eval.ts`, the cooklang-parse
+  precedent: dependency-free, shared browser+edge via `$shared`).
+  The grammar is deliberately small and strict: `+ - * / %` (JS
+  remainder semantics, sign follows the dividend), right-
+  associative `^` (`2^3^2` = 512), unary minus, decimals and
+  scientific notation, `pi` / `e`, and ten functions (sqrt abs min
+  max round floor ceil ln log10 exp; `round` is half away from
+  zero). Implicit multiplication is REJECTED with a teaching error
+  (`2pi` -> "write 2*pi") - strictly ambiguous juxtapositions like
+  `1/2x` never get a guess. The evaluator never emits Infinity or
+  NaN: division by zero, domain violations, and overflow (any
+  non-finite intermediate) become positioned
+  `math: <kind> at position <n>` errors the model reads and
+  recovers from. Success returns BOTH the exact IEEE double
+  (`value`) and a 12-significant-digit `display`; the description's
+  reporting rule tells the model to report `display` and say
+  "approximately" when they visibly differ - that is what keeps
+  0.1+0.2=0.30000000000000004 out of replies. The tool exists
+  because mental arithmetic on multi-step expressions is the
+  confidently-wrong-number failure mode (feedback report
+  `d9aa15e2`); the plan at `docs/dev/plans/math-tool-plan.md`
+  carries the grammar, error taxonomy, and QA table.
 
 ### The write toolboxes
 
