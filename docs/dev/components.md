@@ -834,6 +834,20 @@ and changelog entries.
 
 Consumers: `MemoryList.svelte`.
 
+## `<RulesChangelogPanel>`
+
+File: `src/components/RulesChangelogPanel.svelte`.
+
+The Rules tab's inline history surface: the user's rules_changelog
+newest-first with cursor paging, the five kind chips (added /
+edited / deleted / confirmed / disconfirmed), the statement size-delta
+chip, and click-through to the underlying rule. The memory/wiki
+changelog panels' component-language twin; mounted by `Rules.svelte`
+as the default no-selection surface (a screen, so it gets the same
+treatment as `Skills.svelte`).
+
+Consumers: `Rules.svelte`.
+
 ## `<WikiList>`
 
 File: `src/components/WikiList.svelte`.

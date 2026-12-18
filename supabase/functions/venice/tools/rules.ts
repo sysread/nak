@@ -48,9 +48,12 @@
 //
 // Every MUTATING op lands a rules_changelog row (statement snapshot
 // + one-line message): create / update for save, the signal kinds
-// for confirm / disconfirm, delete for delete. The read ops (list /
-// get / search) log nothing. A failed changelog insert never rolls
-// back the mutation that already landed.
+// for confirm / disconfirm, delete for delete. Content-affecting
+// rows also stamp chars_before / chars_after (the statement's length
+// either side; the memory/wiki changelog's NULL=unknown, 0=known-
+// empty contract; a promotion stamps the candidate's length on both
+// sides). The read ops (list / get / search) log nothing. A failed
+// changelog insert never rolls back the mutation that already landed.
 //
 // delete is an irreversible hard-delete in the model's hands (the
 // skills decision): a wrong rule is not evidence to preserve, and
@@ -120,10 +123,23 @@ function strArg(value: unknown): string {
  * Append a changelog row for a completed mutation. Best-effort by
  * contract: the mutation already landed, so a failed changelog insert
  * is logged, never re-thrown (the memory tools' shape).
+ *
+ * `chars_before` / `chars_after` record the statement's char length
+ * either side of the change (the memory/wiki changelog's contract:
+ * NULL = unknown, 0 = known-empty). Omit them for writes that do not
+ * touch the statement - a signal, the enable toggle - so the row
+ * reads "no size info" instead of implying a zero-length statement.
  */
 async function appendChangelog(
   ctx: ToolContext,
-  args: { rule_id: string | null; kind: RuleChangelogKind; statement: string; message: string }
+  args: {
+    rule_id: string | null;
+    kind: RuleChangelogKind;
+    statement: string;
+    message: string;
+    chars_before?: number;
+    chars_after?: number;
+  }
 ): Promise<void> {
   try {
     const { error } = await ctx.adminClient.from('rules_changelog').insert({
@@ -132,6 +148,8 @@ async function appendChangelog(
       kind: args.kind,
       statement_at_change: args.statement,
       message: args.message,
+      chars_before: args.chars_before ?? null,
+      chars_after: args.chars_after ?? null,
     });
     if (error) throw new Error(error.message);
   } catch (err) {
@@ -257,12 +275,26 @@ async function saveOp(
     if (statement) patch.statement = statement;
     if (situation) patch.situation = situation;
     if (args.rationale !== undefined) patch.rationale = rationale || null;
+    // The prior statement's length, read BEFORE the update lands - the
+    // wiki_update pre-read shape. Only the statement is measured: it is
+    // the rule content replayed into the priming fire block; situation
+    // and rationale are matching/audit metadata, not prompt payload.
+    const { data: prior, error: priorErr } = await ctx.adminClient
+      .from('rules')
+      .select('statement')
+      .eq('id', id)
+      .eq('user_id', ctx.userId)
+      .maybeSingle();
+    if (priorErr) throw new Error(`rules update pre-read failed: ${priorErr.message}`);
     const row = await updateRuleRow(ctx, id, patch);
     await appendChangelog(ctx, {
       rule_id: row.id,
       kind: 'update',
       statement: row.statement,
       message: `Updated via chat: ${statement || row.statement}`.slice(0, 200),
+      chars_before:
+        typeof prior?.statement === 'string' ? prior.statement.length : undefined,
+      chars_after: row.statement.length,
     });
     return row;
   }
@@ -322,6 +354,11 @@ async function saveOp(
           kind: 'update',
           statement: existing.statement,
           message: 'Promoted pending candidate - captured live in chat',
+          // A promotion changes service status, not text; stamp the
+          // candidate's length on both sides so the row reads "known
+          // size, unchanged" rather than the unknown-size null.
+          chars_before: existing.statement.length,
+          chars_after: existing.statement.length,
         });
         if (activated) {
           return {
@@ -354,6 +391,9 @@ async function saveOp(
     kind: 'create',
     statement: row.statement,
     message: `Captured via chat: ${situation}`.slice(0, 200),
+    // A create has nothing before it - known-empty, not unknown.
+    chars_before: 0,
+    chars_after: row.statement.length,
   });
   return row;
 }
@@ -444,6 +484,11 @@ async function deleteOp(
     kind: 'delete',
     statement: before?.statement ?? '(statement unavailable)',
     message: strArg(args.message) || 'Deleted via chat',
+    // A delete has nothing after it. When the pre-read failed the
+    // prior length is genuinely unknown - omit, never 0.
+    chars_before:
+      typeof before?.statement === 'string' ? before.statement.length : undefined,
+    chars_after: 0,
   });
   return { deleted: true, id };
 }

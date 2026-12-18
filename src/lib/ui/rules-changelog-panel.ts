@@ -7,9 +7,9 @@
  * orchestration, and the markup).
  *
  * Parallel to `src/lib/ui/memory-changelog-panel.ts`; the rules
- * changelog swaps the memory-specific size-delta chip for the
- * signal kinds (confirm / disconfirm are logged here by design -
- * D7), and carries no size columns.
+ * changelog swaps the memory body for the statement as the measured
+ * size, and adds the signal kinds (confirm / disconfirm are logged
+ * here by design - D7).
  */
 import type { RuleChangelogEntry } from '../supabase';
 
@@ -64,6 +64,56 @@ export function formatChangelogStamp(iso: string): string {
  */
 export function canOpenRule(entry: RuleChangelogEntry): boolean {
   return entry.rule_id !== null && entry.kind !== 'delete';
+}
+
+/**
+ * Below this many characters of change, the delta is noise - a reworded
+ * clause, a fixed typo - and rendering it on every row would bury the
+ * edits that actually moved a rule's size. Roughly a long sentence.
+ * Mirrors the memory panel's noise floor.
+ */
+const SIZE_DELTA_FLOOR_CHARS = 120;
+
+export interface RuleSizeDelta {
+  /** Signed change, for the caller's up/down styling. */
+  chars: number;
+  /** Rendered chip text, e.g. "+412" / "-1,203". */
+  label: string;
+  /** True once the change is large enough to deserve visual emphasis. */
+  significant: boolean;
+}
+
+/**
+ * The size-delta chip for a changelog row, or null when there is
+ * nothing worth showing. Parallel to `memorySizeDelta` in the memory
+ * panel; same noise floor and significance threshold.
+ *
+ * Null in three distinct cases, all of which should render no chip:
+ *   - either size is null (a row from before the columns existed, or
+ *     a write that does not touch the statement - a signal, the
+ *     enable toggle, a decline)
+ *   - the delta is zero (which is what a promotion's both-sides stamp
+ *     yields - promotion changes service status, not text)
+ *   - the delta is under the noise floor
+ *
+ * The size measures the STATEMENT: it is the rule content replayed
+ * verbatim into the priming fire block, so the chip answers "did that
+ * edit grow the prompt payload every fire carries?" - see
+ * docs/dev/rules.md.
+ */
+export function rulesSizeDelta(
+  entry: Pick<RuleChangelogEntry, 'chars_before' | 'chars_after'>
+): RuleSizeDelta | null {
+  const { chars_before: before, chars_after: after } = entry;
+  if (before === null || after === null) return null;
+  const chars = after - before;
+  if (Math.abs(chars) < SIZE_DELTA_FLOOR_CHARS) return null;
+  const sign = chars > 0 ? '+' : '-';
+  return {
+    chars,
+    label: `${sign}${Math.abs(chars).toLocaleString()}`,
+    significant: Math.abs(chars) >= SIZE_DELTA_FLOOR_CHARS * 4,
+  };
 }
 
 /**

@@ -50,7 +50,9 @@ in `docs/user/rules.md`. The dev side has six moving parts:
 - `supabase/schema.sql` (rules section, immediately before the
   Data API grant block) - both tables, indexes, the two triggers
   (touch updated_at; clear the embedding on a situation change),
-  four RLS policies, realtime publication membership + the
+  four RLS policies, the changelog's `chars_before` / `chars_after`
+  size-delta columns + their anchor backfill, realtime publication
+  membership + the
   `(id, user_id)` replica-identity index, and the RPC surface:
   `rules_fire_top_k` (the samskara fire shape minus the health
   term, plus a `centered` readiness flag, a `status` filter +
@@ -154,8 +156,9 @@ in `docs/user/rules.md`. The dev side has six moving parts:
   messages).
 - `src/lib/ui/rules-changelog-panel.ts` + `src/components/RulesChangelogPanel.svelte`
   - the history panel: newest-first cursor paging, the five kind
-    labels, clickable entries. The Rules tab's default no-selection
-    surface.
+    labels, the statement size-delta chip (`rulesSizeDelta`, the
+    memory twin's floor and significance threshold), clickable
+    entries. The Rules tab's default no-selection surface.
 - `src/components/RulesList.svelte` - the sidebar: search input
   (the load-bearing `sidebar-search-input` class), statement +
   confidence rows, infinite scroll.
@@ -332,6 +335,19 @@ in `docs/user/rules.md`. The dev side has six moving parts:
   stamp `last_author` (assistant on the tool path, user on the
   panel); signals, the toggle, and every status-only write never
   do.
+- **The changelog size stamps** (the memory/wiki twin's contract):
+  content-affecting rows also carry `chars_before` / `chars_after`
+  measuring the STATEMENT (the rule content replayed into the
+  priming fire block - situation and rationale are matching/audit
+  metadata, not prompt payload). Create stamps 0/N, edit reads the
+  prior length before the update, delete stamps N/0, and a
+  PROMOTION (the chat dedup promote or the drawer's approve) stamps
+  the candidate's length on both sides - known size, zero delta.
+  Signals, the enable toggle, and a decline leave the columns null
+  ("unknown", which the panel renders as no chip, never as an empty
+  statement). The chip itself is `rulesSizeDelta` in
+  `src/lib/ui/rules-changelog-panel.ts`: same 120-char noise floor
+  and 4x significance threshold as the memory panel.
 - **The toggle**: `rulesEnabled` gates the FIRE INJECTION and the
   PILL only - the tool and the panel work when off (the intents
   toggle's shape, opposite polarity). Server-side read with

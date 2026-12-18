@@ -19156,6 +19156,53 @@ drop policy if exists "rules changelog is self-insertable" on public.rules_chang
 create policy "rules changelog is self-insertable" on public.rules_changelog
   for insert with check (auth.uid() = user_id);
 
+-- Size-delta columns (the memory_changelog / wiki_changelog twin):
+-- `chars_before` / `chars_after` record the STATEMENT's char length
+-- either side of the change, powering the history panel's size-delta
+-- chip. The statement is the rule content that is replayed verbatim
+-- into the priming fire block, so size drift is a real prompt-cost
+-- signal - the same rationale as the memory changelog's body delta.
+--
+-- NULL and 0 mean different things and the UI depends on the
+-- difference:
+--   NULL - unknown. Rows written before these columns existed (their
+--          historical sizes are unrecoverable), and writes that do
+--          not touch the statement (signals, the enable toggle, a
+--          candidate decline).
+--   0    - known empty. A create has nothing before it; a delete has
+--          nothing after it.
+-- A promotion (a pending candidate flips to active, by the drawer's
+-- approve or a live chat save) stamps the candidate's length on BOTH
+-- sides: promotion changes service status, not text, but the row
+-- marks the size as known because the statement enters active
+-- service at this moment.
+alter table public.rules_changelog
+  add column if not exists chars_before int,
+  add column if not exists chars_after int;
+
+-- Anchor backfill for pre-existing history. Every statement-write
+-- lands a changelog row, so for a rule that still exists its MOST
+-- RECENT entry describes the statement the row carries right now -
+-- that one value is exactly recoverable, unlike the older
+-- intermediate sizes.
+--
+-- Idempotent via the `chars_after is null` guard: on a re-run the
+-- latest entry per rule already carries a value (either from this
+-- backfill or from the application), so nothing is rewritten.
+-- Superseded older entries stay null, which is correct - their sizes
+-- are unknown.
+with latest as (
+  select distinct on (c.rule_id) c.id, r.statement
+    from public.rules_changelog c
+    join public.rules r on r.id = c.rule_id
+   order by c.rule_id, c.created_at desc, c.id desc
+)
+update public.rules_changelog c
+   set chars_after = length(latest.statement)
+  from latest
+ where c.id = latest.id
+   and c.chars_after is null;
+
 -- feedback_reports -------------------------------------------------------
 --
 -- Structured reports the chat model files about its own tools: bugs

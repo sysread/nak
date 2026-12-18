@@ -721,6 +721,8 @@ export class SupabaseService {
     kind: RuleChangelogKind;
     statement_at_change: string;
     message: string;
+    chars_before?: number;
+    chars_after?: number;
   }): Promise<void> {
     return rulesApi.createRuleChangelogEntry(this.client, args);
   }

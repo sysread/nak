@@ -302,6 +302,12 @@ export async function createRuleChangelogEntry(
     kind: RuleChangelogKind;
     statement_at_change: string;
     message: string;
+    /** Statement char length either side of the change. Omit when
+     *  genuinely unknown or untouched by the write - it lands as
+     *  NULL, which the panel renders as "no size info" rather than
+     *  as a zero-length statement. The memory/wiki twin's contract. */
+    chars_before?: number;
+    chars_after?: number;
   }
 ): Promise<void> {
   const session = await getSession(client);
@@ -315,6 +321,8 @@ export async function createRuleChangelogEntry(
     kind: args.kind,
     statement_at_change: statement,
     message,
+    chars_before: args.chars_before ?? null,
+    chars_after: args.chars_after ?? null,
   });
   if (error) throw new SupabaseError(error.message);
 }
@@ -334,7 +342,10 @@ export async function listRulesChangelog(
   const limit = Math.max(1, Math.min(opts.limit ?? 50, 200));
   let q = client
     .from('rules_changelog')
-    .select('id, rule_id, kind, statement_at_change, message, created_at')
+    .select(
+      'id, rule_id, kind, statement_at_change, message, created_at, ' +
+        'chars_before, chars_after'
+    )
     .order('created_at', { ascending: false })
     .limit(limit);
   if (opts.before) q = q.lt('created_at', opts.before);

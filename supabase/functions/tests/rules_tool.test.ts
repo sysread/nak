@@ -290,6 +290,10 @@ Deno.test('save create: a below-threshold nearest inserts and stamps last_author
   // The create lands a changelog row.
   assertEquals(f.changelogInserts.length, 1);
   assertEquals(f.changelogInserts[0].kind, 'create');
+  // A create stamps known-empty before + the inserted length after
+  // (the memory/wiki size-delta contract).
+  assertEquals(f.changelogInserts[0].chars_before, 0);
+  assertEquals(f.changelogInserts[0].chars_after, FULL_ROW.statement.length);
 });
 
 Deno.test('save create: a dedup hit on a PENDING row PROMOTES it - status flips, changelog records it, nothing else moves', async () => {
@@ -322,6 +326,10 @@ Deno.test('save create: a dedup hit on a PENDING row PROMOTES it - status flips,
   assert(
     String(f.changelogInserts[0].message).includes('Promoted pending candidate'),
   );
+  // A promotion stamps the candidate's length on BOTH sides: the
+  // size is known and unchanged (status-only change).
+  assertEquals(f.changelogInserts[0].chars_before, FULL_ROW.statement.length);
+  assertEquals(f.changelogInserts[0].chars_after, FULL_ROW.statement.length);
   // Confidence never moves on a dedup hit - promotion is status-only.
   assertEquals(
     f.rpcCalls.some((c) => c.rpc === 'rules_adjust_confidence'),
@@ -395,6 +403,16 @@ Deno.test('save update: patches only the named fields, stamps assistant, logs th
   assertEquals(result.statement, 'new wording');
   const log = f.changelogInserts[0];
   assertEquals(log.kind, 'update');
+  // The sizes stamp from a pre-read that lands BEFORE the update
+  // chain. The fake returns the same row for both reads, so before
+  // equals after here - the pin is that both sides carry real values.
+  assertEquals(log.chars_before, 'new wording'.length);
+  assertEquals(log.chars_after, 'new wording'.length);
+  const preRead = f.chains.findIndex((ch) => ch.selectCols === 'statement');
+  const updateAt = f.chains.findIndex((ch) => ch.updatePatch !== null);
+  assert(preRead !== -1);
+  assert(updateAt !== -1);
+  assert(preRead < updateAt, 'the prior-length read must precede the update');
 });
 
 // --- signals ------------------------------------------------------------------
@@ -415,6 +433,10 @@ Deno.test('confirm: routes through the adjust RPC (b-strict), logs the signal wi
   const log = f.changelogInserts[0];
   assertEquals(log.kind, 'confirm');
   assertEquals(log.message, 'user said "exactly like that"');
+  // Signals change no content: the sizes land null (unknown, not
+  // zero - the appendChangelog `?? null` coercion).
+  assertEquals(log.chars_before, null);
+  assertEquals(log.chars_after, null);
   // Signal ops change no content: no update chain with last_author.
   assertEquals(
     f.chains.some((ch) => ch.updatePatch !== null),
@@ -450,6 +472,10 @@ Deno.test('delete: snapshots the statement, logs with rule_id null, reports hone
   assertEquals(log.kind, 'delete');
   assertEquals(log.rule_id, null, 'the row is gone; the log survives');
   assertEquals(log.statement_at_change, FULL_ROW.statement);
+  // A delete stamps the doomed statement's length before, known-empty
+  // after.
+  assertEquals(log.chars_before, FULL_ROW.statement.length);
+  assertEquals(log.chars_after, 0);
 
   const miss = fake({ maybeRow: null, deleteRows: [] });
   const notDeleted = (await rulesTool.execute(

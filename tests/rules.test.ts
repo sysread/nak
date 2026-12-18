@@ -45,6 +45,7 @@ import {
   canOpenRule,
   isExhausted,
   kindLabel,
+  rulesSizeDelta,
 } from '../src/lib/ui/rules-changelog-panel';
 
 // ---------------------------------------------------------------
@@ -383,6 +384,8 @@ describe('rules changelog canOpenRule', () => {
     statement_at_change: 'stmt',
     message: 'why',
     created_at: '2026-12-16T00:00:00Z',
+    chars_before: null,
+    chars_after: null,
     ...over,
   });
 
@@ -402,5 +405,52 @@ describe('rules changelog isExhausted', () => {
     expect(isExhausted(30)).toBe(true);
     expect(isExhausted(50)).toBe(false);
     expect(isExhausted(10, 10)).toBe(false);
+  });
+});
+
+describe('rulesSizeDelta', () => {
+  function entry(before: number | null, after: number | null) {
+    return { chars_before: before, chars_after: after };
+  }
+
+  it('renders a signed, thousands-separated label', () => {
+    expect(rulesSizeDelta(entry(1000, 2400))?.label).toBe('+1,400');
+    expect(rulesSizeDelta(entry(4000, 1500))?.label).toBe('-2,500');
+  });
+
+  it('carries the signed magnitude for the caller to style direction', () => {
+    expect(rulesSizeDelta(entry(1000, 2400))?.chars).toBe(1400);
+    expect(rulesSizeDelta(entry(4000, 1500))?.chars).toBe(-2500);
+  });
+
+  // A pre-columns row has unrecoverable historical sizes. Rendering
+  // anything here would imply a zero-length statement that never
+  // existed. Also covers the no-stamp writes (signals, the toggle,
+  // a decline) that omit both.
+  it('shows nothing when either size is unknown', () => {
+    expect(rulesSizeDelta(entry(null, 2400))).toBeNull();
+    expect(rulesSizeDelta(entry(1000, null))).toBeNull();
+    expect(rulesSizeDelta(entry(null, null))).toBeNull();
+  });
+
+  // 0 is a real recorded value, unlike null: a create has nothing
+  // before it and a delete nothing after, and both are worth showing.
+  it('treats a recorded zero as a real size, not a missing one', () => {
+    expect(rulesSizeDelta(entry(0, 300))?.label).toBe('+300');
+    expect(rulesSizeDelta(entry(300, 0))?.label).toBe('-300');
+  });
+
+  // A promotion stamps the candidate's length on both sides - the
+  // honest reading is "known size, unchanged", which shows no chip.
+  it('stays quiet on a promotion and on sub-noise churn', () => {
+    expect(rulesSizeDelta(entry(2000, 2000))).toBeNull();
+    expect(rulesSizeDelta(entry(2000, 2050))).toBeNull();
+    expect(rulesSizeDelta(entry(2000, 1950))).toBeNull();
+  });
+
+  it('emphasizes only the large moves', () => {
+    expect(rulesSizeDelta(entry(2000, 2200))?.significant).toBe(false);
+    expect(rulesSizeDelta(entry(2000, 4000))?.significant).toBe(true);
+    expect(rulesSizeDelta(entry(6000, 2000))?.significant).toBe(true);
   });
 });

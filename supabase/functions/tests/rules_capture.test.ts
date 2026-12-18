@@ -241,6 +241,13 @@ Deno.test('inserts candidates as pending with last_author assistant, then advanc
   assert(
     String(changeInsert.payload.message).length <= 200,
   );
+  // A create stamps known-empty before + the candidate's length after
+  // (the memory/wiki size-delta contract).
+  assertEquals(changeInsert.payload.chars_before, 0);
+  assertEquals(
+    changeInsert.payload.chars_after,
+    'Lead with the diff when I ask for code.'.length,
+  );
 
   const mark = rpcCalls.find((c) => c.rpc === 'mark_thread_rules_capture_processed_if_claimed');
   assert(mark);

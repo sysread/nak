@@ -378,6 +378,26 @@ describe('createRuleChangelogEntry', () => {
       kind: 'confirm',
       statement_at_change: 'lead with the diff',
       message: 'Jeff confirmed the behavior',
+      // A no-stamp write (this signal) lands nulls - "unknown", which
+      // the panel renders as no chip.
+      chars_before: null,
+      chars_after: null,
+    });
+  });
+
+  it('stamps the sizes when the write passes them (the size-delta contract)', async () => {
+    const { client, calls } = makeClient({});
+    await createRuleChangelogEntry(client, {
+      rule_id: 'rule-1',
+      kind: 'update',
+      statement_at_change: 'new wording',
+      message: 'edited',
+      chars_before: 120,
+      chars_after: 340,
+    });
+    expect(calls.insert[0][0]).toMatchObject({
+      chars_before: 120,
+      chars_after: 340,
     });
   });
 
@@ -416,6 +436,8 @@ describe('listRulesChangelog', () => {
           statement_at_change: 'lead with the diff',
           message: 'confirmed',
           created_at: '2026-12-16T01:00:00Z',
+          chars_before: 120,
+          chars_after: 340,
         },
         {
           id: 'cl-2',
@@ -424,6 +446,16 @@ describe('listRulesChangelog', () => {
           statement_at_change: 'x',
           message: 'y',
           created_at: '2026-12-16T00:00:00Z',
+        },
+        {
+          id: 'cl-3',
+          rule_id: 'rule-2',
+          kind: 'update',
+          statement_at_change: 'other',
+          message: 'drifted sizes',
+          created_at: '2026-12-15T00:00:00Z',
+          chars_before: 'not-a-number',
+          chars_after: undefined,
         },
       ],
     });
@@ -434,9 +466,15 @@ describe('listRulesChangelog', () => {
     expect(calls.limit).toEqual([[10]]);
     expect(calls.lt).toEqual([['created_at', '2026-12-16T02:00:00Z']]);
     // The drifted-kind row is dropped, not crashed on.
-    expect(out).toHaveLength(1);
+    expect(out).toHaveLength(2);
     expect(out[0].kind).toBe('confirm');
     expect(out[0].rule_id).toBe('rule-1');
+    // Sizes pass through numerically; anything non-numeric coerces to
+    // null ("unknown size"), never to 0.
+    expect(out[0].chars_before).toBe(120);
+    expect(out[0].chars_after).toBe(340);
+    expect(out[1].chars_before).toBeNull();
+    expect(out[1].chars_after).toBeNull();
   });
 
   it('clamps the page size into [1, 200]', async () => {

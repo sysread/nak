@@ -359,6 +359,10 @@ export async function runRulesCaptureSweepTick(
                 0,
                 MAX_RULE_CHANGELOG_MESSAGE_CHARS,
               ),
+              // A create has nothing before it - known-empty, not
+              // unknown (the memory/wiki size-delta contract).
+              chars_before: 0,
+              chars_after: candidate.statement.length,
             });
           if (changeErr) throw new Error(changeErr.message);
         } catch (err) {

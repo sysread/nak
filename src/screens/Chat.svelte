@@ -8212,6 +8212,17 @@
             <line x1="3" y1="18" x2="3.01" y2="18" />
           </svg>
         {/snippet}
+        {#snippet backIcon()}
+          <!-- Feather "arrow-left" - the universal back glyph. The
+               rules back button once reused allSkillsIcon, whose list
+               glyph is a hamburger variant and read as a second drawer
+               toggle beside the real one. -->
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="19" y1="12" x2="5" y2="12" />
+            <polyline points="12 19 5 12 12 5" />
+          </svg>
+        {/snippet}
         {#snippet deepSleepIcon()}
           <!-- Feather "moon" - reads as "slow-wave sleep / deep
                consolidation". -->
@@ -8582,8 +8593,12 @@
         {:else if drawerTab === 'rules'}
           <!-- Rules top-bar. One action: clear the open rule so the
                panel returns to the changelog (the tab's default
-               history surface). Mirrors the skills tab's single
-               back action; no-op when nothing is open. -->
+               history surface). No-op when nothing is open. The icon
+               is the universal back arrow, NOT the skills list glyph -
+               the list shape is a hamburger variant and sat next to
+               the threads toggle reading as a second drawer switch
+               (Jeff's QA note); the destination here is "back", not
+               "a list". -->
           {@const actions = [
             {
               id: 'all-rules',
@@ -8591,7 +8606,7 @@
               title: 'Back to the rules changelog',
               class: 'new-thread-mini',
               onclick: () => navigate({ rule: null }),
-              icon: allSkillsIcon,
+              icon: backIcon,
             },
           ]}
           <TopBarActions {actions} menuLabel="Rules actions" />

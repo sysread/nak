@@ -368,6 +368,10 @@
           kind: 'create',
           statement_at_change: saved.statement,
           message: createChangelogMessage(situation),
+          // A create has nothing before it - known-empty, not unknown
+          // (the memory/wiki size-delta contract).
+          chars_before: 0,
+          chars_after: saved.statement.length,
         });
       } catch {
         // best-effort; the create succeeded regardless.
@@ -423,6 +427,12 @@
           kind: 'update',
           statement_at_change: updated.statement,
           message,
+          // openRule still holds the pre-edit row here (it is patched
+          // below), so its statement length is the honest before-side.
+          // Only the statement is measured - it is the rule content
+          // replayed into the priming fire block.
+          chars_before: openRule.statement.length,
+          chars_after: updated.statement.length,
         });
       } catch {
         // best-effort; the edit succeeded regardless.
@@ -507,6 +517,14 @@
           kind: 'update',
           statement_at_change: updated.statement,
           message: candidateReviewMessage(decision),
+          // Approve IS a promotion: the statement enters active
+          // service unchanged, so the candidate's length stamps both
+          // sides (known size, zero delta). A decline settles the row
+          // out of service - sizes are not meaningful, omit them.
+          ...(decision === 'active' && {
+            chars_before: updated.statement.length,
+            chars_after: updated.statement.length,
+          }),
         });
       } catch {
         // best-effort; the review write succeeded regardless.
@@ -642,6 +660,9 @@
           kind: 'delete',
           statement_at_change: doomedStatement,
           message,
+          // A delete has nothing after it - known-empty, not unknown.
+          chars_before: doomedStatement.length,
+          chars_after: 0,
         });
       } catch {
         // best-effort; the delete succeeded regardless.

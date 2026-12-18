@@ -34,6 +34,7 @@
     formatChangelogStamp,
     isExhausted,
     kindLabel,
+    rulesSizeDelta,
   } from '$lib/ui/rules-changelog-panel';
 
   let entries = $state<RuleChangelogEntry[]>([]);
@@ -133,6 +134,9 @@
   {:else}
     <ul class="rules-changelog-list">
       {#each entries as entry (entry.id)}
+        <!-- Hoisted here because {@const} must be an immediate child of
+             the block, not of arbitrary markup inside it. -->
+        {@const delta = rulesSizeDelta(entry)}
         <!-- kind- class rides the row as well as the chip so the
              terminal style's left bar (styles.css component deltas)
              can take the action color without reaching into the row's
@@ -158,6 +162,17 @@
               <span class="rules-changelog-label-gone">
                 {entry.statement_at_change}
               </span>
+            {/if}
+            {#if delta}
+              <span
+                class="rules-changelog-size"
+                class:grew={delta.chars > 0}
+                class:shrank={delta.chars < 0}
+                class:significant={delta.significant}
+                title="Rule statement {delta.chars > 0
+                  ? 'grew'
+                  : 'shrank'} by {Math.abs(delta.chars).toLocaleString()} characters"
+              >{delta.label}</span>
             {/if}
             <time
               class="rules-changelog-stamp"
@@ -256,6 +271,40 @@
     border-color: color-mix(in srgb, #b91c1c 40%, transparent);
     color: #b91c1c;
   }
+  /* Size-delta chip. Deliberately quieter than the kind chips - it is a
+     secondary signal, and a row with no size change shows nothing here
+     at all, so the column is sparse by design. Tabular figures keep the
+     numbers from jittering as rows scroll past. Same tint-plus-border
+     construction as the kind chips so it survives both themes without
+     per-theme overrides. Mirrors the memory panel's chip. */
+  .rules-changelog-size {
+    font-size: 0.7rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    padding: 0.1rem 0.35rem;
+    border-radius: var(--radius-pill);
+    border: 1px solid transparent;
+    opacity: 0.75;
+  }
+  /* Growth reads as the direction worth noticing - the statement is
+     replayed into the priming fire block, so a row that grew costs
+     prompt tokens on every future fire. Shrink is the healthy
+     direction and stays visually calm. */
+  .rules-changelog-size.grew {
+    background: color-mix(in srgb, #b45309 12%, transparent);
+    border-color: color-mix(in srgb, #b45309 30%, transparent);
+    color: #b45309;
+  }
+  .rules-changelog-size.shrank {
+    background: color-mix(in srgb, #15803d 12%, transparent);
+    border-color: color-mix(in srgb, #15803d 30%, transparent);
+    color: #15803d;
+  }
+  /* A big move earns full opacity rather than a different hue - the
+     direction is already carried by color. */
+  .rules-changelog-size.significant {
+    opacity: 1;
+  }
   .rules-changelog-link {
     background: none;
     border: none;
@@ -265,6 +314,12 @@
     font: inherit;
     padding: 0;
     text-align: left;
+    /* The statement runs to 400 chars and this flex row's item
+       min-width would otherwise refuse to shrink below an unbroken
+       run of text, pushing the row off the panel's right edge.
+       `anywhere` (not break-word) because it alone shrinks the
+       min-content width the flex item sizes from. */
+    overflow-wrap: anywhere;
   }
   .rules-changelog-link:hover {
     color: var(--link-hover, var(--text));
@@ -272,6 +327,7 @@
   .rules-changelog-label-gone {
     color: var(--muted);
     font-style: italic;
+    overflow-wrap: anywhere;
   }
   .rules-changelog-stamp {
     color: var(--muted);

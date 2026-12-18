@@ -4995,8 +4995,8 @@ button.top-bar-pinned {
   border-left: 2px solid var(--edge);
 }
 
-/* The default-page and diagnostic-modal card stacks - wiki + memory
-   changelog rows, the samskara diagnostics blocks, the seedling
+/* The default-page and diagnostic-modal card stacks - wiki + memory +
+   rules changelog rows, the samskara diagnostics blocks, the seedling
    inspector's intent cards, the intuition drive rows, and the bias
    profile's row/observation/evidence/thread cards (classes live in
    their component .svelte files; global CSS reaches them because
@@ -5009,6 +5009,7 @@ button.top-bar-pinned {
    anything a blanket rule could assign. */
 :root[data-style='terminal'] .wiki-changelog-row,
 :root[data-style='terminal'] .memory-changelog-row,
+:root[data-style='terminal'] .rules-changelog-row,
 :root[data-style='terminal'] .health-summary-block,
 :root[data-style='terminal'] .health-card,
 :root[data-style='terminal'] .intent-card,
@@ -5064,18 +5065,21 @@ button.top-bar-pinned {
 }
 
 /* Changelog rows carry their action's kind- class (create / update /
-   delete, plus the wiki's record_* variants) so the bar can take the
-   action color. The hex values deliberately mirror the kind chips
-   inside the rows (see WikiChangelogPanel / MemoryChangelogPanel) so
+   delete, plus the wiki's record_* variants and the rules' confirm /
+   disconfirm signals) so the bar can take the action color. The hex
+   values deliberately mirror the kind chips inside the rows (see
+   WikiChangelogPanel / MemoryChangelogPanel / RulesChangelogPanel) so
    bar and chip read as one signal, rather than routing through
-   --ok/--warn/--danger, which shift per theme while the chips don't. */
-:root[data-style='terminal'] :is(.wiki-changelog-row, .memory-changelog-row):is(.kind-create, .kind-record_create) {
+   --ok/--warn/--danger, which shift per theme while the chips don't.
+   The rules panel's confirm rides the create green and disconfirm the
+   delete red - the same mapping its chips use. */
+:root[data-style='terminal'] :is(.wiki-changelog-row, .memory-changelog-row, .rules-changelog-row):is(.kind-create, .kind-record_create, .kind-confirm) {
   border-left-color: #15803d;
 }
-:root[data-style='terminal'] :is(.wiki-changelog-row, .memory-changelog-row):is(.kind-update, .kind-record_update) {
+:root[data-style='terminal'] :is(.wiki-changelog-row, .memory-changelog-row, .rules-changelog-row):is(.kind-update, .kind-record_update) {
   border-left-color: #b45309;
 }
-:root[data-style='terminal'] :is(.wiki-changelog-row, .memory-changelog-row):is(.kind-delete, .kind-record_delete) {
+:root[data-style='terminal'] :is(.wiki-changelog-row, .memory-changelog-row, .rules-changelog-row):is(.kind-delete, .kind-record_delete, .kind-disconfirm) {
   border-left-color: #b91c1c;
 }
 
@@ -5163,6 +5167,7 @@ button.top-bar-pinned {
   .msg.assistant:hover,
   .wiki-changelog-row:hover,
   .memory-changelog-row:hover,
+  .rules-changelog-row:hover,
   .health-summary-block:hover,
   .health-card:hover,
   .intent-card:hover,
@@ -5181,6 +5186,7 @@ button.top-bar-pinned {
 .msg.assistant:active,
 .wiki-changelog-row:active,
 .memory-changelog-row:active,
+.rules-changelog-row:active,
 .health-summary-block:active,
 .health-card:active,
 .intent-card:active,
