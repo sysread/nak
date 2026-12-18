@@ -12,6 +12,8 @@ import {
   authorLabel,
   closeFeedbackPayload,
   feedbackActionNotice,
+  feedbackAttachmentFileError,
+  feedbackAttachmentPath,
   feedbackEmptyMessage,
   feedbackFileFormError,
   feedbackGovernFormError,
@@ -33,6 +35,8 @@ import {
   MAX_FEEDBACK_TITLE_CHARS,
   MAX_FEEDBACK_TOOL_NAME_CHARS,
 } from '../src/lib/feedback';
+import { MAX_ATTACHMENT_BYTES } from '../src/lib/attachments';
+import { feedbackSchema } from '../src/lib/tools/feedback.schema';
 
 describe('author labels', () => {
   it('renders the three-way attribution per D3', () => {
@@ -160,6 +164,71 @@ describe('op-payload builders', () => {
       report_id: 'r1',
       note: 'live again',
     });
+  });
+
+  it('rides attachment_path on the report payload only when provided', () => {
+    expect(
+      reportFeedbackPayload({
+        kind: 'bug',
+        title: 't',
+        body: 'b',
+        attachmentPath: 'uid-1/abcd/screenshot.png',
+      })
+    ).toEqual({
+      op: 'report',
+      kind: 'bug',
+      title: 't',
+      body: 'b',
+      attachment_path: 'uid-1/abcd/screenshot.png',
+    });
+    expect(
+      reportFeedbackPayload({ kind: 'idea', title: 't', body: 'b' })
+            ).not.toHaveProperty('attachment_path');
+  });
+});
+
+describe('screenshot attachments', () => {
+  it('mints the feedback-bucket key as <user_id>/<uuid>/<basename>', () => {
+    const path = feedbackAttachmentPath('uid-1', 'shot.png');
+    const parts = path.split('/');
+    expect(parts[0]).toBe('uid-1');
+    expect(parts[2]).toBe('shot.png');
+    // The middle segment is a uuid-shaped blob (36 chars with dashes).
+    expect(parts[1]).toMatch(/^[0-9a-f-]{36}$/);
+    // A path-y filename collapses to its basename - no forged segments.
+    expect(feedbackAttachmentPath('uid-1', '../../etc/passwd').endsWith('passwd')).toBe(true);
+  });
+
+  it('accepts an image under the per-file cap and rejects the rest', () => {
+    expect(
+      feedbackAttachmentFileError({ mimeType: 'image/png', sizeBytes: 1024 })
+    ).toBeNull();
+    expect(
+      feedbackAttachmentFileError({
+        mimeType: 'text/plain',
+        sizeBytes: 1024,
+      })
+    ).toMatch(/image/i);
+    expect(
+      feedbackAttachmentFileError({
+        mimeType: 'image/jpeg',
+        sizeBytes: MAX_ATTACHMENT_BYTES + 1,
+      })
+    ).toMatch(/MB or smaller/);
+  });
+
+  it('v1 wire contract: the chat schema does not declare attachment_path', () => {
+    // The model has no upload path in v1 - the report op's
+    // attachment_path is reachable only through the admin UI's REST
+    // route. The wire schema stays closed over it (the central
+    // validator rejects undeclared keys), so a crafted model arg
+    // cannot smuggle a foreign pointer in.
+    const properties = Object.keys(
+      (feedbackSchema as {
+        parameters: { properties: Record<string, unknown> };
+      }).parameters.properties
+    );
+    expect(properties).not.toContain('attachment_path');
   });
 });
 

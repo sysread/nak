@@ -28,6 +28,7 @@ function report(id: string, overrides: Record<string, unknown> = {}) {
     title: `report ${id}`,
     body: 'body',
     tool_name: null,
+    attachment_path: null,
     thread_id: null,
     status: 'open',
     status_note: null,

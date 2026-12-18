@@ -27,6 +27,7 @@
    */
   import { app } from '$lib/state.svelte';
   import { route, navigate } from '$lib/routing.svelte';
+  import Markdown from '../components/Markdown.svelte';
   import {
     feedbackStore,
     loadFeedbackReport,
@@ -44,10 +45,12 @@
     MAX_FEEDBACK_TOOL_NAME_CHARS,
     FEEDBACK_KINDS,
   } from '$lib/feedback';
+  import { formatBytes } from '$lib/attachments';
   import {
     actorLabel,
     authorLabel,
     feedbackActionNotice,
+    feedbackAttachmentFileError,
     feedbackFileFormError,
     feedbackGovernFormError,
     feedbackPanelSurface,
@@ -68,8 +71,16 @@
      * dedicated callback prop (the wiki panel's trigger pattern).
      */
     triggerFileView?: boolean;
+    /**
+     * Shell callback fired when the open report deselects (back to
+     * the queue). On mobile the report list lives in the drawer, so
+     * the shell auto-opens it here - otherwise the empty landing
+     * dead-ends until the user swipes or taps the menu (the
+     * cookbook panel's deselect pattern).
+     */
+    onDeselect?: () => void;
   }
-  let { triggerFileView = $bindable(false) }: Props = $props();
+  let { triggerFileView = $bindable(false), onDeselect }: Props = $props();
 
   // Watch the top-bar trigger: open the filing form (clearing any
   // open report, per startFile) and reset the flag for the next click.
@@ -112,6 +123,11 @@
   let formTitle = $state('');
   let formBody = $state('');
   let formToolName = $state('');
+  // The screenshot (v1: one per report). The File stays in memory
+  // until submit (upload then file the report); the preview URL is
+  // the object URL for the picked image, revoked on remove/clear.
+  let formScreenshot = $state<File | null>(null);
+  let formScreenshotUrl = $state<string | null>(null);
 
   // Reply draft + the govern strip (close/reopen). The strip's note
   // field is its own: a close's "why" should not pre-fill from an
@@ -133,15 +149,83 @@
 
   const actionNotice = $derived(feedbackActionNotice(actionStatus, DONE_TEXT));
 
+  // --- Detail screenshot's signed URL -------------------------------
+
+  // Minted on demand for the open report's attachment_path (the
+  // file-storage read pattern: signed URL, never bytes). 'error' is
+  // its own state so a failed mint renders an honest line instead of
+  // a broken image icon.
+  let screenshotUrl = $state<string | null>(null);
+  $effect(() => {
+    const path = feedbackStore.detail?.found
+      ? feedbackStore.detail.report.attachment_path
+      : null;
+    const supabase = app.supabase;
+    if (!path || !supabase) {
+      screenshotUrl = null;
+      return;
+    }
+    let cancelled = false;
+    screenshotUrl = null;
+    supabase
+      .createFeedbackScreenshotUrl(path)
+      .then((url) => {
+        if (!cancelled) screenshotUrl = url;
+      })
+      .catch(() => {
+        if (!cancelled) screenshotUrl = 'error';
+      });
+    return () => {
+      cancelled = true;
+    };
+  });
+
   function clearForms(): void {
     formKind = 'bug';
     formTitle = '';
     formBody = '';
     formToolName = '';
+    clearScreenshot();
     replyBody = '';
     governMode = 'idle';
     governResolution = 'done';
     governNote = '';
+  }
+
+  // Drop the picked screenshot: revoke the object URL so the browser
+  // can free the decoded preview bytes.
+  function clearScreenshot(): void {
+    if (formScreenshotUrl !== null) URL.revokeObjectURL(formScreenshotUrl);
+    formScreenshot = null;
+    formScreenshotUrl = null;
+  }
+
+  // The filing form's image picker (the cookbook photo-edit pattern:
+  // a label-wrapped hidden input). One image, validated client-side
+  // (image mime + the house per-file cap) before it is accepted into
+  // form state.
+  function pickScreenshot(e: Event): void {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0] ?? null;
+    // Re-selecting the same file must re-fire change; clearing the
+    // input's value is what makes that work.
+    input.value = '';
+    clearScreenshot();
+    if (!file) return;
+    const validationError = feedbackAttachmentFileError({
+      mimeType: file.type,
+      sizeBytes: file.size,
+    });
+    if (validationError) {
+      actionStatus = {
+        kind: 'error',
+        action: 'file',
+        message: validationError,
+      };
+      return;
+    }
+    formScreenshot = file;
+    formScreenshotUrl = URL.createObjectURL(file);
   }
 
   // Route teardown: a navigation TO a report row discards unsaved
@@ -158,6 +242,16 @@
     actionStatus = { kind: 'idle' };
     clearForms();
   });
+
+  // Back to the queue (the detail's back affordance + the post-delete
+  // path). Just clears the routed id; the route-watch above runs the
+  // state reset, and the shell's onDeselect auto-opens the drawer on
+  // mobile (the cookbook panel's deselect flow).
+  function backToQueue(): void {
+    if (!route.feedback_report_id) return;
+    navigate({ feedback_report_id: null });
+    onDeselect?.();
+  }
 
   function startFile(): void {
     // Clear a stale routed id so the form is the whole surface and
@@ -207,11 +301,24 @@
     }
     actionStatus = { kind: 'busy', action: 'file' };
     try {
+      // Upload the screenshot first (when one is picked) so the
+      // report op can claim its path in the same pass. An upload
+      // that never gets claimed - the report op fails after it -
+      // leaves an orphan the daily GC sweep reclaims.
+      let attachmentPath: string | undefined;
+      if (formScreenshot && app.supabase) {
+        attachmentPath = await app.supabase.uploadFeedbackScreenshot({
+          filename: formScreenshot.name,
+          file: formScreenshot,
+          contentType: formScreenshot.type,
+        });
+      }
       const saved = await fileFeedbackReport(app.supabase, {
         kind: formKind,
         title,
         body,
         toolName: toolName.length > 0 ? toolName : undefined,
+        attachmentPath,
       });
       filing = false;
       clearForms();
@@ -364,6 +471,38 @@
             {formToolName.length}/{MAX_FEEDBACK_TOOL_NAME_CHARS}
           </span>
         </div>
+        <!-- Screenshot (optional, one image): the cookbook photo-edit
+             pattern - a label-wrapped hidden file input. The preview
+             shows what will upload; removing it before filing drops
+             the pick (no orphan - nothing uploaded yet). -->
+        <div class="form-row">
+          <span class="feedback-attach-label">Screenshot (optional)</span>
+          {#if formScreenshot && formScreenshotUrl}
+            <div class="feedback-attach-preview">
+              <img src={formScreenshotUrl} alt="Screenshot preview" />
+              <div class="feedback-attach-meta">
+                <span class="subtle">
+                  {formScreenshot.name} - {formatBytes(formScreenshot.size)}
+                </span>
+                <button
+                  type="button"
+                  class="secondary"
+                  onclick={clearScreenshot}
+                >Remove</button>
+              </div>
+            </div>
+          {:else}
+            <label class="feedback-attach-add">
+              <input
+                type="file"
+                accept="image/*"
+                onchange={pickScreenshot}
+              />
+              <span aria-hidden="true">+</span>
+              <span class="subtle">Attach a screenshot</span>
+            </label>
+          {/if}
+        </div>
         <div class="feedback-edit-footer">
           <div class="feedback-save-state" aria-live="polite">
             {#if actionNotice}
@@ -414,6 +553,15 @@
       {@const replies = feedbackStore.detail.replies}
       {@const transitions = feedbackStore.detail.transitions}
       <article class="feedback-card" data-feedback-id={r.id}>
+        <div class="feedback-detail-top">
+          <!-- Mobile-only (the sidebar covers desktop): the route-driven
+               detail has no persistent list column to return to. -->
+          <button
+            type="button"
+            class="secondary feedback-back"
+            onclick={backToQueue}
+          >Back to reports</button>
+        </div>
         <p class="feedback-card-title">{r.title}</p>
         <div class="feedback-card-meta">
           <span class="subtle feedback-card-kind">{r.kind}</span>
@@ -428,12 +576,35 @@
           {/if}
         </div>
         <div class="feedback-card-section">
-          <p class="feedback-card-text">{r.body}</p>
+          <div class="feedback-card-text">
+            <Markdown content={r.body} />
+          </div>
         </div>
+        {#if r.attachment_path}
+          <div class="feedback-card-section">
+            <h3 class="feedback-card-heading">Screenshot</h3>
+            {#if screenshotUrl === 'error'}
+              <p class="subtle">Couldn't load the screenshot.</p>
+            {:else if screenshotUrl}
+              <!-- The message-attachment image pattern: the image is
+                   the click-through to the signed URL (full size in
+                   a new tab). -->
+              <a href={screenshotUrl} target="_blank" rel="noopener">
+                <img
+                  class="feedback-screenshot"
+                  src={screenshotUrl}
+                  alt="Report screenshot"
+                />
+              </a>
+            {:else}
+              <p class="subtle">Loading screenshot...</p>
+            {/if}
+          </div>
+        {/if}
         {#if r.status_note}
           <div class="feedback-card-section">
             <h3 class="feedback-card-heading">Status note</h3>
-            <p class="feedback-card-text">{r.status_note}</p>
+            <p class="feedback-note-text">{r.status_note}</p>
           </div>
         {/if}
         <div class="feedback-card-actions">
@@ -515,7 +686,9 @@
                 <span class="feedback-reply-author">{authorLabel(reply.author)}</span>
                 <span class="subtle">{filedDateLabel(reply.created_at)}</span>
               </div>
-              <p class="feedback-reply-body">{reply.body}</p>
+              <div class="feedback-reply-body">
+              <Markdown content={reply.body} />
+            </div>
             </div>
           {/each}
         {/if}
@@ -572,17 +745,28 @@
 </section>
 
 <style>
+  /* The wiki panel's shape: the section fills main.chat's leftover
+     space and the body is the scroll container. overflow-y is
+     load-bearing for mobile - when the on-screen keyboard shrinks
+     the layout viewport (Android resizes-content), the scrollable
+     body is what lets the browser lift the focused textarea above
+     the keyboard; a non-scrollable panel butts the form against it.
+     The padding keeps report bodies off the drawer's edges. */
   .feedback-panel {
+    flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
-    min-height: 0;
   }
   .feedback-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
-    min-height: 0;
+    padding: 1rem 1.25rem 2rem;
   }
   .feedback-landing-actions {
     display: flex;
@@ -640,14 +824,39 @@
     font-size: 0.85rem;
     font-weight: 600;
   }
+  /* Markdown containers: the .md styles own whitespace and block
+     spacing inside; these wrappers only guard overflow. (Notes -
+     status + transition - stay plain text.) */
   .feedback-card-text {
+    overflow-wrap: anywhere;
+  }
+  /* Plain-text note: a one-line why from the close/reopen input -
+     no markdown, so a bare paragraph with the wrap guard. */
+  .feedback-note-text {
     margin: 0;
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
   .feedback-card-actions {
     display: flex;
     gap: 0.5rem;
+  }
+  /* Detail header row: the back affordance lives here on mobile
+     (the sidebar covers desktop, so it is hidden there - the same
+     media-query split as the top bar's hamburger). */
+  .feedback-detail-top {
+    display: flex;
+  }
+  .feedback-back {
+    align-self: flex-start;
+  }
+  /* The report's screenshot: width-capped render, click-through to
+     the signed URL (the message-attachment image pattern). */
+  .feedback-screenshot {
+    max-width: 100%;
+    max-height: 24rem;
+    border: 1px solid var(--border, rgba(128, 128, 128, 0.3));
+    border-radius: 0.5rem;
+    display: block;
   }
   /* The govern strip mirrors the rules confirm-strip shape: an
      inline form under the actions it modifies. */
@@ -684,8 +893,6 @@
     font-size: 0.85rem;
   }
   .feedback-reply-body {
-    margin: 0;
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
   .feedback-reply-compose {
@@ -729,6 +936,11 @@
   .feedback-form-textarea {
     min-height: 5rem;
     resize: vertical;
+    /* When the mobile keyboard opens, the browser scrolls the focused
+       textarea into view; without a scroll margin it lands flush
+       against the keyboard's top edge (the "butting up against" feel
+       from the report). The margin leaves a breathing gap. */
+    scroll-margin-bottom: 1.25rem;
   }
   .feedback-edit-footer {
     display: flex;
@@ -742,5 +954,62 @@
   }
   .char-count {
     align-self: flex-end;
+  }
+  /* Screenshot picker (the cookbook photo-edit pattern): a dashed
+     drop-target label wrapping a hidden file input. */
+  .feedback-attach-label {
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+  .feedback-attach-add {
+    width: 100%;
+    padding: 0.75rem;
+    border: 1px dashed var(--border, rgba(128, 128, 128, 0.3));
+    border-radius: 0.5rem;
+    background: var(--bg-2, transparent);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
+    cursor: pointer;
+    color: var(--muted, inherit);
+  }
+  .feedback-attach-add:hover {
+    border-color: var(--muted, currentColor);
+  }
+  .feedback-attach-add input {
+    /* The label is the click target; the input itself never renders. */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .feedback-attach-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+  .feedback-attach-preview img {
+    max-width: 14rem;
+    max-height: 10rem;
+    object-fit: contain;
+    border: 1px solid var(--border, rgba(128, 128, 128, 0.3));
+    border-radius: 0.5rem;
+  }
+  .feedback-attach-meta {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    justify-content: space-between;
+  }
+  /* Wide viewports show the persistent sidebar list, so the back
+     button is mobile-only chrome (the 720px breakpoint is the
+     styles.css mobile split). */
+  @media (min-width: 720.01px) {
+    .feedback-detail-top {
+      display: none;
+    }
   }
 </style>

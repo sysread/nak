@@ -51,6 +51,10 @@ import * as digestsApi from './supabase/digests';
 // search, bucket upload + signed download URLs), same delegation
 // pattern.
 import * as documentsApi from './supabase/documents';
+// Feedback-attachment slice (the filing form's screenshot: bucket
+// upload + signed render URL), same delegation pattern. The feedback
+// ROW ops ride the /feedback route via venice-proxy, not this slice.
+import * as feedbackApi from './supabase/feedback';
 // Grocery-list domain slice (sections, catalog products, list
 // entries, product photos), same delegation pattern.
 import * as groceryApi from './supabase/grocery';
@@ -1348,6 +1352,18 @@ export class SupabaseService {
 
   async createDocumentDownloadUrl(storagePath: string, expiresInSeconds = 300): Promise<string> {
     return documentsApi.createDocumentDownloadUrl(this.client, storagePath, expiresInSeconds);
+  }
+
+  async uploadFeedbackScreenshot(args: {
+    filename: string;
+    file: Blob;
+    contentType: string;
+  }): Promise<string> {
+    return feedbackApi.uploadFeedbackScreenshot(this.client, args);
+  }
+
+  async createFeedbackScreenshotUrl(storagePath: string, expiresInSeconds = 3600): Promise<string> {
+    return feedbackApi.createFeedbackScreenshotUrl(this.client, storagePath, expiresInSeconds);
   }
 
   // --- Wiki sources, changelog & agent runs ----------------------------

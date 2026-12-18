@@ -67,13 +67,15 @@ describe('schema storage policy guardrail', () => {
   };
 
   it('scanner actually sees the storage policies (parses non-vacuously)', () => {
-    // Five buckets x the original three policies + two update policies.
+    // Five buckets x the original three policies + two update policies
+    // + the feedback bucket's three (admin-gated).
     // Raise the floor as buckets are added; a scanner that matches
     // only some subset fails loudly here instead of passing vacuously.
-    expect(policies.length).toBeGreaterThanOrEqual(17);
+    expect(policies.length).toBeGreaterThanOrEqual(20);
     const names = policies.map((p) => p.name);
     expect(names.some((n) => n.includes('recipe-images')), 'scanner lost the recipe-images policies').toBe(true);
     expect(names.some((n) => n.includes('documents')), 'scanner lost the documents policies').toBe(true);
+    expect(names.some((n) => n.includes('feedback')), 'scanner lost the feedback policies').toBe(true);
   });
 
   for (const bucket of CONTENT_ADDRESSED_BUCKETS) {

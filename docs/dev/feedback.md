@@ -209,6 +209,100 @@ and read; the family accounts get the tool declared on the wire
   features; one-off transient errors are not reports; the
   check-before-filing dedup guard; announce-in-reply.
 
+## Rendered surfaces + the filing form (report a93ef0dc)
+
+The UI panel's readability fixes, decided 2026-12-18:
+
+- **Markdown rendering.** Report bodies and reply bodies are
+  model- or admin-authored markdown, so the panel renders them
+  through the shared `Markdown.svelte` component (marked + the
+  DOMPurify allowlist in `src/lib/markdown.ts` - sanitization is
+  the renderer's, never raw HTML). Status notes and transition
+  notes stay plain text: they are governed one-line whys, not
+  documents. The plain-text `white-space: pre-wrap` styles come
+  off the bodies that render markdown.
+- **Panel scroll + padding.** The panel body adopts the wiki
+  panel's shape: `.feedback-panel { flex: 1; min-height: 0 }`,
+  `.feedback-body { flex: 1; min-height: 0; overflow-y: auto;
+  padding: 1rem 1.25rem 2rem }`. This is also the Android
+  keyboard fix (reports a93ef0dc + b52b1b10): the filing form's
+  textarea previously sat in a non-scrollable panel, so nothing
+  could lift it above the on-screen keyboard; a scrollable body
+  lets the browser scroll the focused textarea into view, and the
+  shell's existing keyboard plumbing
+  (`interactive-widget=resizes-content` + `--keyboard-inset`) does
+  the rest. It is likewise the mobile scroll-architecture fix
+  (report 839f203d): overflow content - the reply composer,
+  the status history - becomes reachable.
+- **Back affordance + issues-list rows** (report b52b1b10): the
+  detail card gains a mobile-only "Back to reports" button (the
+  sidebar covers wide viewports, so the 720px media query hides
+  it there); deselecting routes `{feedback_report_id: null}` and
+  the shell's `onDeselect` auto-opens the drawer on mobile (the
+  cookbook panel's deselect flow). The sidebar rows read as an
+  issues list: leading status dot + title on line one, status
+  word / kind / filed date as the meta line.
+
+## Attachments (v1: the filing form's screenshot)
+
+Design decided 2026-12-18 (report a93ef0dc's third ask). One
+screenshot per report; the row carries the pointer.
+
+- **Bucket `feedback`** (private), keys
+  `<user_id>/<client-uuid>/<filename>` (row-id-keyed: re-uploads
+  get distinct keys, so three policies - select / insert / delete
+  - not the content-addressed four). Policies are the house
+  self-prefix predicate ANDed with the ADMIN gate:
+  `auth.uid() = any((select admin_user_ids from public.app_config
+  where id = true))` - the same allowlist the ops module's gate
+  reads, subqueried (app_config is authenticated-readable, so the
+  policy can read it; qualified `public.` because the storage
+  runtime's search_path is the one unknown). Service-role writers
+  (the edge function, the GC) bypass RLS as everywhere.
+- **Schema**: `feedback_reports.attachment_path text null`
+  (`add column if not exists`) plus a plain index on it - the GC
+  anti-join probes the column per bucket object, so it must stay
+  index-probable (the `wiki_record_files_storage_path_idx`
+  rationale).
+- **Upload path (browser-direct)**: the filing form gains an
+  image picker (accept image/*, preview + remove before filing).
+  The size cap is the attachments module's `MAX_ATTACHMENT_BYTES`
+  (`src/lib/attachments.ts`) - no new feedback-specific limit
+  constant, which would trip the feedback-limits parity pin. On
+  submit the browser uploads to the bucket at a client-minted
+  uuid path, then passes `attachment_path` to the report op.
+  Upload-then-fail leaves an orphan object - the GC sweep is the
+  backstop.
+- **Read path**: the get/list ops return `attachment_path`; the
+  detail panel mints a short-lived signed URL client-side (the
+  admin's own JWT passes the bucket's admin-gated SELECT) and
+  renders the image.
+- **Ops module**: `reportOp` accepts an optional
+  `attachment_path`, validated to the caller's own
+  `<user_id>/` prefix with no `..` segments. The CHAT tool's wire
+  schema does not declare it in v1 - the model has no upload path
+  yet (validateToolArgs rejects the unknown key).
+- **GC sweep `feedback-attachment-gc`** (daily): orphan bucket
+  objects - no `feedback_reports.attachment_path` claims them,
+  1-hour age grace - a direct clone of wiki-record-file-gc
+  (reusing its pure driver), backed by the
+  `list_orphan_feedback_objects` RPC and its own line in
+  deploy.yml. Reports are never deleted, so orphans come only
+  from upload-then-abandon (form cancelled after upload, or a
+  failed report op).
+- **v2 (deferred)**: attaching to a report an image the user
+  already sent in chat - the chat tool's report op would copy
+  (or reference) an existing `message_attachments` object into
+  the feedback bucket server-side. Deferred: it needs a
+  copy-vs-reference decision and a v1 of the direct-upload path
+  to build on.
+- **Completion sweep**: the observable-behavior changes (screenshot
+  picker, markdown rendering, scroll/back/issues-list UX) update
+  `docs/user/feedback-reports.md` and the
+  `docs/qa/use-cases/feedback-reports.md` walkthrough in the same
+  PR, with the mobile steps executed at a 360x640-class viewport
+  and results rows appended per run.
+
 ## Unattended operation
 
 The desk runs unattended (overnight) on a two-layer watch. The

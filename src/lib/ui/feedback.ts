@@ -19,6 +19,7 @@ import {
   MAX_FEEDBACK_TOOL_NAME_CHARS,
   FEEDBACK_KINDS,
 } from '../feedback';
+import { MAX_ATTACHMENT_BYTES } from '../attachments';
 
 /**
  * Debounce window between the user's last keystroke and the search
@@ -148,13 +149,15 @@ export function statusChipClass(status: string): string | null {
 /**
  * The report op's wire payload. tool_name is omitted when empty - the
  * route validates per-op fields, and a stray empty string would fail
- * nothing but reads sloppy on the wire.
+ * nothing but reads sloppy on the wire. attachmentPath (the screenshot
+ * the form uploaded first) rides as attachment_path when present.
  */
 export function reportFeedbackPayload(args: {
   kind: string;
   title: string;
   body: string;
   toolName?: string;
+  attachmentPath?: string;
 }): Record<string, unknown> {
   return {
     op: 'report',
@@ -162,6 +165,7 @@ export function reportFeedbackPayload(args: {
     title: args.title,
     body: args.body,
     ...(args.toolName ? { tool_name: args.toolName } : {}),
+    ...(args.attachmentPath ? { attachment_path: args.attachmentPath } : {}),
   };
 }
 
@@ -185,6 +189,50 @@ export function reopenFeedbackPayload(
   note: string
 ): Record<string, unknown> {
   return { op: 'reopen', report_id: reportId, note };
+}
+
+// ---------------------------------------------------------------
+// Screenshot attachments (v1: the filing form's direct upload)
+// ---------------------------------------------------------------
+
+/** Longest bucket-key filename segment the form will mint. */
+const ATTACHMENT_FILENAME_CHARS = 120;
+
+/**
+ * The feedback-bucket key for a filing form's screenshot:
+ * `<user_id>/<client-uuid>/<filename>`. The uuid is minted here (the
+ * attachments bucket's client-minted-id pattern) so the upload and
+ * the report op's attachment_path reference one key in a single pass.
+ * The filename collapses to its basename (slashes would forge folder
+ * segments, and `..` as a segment is the one traversal the ops
+ * module's path check rejects) and is capped for key hygiene.
+ */
+export function feedbackAttachmentPath(userId: string, filename: string): string {
+  const base = filename.split(/[\\/]/).pop() ?? 'screenshot';
+  const safe =
+    base.length > ATTACHMENT_FILENAME_CHARS
+      ? base.slice(0, ATTACHMENT_FILENAME_CHARS)
+      : base;
+  return `${userId}/${crypto.randomUUID()}/${safe}`;
+}
+
+/**
+ * Validate a picked screenshot before upload: images only, under the
+ * house per-file cap (the attachments bucket's MAX_ATTACHMENT_BYTES).
+ * Returns the error to display, or null when the file passes.
+ */
+export function feedbackAttachmentFileError(args: {
+  mimeType: string;
+  sizeBytes: number;
+}): string | null {
+  if (!args.mimeType.startsWith('image/')) {
+    return 'The screenshot must be an image file.';
+  }
+  if (args.sizeBytes > MAX_ATTACHMENT_BYTES) {
+    const mb = Math.round(MAX_ATTACHMENT_BYTES / 1024 / 1024);
+    return `The screenshot must be ${mb} MB or smaller.`;
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------

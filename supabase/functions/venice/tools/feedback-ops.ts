@@ -70,7 +70,7 @@ import {
 // Reports are read back whole (title, body, and the desk-owned
 // status fields): the read-back path is the point of the feature.
 const REPORT_FULL_SELECT =
-  'id, kind, title, body, tool_name, thread_id, status, ' +
+  'id, kind, title, body, tool_name, attachment_path, thread_id, status, ' +
   'status_note, desk_claim_holder, desk_claim_expires, filed_by, ' +
   'created_at, updated_at';
 
@@ -91,6 +91,7 @@ export interface ReportRow {
   title: string;
   body: string;
   tool_name: string | null;
+  attachment_path: string | null;
   thread_id: string | null;
   status: string;
   status_note: string | null;
@@ -158,8 +159,10 @@ export async function reportOp(
   const title = strArg(args.title);
   const body = strArg(args.body);
   const toolName = strArg(args.tool_name);
-
-  const errs = new ArgErrors();
+  const rawAttachment = args.attachment_path;
+  const attachmentPath = typeof rawAttachment === 'string'
+    ? rawAttachment.trim()
+    : '';  const errs = new ArgErrors();
   if (!FEEDBACK_KINDS.includes(kind as (typeof FEEDBACK_KINDS)[number])) {
     errs.add(`kind must be one of: ${FEEDBACK_KINDS.join(', ')}`);
   }
@@ -180,6 +183,30 @@ export async function reportOp(
       `tool_name exceeds ${MAX_FEEDBACK_TOOL_NAME_CHARS}-char limit (got ${toolName.length})`
     );
   }
+  // attachment_path (v1: the admin UI's screenshot upload) must name an
+  // object in the CALLER'S own feedback-bucket folder - the storage
+  // policy already enforced that on the upload; this re-checks the
+  // pointer the row will claim. A foreign prefix or a `..` segment
+  // would let the row point at someone else's object.
+  if (attachmentPath) {
+    const ownPrefix = `${ctx.userId}/`;
+    const segments = attachmentPath.split('/');
+    if (
+      !attachmentPath.startsWith(ownPrefix) ||
+      segments.some((s) => s === '..' || s.length === 0) ||
+      attachmentPath.length > 1024
+    ) {
+      errs.add(
+        'attachment_path must be a feedback-bucket path under the ' +
+          "caller's own folder (<user_id>/<id>/<filename>)"
+      );
+    }
+  } else if (rawAttachment !== undefined && rawAttachment !== null) {
+    // A crafted non-string (the REST route forwards raw JSON) is a
+    // refusal, not a silent drop - the caller meant to attach
+    // something.
+    errs.add('attachment_path must be a string storage path when present');
+  }
   errs.throwIfAny();
 
   // RLS OFF: user_id stamped (service role bypasses the zero-policy
@@ -196,6 +223,7 @@ export async function reportOp(
       title,
       body,
       tool_name: toolName || null,
+      attachment_path: attachmentPath || null,
       thread_id: ctx.threadId,
       filed_by: options?.author ?? 'nak',
     })

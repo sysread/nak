@@ -95,22 +95,31 @@
     </p>
   {:else}
     {#each feedbackStore.results as r (r.id)}
+      <!-- GitHub-issues-style row: leading status dot + title on the
+           top line, the status word / kind / filed date as the meta
+           line (the report's framing ask, 2026-12-18). -->
       <div class="row thread-row" data-feedback-id-link={r.id}>
         <button
-          class="thread grow"
+          class="thread grow feedback-issue-row"
           class:active={route.feedback_report_id === r.id}
           aria-current={route.feedback_report_id === r.id ? 'true' : undefined}
           onclick={() => pickReport(r.id)}
           title={`${r.title} - filed ${filedDateLabel(r.created_at)}`}
         >
-          <span class="feedback-list-title">{titleSnippet(r.title)}</span>
-          <span
-            class="subtle feedback-list-kind">{r.kind}</span>
-          {#if statusChipLabel(r.status)}
-            <span class="feedback-status-chip {statusChipClass(r.status)}">
-              {statusChipLabel(r.status)}
+          <span class="feedback-issue-top">
+            <span
+              class="feedback-status-dot {statusChipClass(r.status) ?? ''}"
+              aria-hidden="true"
+            ></span>
+            <span class="feedback-list-title">{titleSnippet(r.title)}</span>
+          </span>
+          <span class="feedback-issue-meta">
+            <span class="feedback-issue-status {statusChipClass(r.status) ?? ''}">
+              {statusChipLabel(r.status) ?? 'Unknown'}
             </span>
-          {/if}
+            <span class="subtle">{r.kind}</span>
+            <span class="subtle">filed {filedDateLabel(r.created_at)}</span>
+          </span>
         </button>
       </div>
     {/each}
@@ -143,9 +152,10 @@
     flex: 1;
     min-width: 0;
   }
-  /* Single-line report row: title snippet, trailing kind + status
-     chip. The snippet carries the row; the chips let the user scan
-     the queue's shape without opening anything. */
+  /* Issues-list row content: title snippet, then the meta line. The
+     snippet carries the row; the meta vocabulary (status word, kind,
+     filed date) lets the user scan the queue's shape without opening
+     anything. */
   .feedback-list-title {
     font-weight: 500;
     overflow: hidden;
@@ -153,24 +163,44 @@
     white-space: nowrap;
     max-width: 100%;
   }
-  .feedback-list-kind {
-    flex-shrink: 0;
+  /* Issues-list row: two lines (dot + title; status word / kind /
+     date). The status dot takes its tint from the same
+     feedback-status-* color classes the chips use - currentColor on
+     the background keeps one color vocabulary. */
+  .feedback-issue-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    align-items: stretch;
   }
-  /* Status chip: tinted text on the shared chip fill (the
-     recipe-records outcome-chip pattern; the class names come from
-     statusChipClass in the primitives). */
-  .feedback-status-chip {
+  .feedback-issue-top {
+    display: flex;
+    gap: 0.45rem;
+    align-items: center;
+    min-width: 0;
+  }
+  .feedback-status-dot {
     flex: 0 0 auto;
-    font-size: 0.7em;
-    font-weight: 600;
-    padding: 0.1rem 0.45rem;
+    width: 0.55rem;
+    height: 0.55rem;
     border-radius: var(--radius-pill);
-    background: var(--chip-bg, rgba(128, 128, 128, 0.18));
-    white-space: nowrap;
+    background: currentColor;
+    opacity: 0.85;
   }
-  /* open reads as "needs attention" (warn); in_progress is the
-     default chip fill (being worked needs no tint); done is ok;
-     wontfix mutes - resolved-by-decision, not success. */
+  .feedback-issue-meta {
+    display: flex;
+    gap: 0.5rem;
+    align-items: baseline;
+    padding-left: 1rem; /* Aligns the meta line under the title, past the dot. */
+  }
+  .feedback-issue-status {
+    font-size: 0.72em;
+    font-weight: 600;
+  }
+  /* Status colors (tint the dot + the status word): open reads as
+     "needs attention" (warn); in_progress is the default text color
+     (being worked needs no tint); done is ok; wontfix mutes -
+     resolved-by-decision, not success. */
   .feedback-status-open {
     color: var(--warn, #eab308);
   }

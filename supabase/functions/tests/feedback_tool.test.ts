@@ -225,6 +225,8 @@ Deno.test('report stamps user_id and thread_id, never status', async () => {
     title: 'memory_search cap too tight',
     body: 'The 20-result cap fights multi-topic lookups.',
     tool_name: 'memory_search',
+    // No attachment in v1's chat path - the pointer is null.
+    attachment_path: null,
     thread_id: 't-1',
     filed_by: 'nak',
     // status is NOT in the insert payload: the DB default owns it.
@@ -258,6 +260,55 @@ Deno.test('report rejects an unknown kind and a missing title', async () => {
     Error,
   );
   // Both refusals happened at the gate+validation stage: no inserts.
+  assertEquals(
+    f.chains.filter((c) => c.insertPayload !== null).length,
+    0,
+  );
+});
+
+// --- report attachments (v1: the admin UI's screenshot upload) -------
+
+Deno.test('report stores an own-prefixed attachment_path (the /feedback route path)', async () => {
+  const f = fake({ gateRow: ADMIN_ROW });
+  // The route does not run the tool wire-schema validator - the ops
+  // module is the only wall, so dispatchFeedbackOp is the surface
+  // under test here.
+  await dispatchFeedbackOp(
+    {
+      op: 'report',
+      kind: 'bug',
+      title: 't',
+      body: 'b',
+      attachment_path: 'u-1/9f1c2a40-1111-2222-3333-444455556666/shot.png',
+    },
+    f.ctx,
+  );
+  const rec = f.chains[1];
+  assertEquals(
+    rec.insertPayload?.attachment_path,
+    'u-1/9f1c2a40-1111-2222-3333-444455556666/shot.png',
+  );
+});
+
+Deno.test('report rejects a foreign-prefixed or traversing attachment_path', async () => {
+  const f = fake({ gateRow: ADMIN_ROW });
+  for (const bad of [
+    'someone-else/uuid/shot.png',
+    'u-1/../u-2/shot.png',
+    '/etc/passwd',
+    'shot.png',
+    42,
+  ]) {
+    await assertRejects(
+      () =>
+        dispatchFeedbackOp(
+          { op: 'report', kind: 'bug', title: 't', body: 'b', attachment_path: bad },
+          f.ctx,
+        ),
+      Error,
+    );
+  }
+  // Every refusal happened before any insert.
   assertEquals(
     f.chains.filter((c) => c.insertPayload !== null).length,
     0,

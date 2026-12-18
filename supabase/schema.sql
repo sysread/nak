@@ -19329,6 +19329,164 @@ create index if not exists feedback_reports_claimed_idx
   on public.feedback_reports (desk_claim_holder)
   where desk_claim_holder is not null;
 
+-- The filing form's screenshot (v1 of report a93ef0dc's attachment
+-- ask): one per report, stored as a pointer into the private
+-- `feedback` bucket - never bytes in the row. The browser uploads
+-- the image at a client-minted `<user_id>/<uuid>/<filename>` key,
+-- then files the report carrying the path; a NULL is the no-
+-- screenshot case. The ops module validates the pointer to the
+-- caller's own folder before the row claims it.
+alter table public.feedback_reports
+  add column if not exists attachment_path text;
+
+-- The attachment GC's anti-join probes this column per bucket object;
+-- keep it index-probable (the wiki_record_files_storage_path_idx
+-- rationale).
+create index if not exists feedback_reports_attachment_path_idx
+  on public.feedback_reports (attachment_path);
+
+-- bucket: public = false, reachable only via signed URLs or
+-- authenticated requests. The house self-prefix predicate applies
+-- ANDed with the ADMIN gate: the caller must be on the
+-- app_config.admin_user_ids allowlist - the same list the ops
+-- module's gate reads. app_config is authenticated-readable (its one
+-- policy), so the policy can subquery it; an unseeded/empty
+-- allowlist reads as deny (fail-closed). Three policies (select /
+-- insert / delete), not the content-addressed four: the keys are
+-- row-id-keyed (<user_id>/<uuid>/<filename>), so a re-upload gets a
+-- distinct key and never takes the UPDATE path.
+insert into storage.buckets (id, name, public)
+  values ('feedback', 'feedback', false)
+  on conflict (id) do nothing;
+
+drop policy if exists "feedback bucket is admin-readable" on storage.objects;
+create policy "feedback bucket is admin-readable" on storage.objects
+  for select to authenticated
+  using (
+    bucket_id = 'feedback'
+    and (storage.foldername(name))[1] = auth.uid()::text
+    and auth.uid() in (
+      select unnest(admin_user_ids) from public.app_config where id = true
+    )
+  );
+
+drop policy if exists "feedback bucket is admin-writable" on storage.objects;
+create policy "feedback bucket is admin-writable" on storage.objects
+  for insert to authenticated
+  with check (
+    bucket_id = 'feedback'
+    and (storage.foldername(name))[1] = auth.uid()::text
+    and auth.uid() in (
+      select unnest(admin_user_ids) from public.app_config where id = true
+    )
+  );
+
+drop policy if exists "feedback bucket is admin-deletable" on storage.objects;
+create policy "feedback bucket is admin-deletable" on storage.objects
+  for delete to authenticated
+  using (
+    bucket_id = 'feedback'
+    and (storage.foldername(name))[1] = auth.uid()::text
+    and auth.uid() in (
+      select unnest(admin_user_ids) from public.app_config where id = true
+    )
+  );
+
+-- Orphan-object GC for the feedback bucket. Reports are never
+-- deleted, so an orphan is an object whose upload never got claimed
+-- by a report row (the form cancelled after upload, or the report
+-- op failed) - SQL cannot delete the object, so a sweep does. Same
+-- shape as list_orphan_wiki_record_file_objects: a bounded batch of
+-- bucket objects with no claiming row, anti-joined on
+-- attachment_path, with a grace window so a freshly-uploaded object
+-- whose report insert hasn't landed yet is not mistaken for an
+-- orphan. No FOR UPDATE / claim: object deletion is idempotent.
+-- security definer + service-role-only.
+drop function if exists public.list_orphan_feedback_objects(int, int);
+create or replace function public.list_orphan_feedback_objects(
+  p_min_age_seconds int,
+  p_limit int
+) returns table (name text)
+language sql security definer
+set search_path = public as $$
+  select o.name
+    from storage.objects o
+   where o.bucket_id = 'feedback'
+     and o.created_at < now() - make_interval(secs => p_min_age_seconds)
+     and not exists (
+       select 1 from public.feedback_reports r
+        where r.attachment_path = o.name
+     )
+   order by o.created_at asc
+   limit p_limit
+$$;
+
+revoke all on function public.list_orphan_feedback_objects(int, int) from public, anon, authenticated;
+grant execute on function public.list_orphan_feedback_objects(int, int) to service_role;
+
+-- Cron dispatcher, same shape + Vault-secret custody as
+-- nak_trigger_wiki_record_file_gc.
+create or replace function public.nak_trigger_feedback_gc()
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+declare
+  v_url text;
+  v_key text;
+begin
+  begin
+    execute $q$ select decrypted_secret from vault.decrypted_secrets where name = 'project_url' $q$ into v_url;
+    execute $q$ select decrypted_secret from vault.decrypted_secrets where name = 'service_role_key' $q$ into v_key;
+  exception when others then
+    return;  -- vault not installed or unreadable; nothing to dispatch
+  end;
+  if v_url is null or v_key is null then
+    return;  -- secrets not seeded yet
+  end if;
+  begin
+    execute format(
+      $q$ select net.http_post(
+            url := %L,
+            headers := jsonb_build_object('Content-Type', 'application/json', 'Authorization', %L),
+            body := '{}'::jsonb
+          ) $q$,
+      v_url || '/functions/v1/feedback-attachment-gc',
+      'Bearer ' || v_key
+    );
+  exception when others then
+    raise notice 'nak_trigger_feedback_gc: dispatch failed: %', sqlerrm;
+  end;
+end;
+$fn$;
+
+revoke all on function public.nak_trigger_feedback_gc() from public, anon, authenticated;
+
+-- Daily sweep, offset from the other GC ticks (attachment-gc 23 4,
+-- wiki-record-file-gc 43 4, recipe-image-gc 37 5). Orphans appear
+-- only on upload-then-abandon, so once a day is plenty. Guarded +
+-- idempotent reschedule, same as the other GC crons.
+do $cron$
+begin
+  if exists (select 1 from pg_available_extensions where name = 'pg_cron')
+     and exists (select 1 from pg_available_extensions where name = 'pg_net') then
+    create extension if not exists pg_cron;
+    create extension if not exists pg_net;
+    if exists (select 1 from cron.job where jobname = 'nak-feedback-attachment-gc') then
+      perform cron.unschedule('nak-feedback-attachment-gc');
+    end if;
+    perform cron.schedule(
+      'nak-feedback-attachment-gc',
+      '03 5 * * *',
+      $job$ select public.nak_trigger_feedback_gc(); $job$
+    );
+  end if;
+exception when others then
+  raise notice 'feedback attachment gc cron setup skipped: %', sqlerrm;
+end
+$cron$;
+
 -- ---------------------------------------------------------------------------
 -- Data API reachability grants
 -- ---------------------------------------------------------------------------

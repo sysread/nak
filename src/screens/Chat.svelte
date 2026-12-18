@@ -10025,7 +10025,10 @@
              server-side regardless (D1). -->
         {#if app.isAdmin}
           {#if FeedbackComp}
-            <FeedbackComp bind:triggerFileView={feedbackFileTrigger} />
+            <FeedbackComp
+              bind:triggerFileView={feedbackFileTrigger}
+              onDeselect={openDrawerOnMobile}
+            />
           {/if}
         {:else}
           <p class="subtle">

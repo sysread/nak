@@ -84,6 +84,62 @@ read-back of desk-set status.
    clear the QA rows (local stack only - never run this against
    the linked project; replies and transitions cascade).
 
+### The UI pass (mobile-small viewport; the 2026-12-18 UX reports)
+
+Run at a 360x640-class viewport (plus one tall-narrow variant,
+e.g. 412x915) signed in as the dev user. These cover the
+consolidated UX reports: markdown rendering (a93ef0dc), the
+keyboard/textarea collision, the scroll architecture (839f203d),
+the back affordance + issues-list rows (b52b1b10), post-submit
+layout stability, and screenshot attachments (v1).
+
+1. Issues list: open the Feedback drawer tab. Each row shows a
+    status dot + title, with the status word, kind, and filed date
+    on a meta line under it. File one report via chat (step 1)
+    first so the list is not empty.
+2. Detail scroll reachability (839f203d): open a report with a
+    reply thread and a status history (steps 4-7 produce one).
+    Assert the full content is scrollable into view: the reply
+    composer's Reply button and the status-history block each
+    scroll fully into the viewport (0 <= bounding rect within the
+    scroll container's visible area).
+3. Back affordance (b52b1b10): the detail shows a "Back to
+    reports" button at 360x640 (and none at desktop width); tapping
+    it returns to the landing surface AND auto-opens the drawer
+    (the list is visible again) - no dead end.
+4. Filing form + keyboard shape: open the File a report form at
+    360x640. Assert the textarea is scroll-into-view (its rect
+    inside the panel's visible scroll area, not clipped by the
+    viewport bottom); with a keyboard-height allowance reserved
+    (the visualViewport pattern the shell maintains), the focused
+    textarea's rect stays above the reserved keyboard top.
+5. Post-submit layout stability: from the filing form, submit a
+    report and sample a bottom-anchored element's bounding rect
+    across the transition (form -> loading -> detail). Assert no
+    jitter: the sampled rects differ by < 4px once the detail has
+    rendered (a scroll-container position assertion, not a pixel
+    diff of the whole page).
+6. Screenshot attachment (v1): in the filing form, pick a small
+    PNG (a preview thumbnail appears; Remove works and clears it;
+    a non-image or over-cap pick is refused with the validation
+    message). Re-pick a real image and file the report. Assert the
+    detail page renders the screenshot (an image element with a
+    blob-free signed URL, naturalWidth > 0), the row carries
+    attachment_path in psql, and the object exists in the
+    `feedback` bucket under the dev user's folder. Note the orphan
+    source is upload-then-failed-report-op (a pick alone uploads
+    nothing - the upload happens at submit); verify the GC sweep's
+    RPC lists unclaimed objects with the 0-second grace form
+    (`select name from list_orphan_feedback_objects(0, 10)` -
+    QA-only: a real orphan probe, a direct service-role upload with
+    no report row, appears in that list and is protected by the
+    1-hour grace at `list_orphan_feedback_objects(3600, 10)`).
+    Also probe the admin gate on the BUCKET: with the allowlist
+    emptied, the Feedback tab disappears (the UI's non-admin
+    posture) and a signed direct upload as the dev user RLS-fails
+    ("new row violates row-level security policy"); restoring the
+    allowlist re-enables both.
+
 ## Expected
 
 - The report lands in `feedback_reports` with `user_id` = dev user,
@@ -96,6 +152,13 @@ read-back of desk-set status.
 - The read-back shows the desk-set status + note.
 - The empty-allowlist run refuses with the setup-gap message (and
   the not-on-list case reads "administrator only").
+- The UI pass: issues-list rows (dot, status word, kind, date);
+  the detail's full content scroll-reachable at 360x640 (reply
+  button + history in view after scrolling); the back affordance
+  returns to the list and re-opens the drawer; the filing form's
+  textarea sits above the reserved keyboard shape; no post-submit
+  layout jitter; the attached screenshot renders on the detail and
+  orphans are listed by the GC RPC after the grace window.
 
 ## Results log
 
@@ -106,3 +169,4 @@ read-back of desk-set status.
 | 2026-12-17 | linked project, READ-ONLY desk ops (local stack under another session's claim - steps 1-2, 4-6, 8-10 not run; no reports filed or mutated) | feedback-ergonomics pre-squash | Ergonomics-pass verification. Step 3 P (read-only parts): `list` + `list --all` render through the new usage spec (args arrive as usage_* env, rebuilt); `get <short id>` unique prefix -> full report; `get ffffffff` -> not-found bail; `next` -> clean empty-queue message (the only report was in_progress; the populated next path is pinned by unit test + shares get's rendering). `search ergonomics notes` (prose through the mise variadic round-trip) -> 1 hit. Step 7 P (arm/poll half): `arm` -> one arm line (0 open, 1 in_progress, watermark stamped) and `poll` -> exit 1 quiet; `poll` with an old watermark -> exit 0 news; watermark file restored after both probes. Reply/set against prod deliberately NOT run (no-mutation constraint): their wiring rides the same resolution + builders unit tests pin. `mise run feedback --help` renders the task spec; direct `node scripts/feedback.mjs --help` renders the full help. |
 | 2026-12-18 | local stack + worktree Vite (:5173), Venice GLM 5.3 flash | feedback-ui pre-squash (r1-r3 + M1-M3 + liveness + claims) | UI walkthrough P: the Feedback tab renders for the admin (hidden for a seeded family account - signed in family@nak.local, no tab); the drawer list + empty state + ?drawer=feedback deep link; UI filing landed (filed_by=human verified in psql); UI reply author=human (rendered You); UI close with the required-note guard -> Status history open->done, actor=account verified; the privacy floor: a crafted POST /feedback with the family JWT -> 400 administrator-only. Chat side: the thread is the status channel (set posts the note as a desk reply atomically - CTE verified); intake_status reads the heartbeat. QA rows + family user deleted after. |
 | 2026-12-18 | local stack + worktree Vite (:5173), Venice GLM 5.3 flash | feedback-governance pre-squash (64b6c86f + ergo + QA fix) | Steps 1-6 P on the r5 surface: close-via-chat filed then closed (op=close, wontfix, note required) - audit row actor=account open->wontfix verified in psql; desk reopen via set -> actor=desk wontfix->open (the CTE, after fixing its RETURNING alias bug - INSERT RETURNING cannot see non-inserted columns); read-back narrated the full transition history with actors + notes; the model ran the dedup search first and honestly flagged that the scripted rationale did not hold before applying the close as instructed. Two transient missing-op tool failures at QA start - self-recovered, judged non-structural by the model (not filed). Step 7 poll/arm semantics composed with the ergonomics pass (transitions term folded into LATEST_NEWS_EXPR). |
+| 2026-12-18 | local stack + worktree Vite (:5173), Venice GLM 5.3 flash | feedback-ui-ux pre-squash (f7f203b2: markdown + scroll panel + attachments + back + issues list) | UI pass at 360x640 (plus 412x915 + 1280x800 probes), all six steps P. Chat-side filing (step 1) P: the model filed friction a8491d42 with thread_id stamped; desk set/reply/close/reopen landed the history. (1) Issues-list rows: status dot + title, status word / kind / filed date meta line. (2) Scroll reachability: .feedback-body overflow-y auto (scrollHeight 1357 vs client 592); reply button + status history fully in view at scroll-bottom, 263px clearance below the composer. (3) Back: "Back to reports" present at mobile widths, display:none at >=720.01px; click returned to the landing AND auto-opened the drawer. (4) Filing form keyboard shape: meta viewport carries interactive-widget=resizes-content; at a 340px simulated layout viewport the focused textarea scrolls fully visible with a 19px gap above the keyboard top (scroll-margin-bottom). (5) Post-submit stability: .feedback-card-title sampled every 150ms for 4s after File - pinned at 105px from the first post-submit sample, scrollHeight constant; no jitter. (6) Attachment: non-image pick refused ("must be an image file"); preview (object URL) + Remove + re-pick P; filed with screenshot -> detail rendered the 600x400 image from a /storage/v1/object/sign/feedback/... signed URL, attachment_path + storage.objects row verified in psql. Bucket admin gate probed both ways: allowlist seeded -> service upload ok; emptied -> RLS refusal + the tab disappears; restored. GC RPC: list_orphan_feedback_objects(0,10) lists a real unclaimed probe upload; (3600,10) protects it (0 rows). markdown (bold) rendered in the filed body. Cleanup: QA rows deleted (4, cascade verified), bucket objects removed via the Storage API (0 remaining). |

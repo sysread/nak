@@ -192,6 +192,8 @@ export interface FileFeedbackArgs {
   title: string;
   body: string;
   toolName?: string;
+  /** The screenshot's storage path (uploaded before this call). */
+  attachmentPath?: string;
 }
 
 /**

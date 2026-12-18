@@ -12,7 +12,9 @@
  * constraints); kept as plain strings because the renderer treats
  * any unknown value as "no chip" rather than trusting the wire.
  * `tool_name` / `thread_id` are nullable provenance: which tool the
- * report is about, which chat thread filed it.
+ * report is about, which chat thread filed it. `attachment_path` is
+ * the screenshot pointer into the private `feedback` bucket (null =
+ * none); the UI mints its signed URL on demand.
  */
 export interface FeedbackReport {
   id: string;
@@ -20,6 +22,7 @@ export interface FeedbackReport {
   title: string;
   body: string;
   tool_name: string | null;
+  attachment_path: string | null;
   thread_id: string | null;
   status: string;
   status_note: string | null;
@@ -102,6 +105,7 @@ export function coerceFeedbackReport(
     title: asString(raw.title),
     body: asString(raw.body),
     tool_name: asNullableString(raw.tool_name),
+    attachment_path: asNullableString(raw.attachment_path),
     thread_id: asNullableString(raw.thread_id),
     status: asString(raw.status),
     status_note: asNullableString(raw.status_note),

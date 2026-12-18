@@ -62,3 +62,29 @@ when the desk has gone quiet (its watcher died, the laptop
 closed), it tells you plainly instead of leaving reports to sit.
 When the desk IS working a report, the report shows it (claimed,
 with an expiry - a dead desk's claim expires on its own).
+
+## The Feedback screen
+
+The drawer's Feedback tab is the administrator's window on the
+queue. The list reads like an issues list: each row shows a status
+dot, the report's title, and (under it) the status, the kind, and
+the day it was filed. Opening a report shows the full body, the
+reply thread, and the status history; on a phone, a "Back to
+reports" button at the top of the report returns to the list.
+
+Report bodies and replies render as markdown (headings, lists,
+code blocks), and the page scrolls - the whole thread is reachable
+on a small screen.
+
+## Attaching a screenshot
+
+The "File a report" form accepts one screenshot: pick an image,
+see the preview, remove it if you picked wrong, and it uploads
+when you file the report. The screenshot shows on the report's
+page (tap it for the full-size image). Use it to show what broke -
+a screenshot of an error beats a description of one.
+
+Screenshots live in the project's private storage with the rest of
+your files: only the administrator's account can read them, and
+ones that never end up attached to a filed report are cleaned up
+automatically.
