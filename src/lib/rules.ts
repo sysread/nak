@@ -71,10 +71,16 @@ export interface SearchRulesDeps {
  *
  * Vector leg: `rules_fire_top_k` - the same RPC the priming fire
  * drives (security invoker + RLS scopes it to the signed-in user), so
- * UI relevance ordering is the fire path's ordering. The RPC ranks by
- * the fire score and filters to enabled rows; that asymmetry vs the
+ * UI relevance ordering is the fire path's ordering - with ONE
+ * deliberate difference: the search leg passes
+ * `p_include_pending: true` (the slice does), so pending candidates
+ * the capture worker mined are findable while awaiting approval.
+ * The RPC still filters to enabled rows and excludes declined ones
+ * (a reject verdict is settled); the browser hides declined rows on
+ * the ILIKE leg too. That asymmetry vs the
  * memories pipeline is deliberate - the sidebar showing what will
- * fire is the honest list for a rules browser.
+ * fire, plus what awaits the user's approval, is the honest list for
+ * a rules browser that owns approvals.
  */
 export async function searchRulesSemantic(
   query: string,

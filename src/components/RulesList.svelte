@@ -24,7 +24,7 @@
     loadMoreRules,
   } from '$lib/rules-store.svelte';
   import { SEARCH_DEBOUNCE_MS, emptyMessage, rowSnippet } from '$lib/ui/rules-list';
-  import { confidenceChipLabel } from '$lib/ui/rules';
+  import { candidateChipLabel, confidenceChipLabel } from '$lib/ui/rules';
   import { infiniteScroll } from '$lib/actions/infinite-scroll';
   import Scanner from './Scanner.svelte';
 
@@ -104,6 +104,11 @@
             : `${r.statement} (paused - not firing)`}
         >
           <span class="rules-list-statement">{rowSnippet(r.statement)}</span>
+          {#if candidateChipLabel(r.status)}
+            <!-- Mined-candidate marker: tells the user this row waits
+                 on their drawer approval (the capture worker's flow). -->
+            <span class="rules-list-candidate">{candidateChipLabel(r.status)}</span>
+          {/if}
           <span
             class="subtle rules-list-confidence"
             title={r.enabled
@@ -166,6 +171,18 @@
   .rules-list-confidence {
     font-variant-numeric: tabular-nums;
     flex-shrink: 0;
+  }
+  /* Pending-candidate marker: a small accent chip between the
+     statement and the confidence chip. Accent (not gray) on purpose -
+     this row is ASKING for the user's review, and gray reads as
+     "inactive", the paused vocabulary. */
+  .rules-list-candidate {
+    flex-shrink: 0;
+    font-size: 0.72rem;
+    color: var(--accent, currentColor);
+    border: 1px solid currentColor;
+    border-radius: 999px;
+    padding: 0.05rem 0.4rem;
   }
   /* Pagination sentinel - a small box at the list tail the
      IntersectionObserver can catch as it nears the viewport. */

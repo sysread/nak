@@ -45,6 +45,28 @@ Nak does not wait for you to write rules:
 - As you uphold a rule ("good, exactly like that") or push
   back on it, Nak records the signal. Rules carry a confidence
   that moves with that evidence; the history page shows it.
+- **Mining past conversations.** A background pass also reviews
+  conversations after they have been quiet for a day and distills
+  standing preferences Nak never captured into candidate rules.
+  This runs by default; to turn it off, set `rulesCaptureEnabled`
+  to `false` in your profile settings (a Settings row is coming -
+  the key is honored today).
+
+## Reviewing mined candidates
+
+Mined candidates never take effect on their own. Each lands as a
+**pending candidate**: it shows a badge in the Rules sidebar, and
+the rule's page shows an Approve / Decline pair.
+
+- **Approve** makes the rule live - it fires from then on, exactly
+  as if you had said it in chat.
+- **Decline** is permanent: Nak discards the candidate and will
+  not suggest the same preference again. Declined candidates
+  disappear from the list; the history keeps the record.
+
+Capturing a rule yourself in chat (stating the preference) also
+approves a matching pending candidate - your live words are the
+strongest signal.
 
 ## The Rules tab
 

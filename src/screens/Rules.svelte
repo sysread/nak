@@ -71,6 +71,7 @@
     type RulesPanelMode,
     type RulesPanelSurface,
     actionLabel,
+    candidateReviewMessage,
     confidenceChipLabel,
     confidenceTooltip,
     createChangelogMessage,
@@ -86,6 +87,7 @@
     ruleMessageError,
     rulesPanelSurface,
     searchExcludesOpenRule,
+    statusChipLabel,
   } from '$lib/ui/rules';
   import type { Rule } from '$lib/supabase';
   import RulesChangelogPanel from '../components/RulesChangelogPanel.svelte';
@@ -486,6 +488,46 @@
     }
   }
 
+  // --- Candidate review (Approve / Decline) --------------------------
+
+  // The capture worker's pending candidates land here for the user's
+  // verdict. The write is status-only - no content field, so
+  // last_author stays untouched (the signal-ops contract). Decline is
+  // PERMANENT by design: the row stays embedded so the dedup keeps
+  // suppressing future mined twins (a rejected preference should not
+  // resurface next week). The changelog row is the D11 browser write.
+  async function reviewCandidate(rule: Rule, decision: 'active' | 'declined'): Promise<void> {
+    if (!app.supabase) return;
+    actionStatus = { kind: 'busy', action: 'save' };
+    try {
+      const updated = await app.supabase.setRuleStatus(rule.id, decision);
+      try {
+        await app.supabase.createRuleChangelogEntry({
+          rule_id: updated.id,
+          kind: 'update',
+          statement_at_change: updated.statement,
+          message: candidateReviewMessage(decision),
+        });
+      } catch {
+        // best-effort; the review write succeeded regardless.
+      }
+      patchRuleRow(rule.id, updated);
+      if (route.rule === rule.id) {
+        openRule = updated;
+        openState = 'ok';
+      }
+      actionStatus = { kind: 'done', action: 'save' };
+      scheduleActionDoneClear('save');
+      emitRuleChange();
+    } catch (err) {
+      actionStatus = {
+        kind: 'error',
+        action: 'save',
+        message: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+
   // --- Signal ops (Confirm / Disconfirm) ----------------------------
 
   // The one-line message prompt for a signal - the ops contract
@@ -839,8 +881,8 @@
             class="subtle rules-confidence-chip"
             title={confidenceTooltip(r)}
           >{confidenceChipLabel(r.confidence)}</span>
-          <span class="subtle" class:rule-disabled-chip={!r.enabled}>
-            {r.enabled ? 'enabled' : 'paused - not firing'}
+          <span class="subtle" class:rule-disabled-chip={!r.enabled && r.status === 'active'}>
+            {statusChipLabel(r)}
           </span>
           <span class="subtle">last edited by {lastAuthorLabel(r.last_author)}</span>
           {#if firedLine}
@@ -862,31 +904,59 @@
             <p class="rules-card-text">{r.rationale}</p>
           </div>
         {/if}
+        {#if r.status === 'pending'}
+          <!-- The candidate review surface: approve or decline the
+               mined candidate. The firing controls (enable toggle,
+               confirm/disconfirm) are hidden while pending - a
+               candidate cannot fire and has no evidence history yet;
+               its review IS the evidence. -->
+          <div class="rules-review-banner" aria-live="polite">
+            <p class="subtle">
+              Mined from a past conversation. Approve to let it fire; decline to
+              discard it permanently.
+            </p>
+            <div class="row">
+              <button
+                type="button"
+                onclick={() => reviewCandidate(r, 'active')}
+                disabled={actionStatus.kind === 'busy'}
+              >Approve</button>
+              <button
+                type="button"
+                class="secondary"
+                onclick={() => reviewCandidate(r, 'declined')}
+                disabled={actionStatus.kind === 'busy'}
+              >Decline</button>
+            </div>
+          </div>
+        {/if}
         <div class="rules-card-actions">
           <button type="button" class="secondary" onclick={startEdit}>Edit</button>
-          <button
-            type="button"
-            class="secondary"
-            onclick={() => openSignalPrompt('confirm')}
-            disabled={actionStatus.kind === 'busy'}
-            title="Raise confidence - this rule proved right"
-          >{actionLabel('confirm', actionStatus.kind === 'busy' && actionStatus.action === 'confirm')}</button>
-          <button
-            type="button"
-            class="secondary"
-            onclick={() => openSignalPrompt('disconfirm')}
-            disabled={actionStatus.kind === 'busy'}
-            title="Lower confidence - this rule misfired"
-          >{actionLabel('disconfirm', actionStatus.kind === 'busy' && actionStatus.action === 'disconfirm')}</button>
-          <label class="form-row toggle-row rules-enable-toggle">
-            <input
-              type="checkbox"
-              checked={r.enabled}
-              disabled={actionStatus.kind === 'busy' && actionStatus.action === 'save'}
-              onchange={() => toggleEnabled(r)}
-            />
-            <span>{enableToggleCopy(r.enabled)}</span>
-          </label>
+          {#if r.status !== 'pending'}
+            <button
+              type="button"
+              class="secondary"
+              onclick={() => openSignalPrompt('confirm')}
+              disabled={actionStatus.kind === 'busy'}
+              title="Raise confidence - this rule proved right"
+            >{actionLabel('confirm', actionStatus.kind === 'busy' && actionStatus.action === 'confirm')}</button>
+            <button
+              type="button"
+              class="secondary"
+              onclick={() => openSignalPrompt('disconfirm')}
+              disabled={actionStatus.kind === 'busy'}
+              title="Lower confidence - this rule misfired"
+            >{actionLabel('disconfirm', actionStatus.kind === 'busy' && actionStatus.action === 'disconfirm')}</button>
+            <label class="form-row toggle-row rules-enable-toggle">
+              <input
+                type="checkbox"
+                checked={r.enabled}
+                disabled={actionStatus.kind === 'busy' && actionStatus.action === 'save'}
+                onchange={() => toggleEnabled(r)}
+              />
+              <span>{enableToggleCopy(r.enabled)}</span>
+            </label>
+          {/if}
           {#if !confirmDelete}
             <button type="button" class="secondary" onclick={requestDelete}>Delete</button>
           {/if}
@@ -1076,6 +1146,21 @@
   }
   .rules-signal-prompt p,
   .rules-confirm-strip p {
+    margin: 0;
+  }
+  /* The pending-candidate review banner rides the same strip shape as
+     the signal prompt (one border, one padding, one column). */
+  .rules-review-banner {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 0.75rem 0.9rem;
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+  }
+  .rules-review-banner p {
     margin: 0;
   }
   .rules-edit {

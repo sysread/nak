@@ -62,6 +62,7 @@ function makeClient(opts: {
     'delete',
     'is',
     'lt',
+    'neq',
   ];
   for (const m of chainable) {
     builder[m] = vi.fn((...args: unknown[]) => {
@@ -107,7 +108,7 @@ function makeClient(opts: {
 const PROJECTION =
   'id, statement, situation, rationale, enabled, confidence, ' +
   'confirm_count, disconfirm_count, fire_count, last_fired_at, ' +
-  'last_author, created_at, updated_at';
+  'last_author, status, created_at, updated_at';
 
 function ruleRow(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -275,8 +276,21 @@ describe('updateRule', () => {
     await updateRule(client, 'rule-1', { situation: 'when I ask for Go code' });
     expect(calls.update[0][0]).toEqual({
       situation: 'when I ask for Go code',
+      last_author: 'user',
     });
     expect(calls.eq[0]).toEqual(['id', 'rule-1']);
+  });
+
+  it('stamps last_author user on every update (D11: the browser owns this write path)', async () => {
+    // The panel edit of a chat-created rule must flip authorship to
+    // the user - before the stamp, a panel edit left the row reading
+    // "last edited by Nak" (pre-existing on main since 82ef7696).
+    const { client, calls } = makeClient({ singleData: ruleRow({ last_author: 'user' }) });
+    await updateRule(client, 'rule-1', { statement: 'new wording' });
+    expect(calls.update[0][0]).toEqual({
+      statement: 'new wording',
+      last_author: 'user',
+    });
   });
 });
 
@@ -435,14 +449,17 @@ describe('listRulesChangelog', () => {
 // --- embedding search -------------------------------------------------------
 
 describe('searchRulesByEmbedding', () => {
-  it('routes through the rules_fire_top_k RPC with the limit as k_max', async () => {
+  it('routes through the rules_fire_top_k RPC with the limit as k_max and the search-side include-pending opt-in', async () => {
     const { client, rpc } = makeClient({
       rpcData: [ruleRow({ fire_count: 1, last_fired_at: '2026-12-16T02:00:00Z' })],
     });
     const out = await searchRulesByEmbedding(client, [0.1, 0.2], 5);
+    // p_include_pending: the search leg opts in so pending candidates
+    // are findable; the fire path omits it and keeps active-only.
     expect(rpc).toHaveBeenCalledWith('rules_fire_top_k', {
       p_query_embedding: [0.1, 0.2],
       p_k_max: 5,
+      p_include_pending: true,
     });
     expect(out).toHaveLength(1);
     expect((out[0] as Rule).statement).toBe('lead with the diff');
@@ -457,10 +474,14 @@ describe('searchRulesByEmbedding', () => {
 });
 
 describe('searchUnembeddedRulesByText', () => {
-  it('scopes the ILIKE probe to unembedded rows', async () => {
+  it('scopes the ILIKE probe to unembedded rows and hides declined ones', async () => {
     const { client, calls } = makeClient({ fromData: [] });
     await searchUnembeddedRulesByText(client, 'diff', 20);
     expect(calls.is).toEqual([['embedding', null]]);
+    // The edited-declined corner: a situation edit nulls the embedding,
+    // dropping a declined row into this probe's complement - the hide
+    // filter is what keeps it hidden.
+    expect(calls.neq).toEqual([['status', 'declined']]);
     expect(calls.or).toHaveLength(1);
   });
 

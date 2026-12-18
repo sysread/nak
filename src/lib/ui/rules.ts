@@ -366,6 +366,44 @@ export function enableToggleCopy(enabled: boolean): string {
 }
 
 // ---------------------------------------------------------------
+// Candidate review (the capture worker's pending flow)
+// ---------------------------------------------------------------
+
+/**
+ * Sidebar chip label for a pending candidate. Null for active rows
+ * (no chip - the default state reads as absence); declined rows never
+ * render (the browse paths hide them - a reject verdict is settled).
+ */
+export function candidateChipLabel(status: 'active' | 'pending' | 'declined'): string | null {
+  return status === 'pending' ? 'pending candidate' : null;
+}
+
+/**
+ * The detail-card status chip. Active rules keep the
+ * enabled/paused chip; a pending candidate names its review state -
+ * the chip is what tells the user why the firing controls are
+ * missing.
+ */
+export function statusChipLabel(rule: {
+  status: 'active' | 'pending' | 'declined';
+  enabled: boolean;
+}): string {
+  if (rule.status === 'pending') return 'pending candidate - not firing';
+  return rule.enabled ? 'enabled' : 'paused - not firing';
+}
+
+/**
+ * The changelog messages the approve/decline writes land (kind
+ * `update`). The review changes status only - no content field, so
+ * last_author stays untouched (the signal-ops contract).
+ */
+export function candidateReviewMessage(decision: 'active' | 'declined'): string {
+  return decision === 'active'
+    ? 'Approved pending candidate'
+    : 'Declined pending candidate';
+}
+
+// ---------------------------------------------------------------
 // Display formatters
 // ---------------------------------------------------------------
 

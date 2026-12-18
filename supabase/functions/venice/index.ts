@@ -65,6 +65,7 @@ import { getStreamingResponse } from './getStreamingResponse.ts';
 import { inlineAttachmentImages } from './inline-images.ts';
 import { retryWikiThread, runWikiSweepTick } from './agents/wiki.ts';
 import { runDigestSweepTick } from './agents/digest.ts';
+import { runRulesCaptureSweepTick } from './agents/rules_capture.ts';
 import { runWikiManualUpdate } from './agents/wiki_manual.ts';
 import { dispatchFeedbackOp } from './tools/feedback-ops.ts';
 import type { ToolContext } from './performToolCall.ts';
@@ -875,6 +876,11 @@ const handleSamskaraBackfillSweep = sweepHandler(runSamskaraBackfillSweepTick);
 // past the owner's midnight and writes one daily recap row per day.
 // See agents/digest.ts.
 const handleDigestSweep = sweepHandler(runDigestSweepTick);
+// Hourly rules-capture sweep: mines conversations idle 24h+ for the
+// user's standing preferences and lands them as PENDING candidate
+// rules for drawer approval (never auto-activates). See
+// agents/rules_capture.ts.
+const handleRulesCaptureSweep = sweepHandler(runRulesCaptureSweepTick);
 // Daily MCP catalog refresh: re-fetches the tool catalog for every
 // authorized integration using the stored (auto-refreshed) access
 // token. No user interaction needed; a revoked grant marks the
@@ -1316,6 +1322,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return handleSamskaraBackfillSweep(req);
   }
   if (route === 'digest-sweep' && req.method === 'POST') return handleDigestSweep(req);
+  if (route === 'rules-capture-sweep' && req.method === 'POST') {
+    return handleRulesCaptureSweep(req);
+  }
   if (route === 'mcp-catalog-refresh' && req.method === 'POST') return handleMcpCatalogRefresh(req);
   if (route === 'wiki-retry' && req.method === 'POST') return handleWikiRetry(req);
   if (route === 'feedback' && req.method === 'POST') return handleFeedback(req);

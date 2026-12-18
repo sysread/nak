@@ -22,11 +22,24 @@
 // Dedup on save-create is EMBEDDING-based, not name-based (rules
 // have no natural key): the situation text is embedded verbatim and
 // matched against existing rules via rules_nearest_by_statement
-// (centered cosine >= 0.50, the samskara mint bar). A HIT IS A
-// NO-OP - the existing rule is returned untouched. A duplicate save
-// is not evidence the rule proved right (that is what the explicit
-// confirm op is for), so unlike thatch's reinforce-on-dedup and
-// samskara's health bump, nothing moves. Embed-failure policy: the
+// (centered cosine >= RULES_NEAR_DUP_COSINE, the samskara mint bar).
+// The hit's semantics depend on the matched row's STATUS:
+//   - 'active': a NO-OP - the existing rule is returned untouched. A
+//     duplicate save is not evidence the rule proved right (that is
+//     what the explicit confirm op is for), so unlike thatch's
+//     reinforce-on-dedup and samskara's health bump, nothing moves.
+//   - 'declined': also a NO-OP, and NEVER promotes - a declined
+//     verdict is permanent (the pair-declines precedent), and the
+//     matched row is what suppresses re-capture.
+//   - 'pending': PROMOTES. The row was mined by the capture worker
+//     and sat awaiting the user's drawer approval; a live user
+//     statement of the same preference is stronger evidence than
+//     mining, so the save flips status to 'active' (the samskara
+//     dedup-reinforce trust semantics) and logs a promotion changelog
+//     row. Status is the ONLY thing promotion changes - confidence
+//     still moves only through explicit signals, and last_author is
+//     untouched (the signal-ops contract).
+// Embed-failure policy: the
 // save proceeds WITHOUT the dedup check and the row ships a null
 // embedding for the backfill - a rare accepted twin beats a failed
 // save. The saved row ALWAYS ships a null embedding (the create
@@ -54,6 +67,7 @@ import {
   MAX_RULE_RATIONALE_CHARS,
   MAX_RULE_CHANGELOG_MESSAGE_CHARS,
   RULES_SEARCH_LIMIT,
+  RULES_NEAR_DUP_COSINE,
 } from '../../_shared/rules-limits.ts';
 
 // list/search return the full rule: rules are one-liners by schema
@@ -62,7 +76,7 @@ import {
 const RULE_FULL_SELECT =
   'id, statement, situation, rationale, enabled, confidence, ' +
   'confirm_count, disconfirm_count, fire_count, last_fired_at, ' +
-  'last_author, created_at, updated_at';
+  'last_author, status, created_at, updated_at';
 
 const VALID_OPS = [
   'list',
@@ -93,6 +107,7 @@ interface RuleRow {
   fire_count: number;
   last_fired_at: string | null;
   last_author: string;
+  status: string;
   created_at: string;
   updated_at: string;
 }
@@ -276,10 +291,11 @@ async function saveOp(
     // check - a rare accepted twin beats a failed capture.
     console.warn('rules create: dedup embed failed; saving without the check', err);
   }
-  if (near && near.cosine >= 0.5) {
-    // The D5 no-op hit: return the existing rule UNTOUCHED - a
-    // duplicate save is not evidence the rule proved right (the
-    // explicit confirm op is that), so confidence moves nothing here.
+  if (near && near.cosine >= RULES_NEAR_DUP_COSINE) {
+    // The dedup hit: read the existing rule and branch on its STATUS
+    // (the preamble's three cases). last_author is untouched on every
+    // branch - activation is not a content write (the signal-ops
+    // contract).
     const { data, error } = await ctx.adminClient
       .from('rules')
       .select(RULE_FULL_SELECT)
@@ -288,11 +304,46 @@ async function saveOp(
       .maybeSingle();
     if (error) throw new Error(`rules dedup read failed: ${error.message}`);
     if (data) {
-      return {
-        ...(data as unknown as RuleRow),
-        dedup_hit: true,
-        similarity: near.cosine,
-      };
+      const existing = data as unknown as RuleRow;
+      if (existing.status === 'pending') {
+        // The promote path (the samskara dedup-reinforce trust
+        // semantics): the user's live statement confirms a mined
+        // candidate. Status flips; nothing else moves.
+        const { data: activated, error: actErr } = await ctx.adminClient
+          .from('rules')
+          .update({ status: 'active' })
+          .eq('id', existing.id)
+          .eq('user_id', ctx.userId)
+          .select(RULE_FULL_SELECT)
+          .maybeSingle();
+        if (actErr) throw new Error(`rules promote failed: ${actErr.message}`);
+        await appendChangelog(ctx, {
+          rule_id: existing.id,
+          kind: 'update',
+          statement: existing.statement,
+          message: 'Promoted pending candidate - captured live in chat',
+        });
+        if (activated) {
+          return {
+            ...(activated as unknown as RuleRow),
+            dedup_hit: true,
+            promoted: true,
+            similarity: near.cosine,
+          };
+        }
+        // The pending row vanished between the read and the update
+        // (deleted mid-flight); fall through and create.
+      } else {
+        // 'active' (duplicate save) and 'declined' (a permanent
+        // verdict) are no-ops: return the row UNTOUCHED. A duplicate
+        // save is not evidence the rule proved right (the explicit
+        // confirm op is that), and a declined preference is settled.
+        return {
+          ...existing,
+          dedup_hit: true,
+          similarity: near.cosine,
+        };
+      }
     }
     // The near twin was deleted between the check and the read;
     // fall through and create.

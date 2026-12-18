@@ -687,6 +687,10 @@ export class SupabaseService {
     return rulesApi.setRuleEnabled(this.client, id, enabled);
   }
 
+  async setRuleStatus(id: string, status: 'active' | 'declined'): Promise<Rule> {
+    return rulesApi.setRuleStatus(this.client, id, status);
+  }
+
   async deleteRule(id: string): Promise<void> {
     return rulesApi.deleteRule(this.client, id);
   }

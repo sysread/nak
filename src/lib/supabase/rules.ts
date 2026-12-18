@@ -30,7 +30,7 @@ import type {
   RuleChangelogEntry,
   RuleChangelogKind,
 } from './types';
-import { coerceRuleChangelogEntry, coerceRuleLastAuthor } from './types';
+import { coerceRuleChangelogEntry, coerceRuleLastAuthor, coerceRuleStatus } from './types';
 
 // Rules ---------------------------------------------------------------
 
@@ -39,7 +39,7 @@ import { coerceRuleChangelogEntry, coerceRuleLastAuthor } from './types';
 const RULE_PROJECTION =
   'id, statement, situation, rationale, enabled, confidence, ' +
   'confirm_count, disconfirm_count, fire_count, last_fired_at, ' +
-  'last_author, created_at, updated_at';
+  'last_author, status, created_at, updated_at';
 
 /**
  * Case-insensitive substring search over `statement`, `situation`, and
@@ -54,6 +54,10 @@ export async function searchRules(
   let q = client
     .from('rules')
     .select(RULE_PROJECTION)
+    // Declined rows are hidden everywhere outside the changelog (a
+    // reject verdict is settled); the facade's browse/search surface
+    // never lists them.
+    .neq('status', 'declined')
     .order('created_at', { ascending: false })
     .limit(limit);
   if (query && query.length > 0) {
@@ -81,6 +85,9 @@ export async function listRulesPage(
   const { data, error } = await client
     .from('rules')
     .select(RULE_PROJECTION)
+    // The declined-hide mechanism (see searchRules) - the browse list
+    // never shows a settled reject verdict either.
+    .neq('status', 'declined')
     .order('created_at', { ascending: false })
     .order('id', { ascending: false })
     .range(opts.offset, opts.offset + opts.pageSize);
@@ -151,6 +158,12 @@ export async function createRule(
  * fires the clear-rules-embedding trigger (the row re-enters the
  * backfill queue); the touch trigger stamps updated_at, so neither is
  * set here.
+ *
+ * Stamps last_author='user' unconditionally: this slice's only update
+ * writer is the panel (D11 - the browser owns its content writes), and
+ * the chat tool's save-update goes through the edge function's own
+ * updateRuleRow, never here. A second writer would need the param
+ * createRule has - add it when one appears, not before.
  */
 export async function updateRule(
   client: SupabaseClient,
@@ -159,7 +172,7 @@ export async function updateRule(
 ): Promise<Rule> {
   const { data, error } = await client
     .from('rules')
-    .update(patch)
+    .update({ ...patch, last_author: 'user' })
     .eq('id', id)
     .select(RULE_PROJECTION)
     .single();
@@ -181,6 +194,31 @@ export async function setRuleEnabled(
   const { data, error } = await client
     .from('rules')
     .update({ enabled })
+    .eq('id', id)
+    .select(RULE_PROJECTION)
+    .single();
+  if (error) throw new SupabaseError(error.message);
+  return coerceRuleRow(data as unknown as Record<string, unknown>);
+}
+
+/**
+ * The candidate review write: approve (status -> 'active') or decline
+ * (status -> 'declined') a pending candidate. Panel-only, like the
+ * enable toggle - the chat tool has no status op (the promote path in
+ * the edge tool's save-create is the one chat-side exception, and it
+ * cannot decline). Declines are permanent: the row stays embedded so
+ * the dedup keeps suppressing future twins. No content changes, so
+ * last_author is untouched; the SCREEN inserts the changelog row (D11
+ * - the browser writes its own audit rows).
+ */
+export async function setRuleStatus(
+  client: SupabaseClient,
+  id: string,
+  status: 'active' | 'declined'
+): Promise<Rule> {
+  const { data, error } = await client
+    .from('rules')
+    .update({ status })
     .eq('id', id)
     .select(RULE_PROJECTION)
     .single();
@@ -326,6 +364,10 @@ export async function searchRulesByEmbedding(
   const { data, error } = await client.rpc('rules_fire_top_k', {
     p_query_embedding: queryEmbedding,
     p_k_max: limit,
+    // The search leg opts in: pending candidates must be findable (the
+    // user needs to reach what awaits approval). The fire path omits
+    // the param and keeps its active-only semantics.
+    p_include_pending: true,
   });
   if (error) throw new SupabaseError(error.message);
   return ((data ?? []) as unknown as Array<Record<string, unknown>>).map(coerceRuleRow);
@@ -348,6 +390,11 @@ export async function searchUnembeddedRulesByText(
     .from('rules')
     .select(RULE_PROJECTION)
     .is('embedding', null)
+    // The declined-hide for the ILIKE leg: an EDITED declined row
+    // (situation change) drops its embedding and lands in this
+    // probe's complement - without the filter it would resurface in
+    // search despite the hide.
+    .neq('status', 'declined')
     .or(
       `statement.ilike.${pattern},situation.ilike.${pattern},rationale.ilike.${pattern}`,
     )
@@ -358,13 +405,14 @@ export async function searchUnembeddedRulesByText(
 }
 
 /**
- * Defensive row coercer: last_author is the only non-numeric column a
- * drifted payload could poison (the skills twin's rationale), so the
- * rest casts straight through.
+ * Defensive row coercer: last_author and status are the non-numeric
+ * columns a drifted payload could poison (the skills twin's
+ * rationale), so they coerce; the rest casts straight through.
  */
 function coerceRuleRow(raw: Record<string, unknown>): Rule {
   return {
     ...(raw as unknown as Rule),
     last_author: coerceRuleLastAuthor(raw.last_author),
+    status: coerceRuleStatus(raw.status),
   };
 }

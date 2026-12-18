@@ -24,10 +24,11 @@ const EXPECTED_KEYS = [
   'MAX_RULE_RATIONALE_CHARS',
   'MAX_RULE_SITUATION_CHARS',
   'MAX_RULE_STATEMENT_CHARS',
+  'RULES_NEAR_DUP_COSINE',
   'RULES_SEARCH_LIMIT',
 ];
 
-const CANONICAL_EXTRAS = ['RULES_NEAR_DUP_COSINE', 'searchRulesSemantic'];
+const CANONICAL_EXTRAS = ['searchRulesSemantic'];
 
 describe('rules limits Deno-island mirror', () => {
   it('exports the same constant set as the canonical file', () => {
@@ -56,5 +57,8 @@ describe('rules limits Deno-island mirror', () => {
       canonical.MAX_RULE_CHANGELOG_MESSAGE_CHARS,
     );
     expect(mirror.RULES_SEARCH_LIMIT).toBe(canonical.RULES_SEARCH_LIMIT);
+    expect(mirror.RULES_NEAR_DUP_COSINE).toBe(
+      canonical.RULES_NEAR_DUP_COSINE
+    );
   });
 });

@@ -109,6 +109,82 @@ Expected:
   reads log nothing; the history surface survives a delete (the
   snapshot reads without the rule).
 
+## Pending candidates (the capture worker)
+
+Covers the mining agent: the 24h-idle claim, normalized pending
+inserts, the fire exclusion, the drawer review flow, the promote
+path, and the cursor. Executes after the main walkthrough (the
+corpus needs rows for the centering floor).
+
+Steps:
+
+1. **Seed a settled thread.** Via SQL: a thread with 3 user
+   messages (two stating preferences with typos - the extractor
+   must not inherit them), the newest message backdated 28h+.
+   Confirm the claim finds it:
+
+   ```sql
+   select id from threads
+    where last_rules_capture_msg_id is null
+      and not hidden
+      and (select count(*) from messages m
+           where m.thread_id = threads.id and m.role = 'user') >= 2;
+   ```
+
+2. **Drive the sweep tick** (pg_cron does not run locally):
+
+   ```sh
+   KEY=$(supabase status -o json | jq -r .SERVICE_ROLE_KEY)
+   curl -s -X POST http://127.0.0.1:54321/functions/v1/venice/rules-capture-sweep \
+     -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{}'
+   ```
+
+3. **Verify the candidates.** The seeded thread's preferences
+   landed as rows with `status='pending'`, `last_author='assistant'`,
+   WRITTEN statements (correct spelling/capitalization - the
+   seed's typos are gone), one `create` changelog row each
+   ("Mined from conversation: ... - pending review"), and the
+   thread's cursor advanced with a zero failure count.
+4. **Pending never fires.** Call the fire RPC with a candidate's
+   own embedding (`select id, status from rules_fire_top_k((select
+   embedding from rules where id = <candidate>), 5, '<user_id>');`)
+   - the pending row is ABSENT (with `p_include_pending: true` it
+   appears - the search leg).
+5. **The drawer review.** Open the Rules tab: each candidate shows
+   the pending badge in the sidebar and the Approve/Decline banner
+   in the detail card, with the enable toggle + signals HIDDEN
+   while pending. Approve one: status -> `active` (SQL), the chip
+   reads enabled, `last_author` UNCHANGED, and a
+   "Approved pending candidate" changelog row lands.
+6. **Decline the other.** Decline it: status -> `declined`, the
+   row leaves the sidebar browse list, STAYS embedded (SQL:
+   `embedding is null` false - the dedup-suppression mechanism),
+   never returns from the fire RPC even with
+   `p_include_pending: true`, and a "Declined pending candidate"
+   changelog row lands.
+7. **No re-mining.** Drive the sweep tick again: the seeded
+   thread's cursor is set, so the tick claims nothing and the rule
+   count is unchanged.
+8. **The promote path.** Seed a pending candidate directly
+   (status='pending', last_author='assistant'), wait for the
+   backfill to embed it (the corpus must be at/above the centering
+   floor, 3 embedded rows), then state the same preference in a
+   chat thread. The save DEDUP-HITS the pending row and PROMOTES
+   it: no new rule row, `status` -> `active`, a "Promoted pending
+   candidate - captured live in chat" changelog row, and
+   `last_author` untouched.
+
+Expected:
+
+- The worker lands NORMALIZED pending candidates (never the
+  user's typos), never activates anything, and never re-mines a
+  cursor-advanced thread.
+- Pending rows are invisible to the fire (the trust model), findable
+  in the drawer (badge + banner), and approvable/declinable only by
+  the user; declined rows stay embedded and suppress future twins.
+- A live chat statement of a mined preference promotes the
+  candidate (status-only; confidence untouched).
+
 ## Cleanup
 
 - Delete any leftover QA rules + skills:
@@ -125,3 +201,4 @@ Expected:
 | Date | Env | Commit | Result | Notes |
 | ---- | --- | ------ | ------ | ----- |
 | 2026-12-17 | local dev stack | 881e1657 | PASS (11/13 first-run; 2 real bugs found + fixed mid-run) | Capture + announce (last_author assistant, changelog create), skills routing split (release-notes format ask -> SKILL, no rule), history surface + detail card (confidence chip, authorship, last-fired line, deep link ?drawer=rules&rule=), panel search, panel edit (change note -> changelog), auto-fire + pill ("1 this turn") + modal listing the rendered rule, model-driven confirm (posterior 4.5/7 = 0.643 exact), per-rule pause (disabled -> no fire, no pill), delete (collapses to history, statement snapshot survives), rulesEnabled toggle (off = tool works + no pill; on = pill returns). BUG 1: rules_stamp_fires' jsonb_array_elements kept the JSON quotes on the uuid cast - every stamp failed (silently, by the swallow contract) while the block still rendered; fixed to jsonb_array_elements_text. BUG 2: rules_adjust_confidence's whole-row `returning r into v_row` died on the uuid cast (the model reported the failure honestly, three attempts); fixed to scalar RETURNING INTO. Both fixed mid-run and re-verified live. Non-blocking notes: a vague "good, exactly like that" does NOT trigger a confirm (the model read it as ambiguous; an explicit ask works - acceptable, the wire schema requires the audit message anyway); the delete confirm strip's note field is required as designed. Cleanup done: rules + qa skill deleted; QA thread remains (chat thread, left for the trail). |
+| 2026-12-18 | local dev stack (self-hosted from this worktree) | 7e305240 | PASS (steps 1-11 re-run + new candidate section 1-8; steps 12-13 skipped - settings surface untouched by this diff, covered by the prior row) | Re-run on the diff: chat capture still lands (status defaults 'active', last_author assistant, changelog create); routing split still routes (release-notes ask -> SKILL, rule count unchanged); detail card renders; search keeps the rule; panel edit lands (BUG FOUND + FIXED in the final pass: the panel's saveEdit never stamped last_author='user' - updateRule had no stamp, so a user edit of a chat-created rule still read "last edited by Nak", violating the D11 sentence in docs/dev/rules.md; pre-existing on main 82ef7696; fixed in the slice with a D11 pin in tests/rules-slice.test.ts and RE-VERIFIED LIVE on 2026-12-18: a panel edit of a fresh assistant-authored row flipped the column to 'user' and the card to "last edited by you", changelog note intact); auto-fire + pill ("1 this turn") + modal list; confirm signal (posterior 0.5833 = 3.5/6 exact); pause -> mechanical no-fire (fire_count unchanged, RPC excludes paused) with a style-persistence note (the reply still led with a diff - the visible context pattern dominates once the rule is off; the MECHANISM is what the use case pins); delete + snapshot. WORKER (new): seeded settled thread backdated 28h -> tick claimed it -> 2 NORMALIZED pending candidates (typos gone: "thats just how i want" became written rule-statement style), status/last_author/changelog exact, cursor advanced, failure count 0; fire RPC excludes pending (own-embedding self-match returns nothing) and admits it with p_include_pending; drawer shows badge + banner, firing controls hidden while pending; approve -> active (last_author untouched, "Approved pending candidate" row); decline -> declined, hidden from browse, STAYS embedded, excluded from search even with include_pending (BUG FOUND + FIXED mid-run: the RPC's original `(status='active' or p_include_pending)` admitted DECLINED rows when the flag was set - tightened to `(status='active' or (p_include_pending and status='pending'))`, schema re-applied, re-verified); second tick claims nothing (cursor); promote verified LIVE with a seeded pending candidate after the backfill embedded it (centering floor 3): the re-stated preference dedup-hit and PROMOTED - no new row, status active, "Promoted pending candidate - captured live in chat", last_author untouched. NOTE: the first promote attempt (corpus 2 embedded rows) cold-start-SKIPped the dedup and minted a fresh rule - the documented small-corpus posture, expected, resolved by waiting for the backfill. BUG (cosmetic, pre-existing, not fixed): the fired-rules pill keeps the prior turn's payload when a turn fires zero rules (no rules_fired event on a zero-fire turn). Cleanup done: 3 QA rules, the QA skill, and the seeded thread removed; chat threads left for the trail. Teardown: stack stopped + verified (see results notes). |

@@ -353,7 +353,7 @@ venice edge function on two kinds of trigger:
   function route, as the catch-up and maintenance drivers.
   The minute ladder: embed backfill `* * * * *` (every minute, up
   from `*/5` for the gte-small migration drain), bias `:03`, wiki
-  `:07`, samskara reap `:13`, rem (one of the two memory-librarian passes) + wiki-records `:17`, samskara
+  `:07`, samskara reap `:13`, rem (one of the two memory-librarian passes) + wiki-records `:17`, rules-capture `:21`, samskara
   sweep `:23`, reflection `:27`, intent-employment `:33`,
   librarian + recipe-image GC `:37`, fork-gc `:43`,
   deep-sleep `:47`, conversation digest `:53`, curation `:57`;

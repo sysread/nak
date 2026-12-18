@@ -507,11 +507,13 @@ export const rulesToolbox: Toolbox = {
   description:
     "Read and maintain the user's saved rules: one-line standing " +
     'instructions for how Nak should behave with them, via the ' +
-    '`rules` tool. When the user states a standing preference for ' +
-    'how Nak should treat them, or corrects how Nak just behaved, ' +
-    'capture it with the rules tool (op=save) and say so in the ' +
-    'reply; confirm or disconfirm rules as the user upholds or ' +
-    'pushes back on them.',
+    '`rules` tool. Capture a rule in the same turn it earns itself: ' +
+    'when the user states a standing preference for how Nak should ' +
+    'treat them, corrects how Nak just behaved (file the general ' +
+    'case), or steers the same way twice in one conversation, file ' +
+    'it with op=save and say so in the reply. A duplicate save ' +
+    'returns the existing rule instead of duplicating. Confirm or ' +
+    'disconfirm rules as the user upholds or pushes back on them.',
   tools: [rulesTool],
 };
 

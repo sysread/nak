@@ -21,7 +21,17 @@
  * `last_author` records who last wrote the CONTENT (panel = 'user',
  * chat tool = 'assistant'); signal ops and the enable toggle change
  * no content and deliberately leave it alone.
+ *
+ * `status` is the review state. 'active' rows fire and browse
+ * normally (every pre-worker row plus chat/panel captures). 'pending'
+ * rows were mined by the capture worker from settled conversations
+ * and await the user's drawer approval; they never fire. 'declined'
+ * is a permanent reject verdict: never fires, stays embedded so the
+ * dedup keeps suppressing future twins (see docs/dev/rules.md and
+ * docs/dev/plans/rules-capture-plan.md).
  */
+export type RuleStatus = 'active' | 'pending' | 'declined';
+
 export interface Rule {
   id: string;
   statement: string;
@@ -34,6 +44,7 @@ export interface Rule {
   fire_count: number;
   last_fired_at: string | null;
   last_author: 'user' | 'assistant';
+  status: RuleStatus;
   created_at: string;
   updated_at: string;
 }
@@ -109,4 +120,15 @@ export function coerceRuleChangelogEntry(
  */
 export function coerceRuleLastAuthor(raw: unknown): 'user' | 'assistant' {
   return raw === 'assistant' ? 'assistant' : 'user';
+}
+
+/**
+ * Defensive coercer for the status column: missing (a pre-migration
+ * projection - the column post-dates the feature) or unknown (a
+ * future value read by a stale client) reads as 'active', which is
+ * what every pre-status row and a well-behaved default are. The twin
+ * of coerceRuleLastAuthor.
+ */
+export function coerceRuleStatus(raw: unknown): RuleStatus {
+  return raw === 'pending' || raw === 'declined' ? raw : 'active';
 }

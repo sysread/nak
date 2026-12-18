@@ -15874,6 +15874,76 @@ end
 $cron$;
 
 -- ---------------------------------------------------------------------------
+-- Scheduled rules-capture sweep (pg_cron -> pg_net -> venice/rules-capture-sweep)
+--
+-- Drives the idle-conversation rules-mining agent: claims threads idle
+-- 24h+ (wall-clock, oldest first), extracts standing-preference
+-- candidates through the shared dedup, and lands them as PENDING rule
+-- rows for the user's drawer approval. Never auto-activates (the
+-- trust model). Same Vault-secret custody and no-op-until-seeded
+-- behavior as the wiki sweeps above. Minute 21 - free in the hourly
+-- ladder, offset from the wiki sweeps (7/17/37) and the samskara
+-- fleet (3/13/23) so the pg_net dispatches don't stack on one tick.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.nak_trigger_rules_capture_sweep()
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+declare
+  v_url text;
+  v_key text;
+begin
+  begin
+    execute $q$ select decrypted_secret from vault.decrypted_secrets where name = 'project_url' $q$ into v_url;
+    execute $q$ select decrypted_secret from vault.decrypted_secrets where name = 'service_role_key' $q$ into v_key;
+  exception when others then
+    return;  -- vault not installed or unreadable; nothing to dispatch
+  end;
+  if v_url is null or v_key is null then
+    return;  -- secrets not seeded yet
+  end if;
+  begin
+    execute format(
+      $q$ select net.http_post(
+            url := %L,
+            headers := jsonb_build_object('Content-Type', 'application/json', 'Authorization', %L),
+            body := '{}'::jsonb
+          ) $q$,
+      v_url || '/functions/v1/venice/rules-capture-sweep',
+      'Bearer ' || v_key
+    );
+  exception when others then
+    raise notice 'nak_trigger_rules_capture_sweep: dispatch failed: %', sqlerrm;
+  end;
+end;
+$fn$;
+
+revoke all on function public.nak_trigger_rules_capture_sweep() from public, anon, authenticated;
+
+do $cron$
+begin
+  if exists (select 1 from pg_available_extensions where name = 'pg_cron')
+     and exists (select 1 from pg_available_extensions where name = 'pg_net') then
+    create extension if not exists pg_cron;
+    create extension if not exists pg_net;
+    if exists (select 1 from cron.job where jobname = 'nak-rules-capture-sweep') then
+      perform cron.unschedule('nak-rules-capture-sweep');
+    end if;
+    perform cron.schedule(
+      'nak-rules-capture-sweep',
+      '21 * * * *',
+      $job$ select public.nak_trigger_rules_capture_sweep(); $job$
+    );
+  end if;
+exception when others then
+  raise notice 'rules capture sweep cron setup skipped: %', sqlerrm;
+end
+$cron$;
+
+-- ---------------------------------------------------------------------------
 -- Scheduled wiki-librarian sweep (pg_cron -> pg_net -> venice/wiki-librarian-sweep)
 --
 -- Drives the scheduled half of the server-side wiki librarian. The
@@ -18426,11 +18496,26 @@ create table if not exists public.rules (
   embedding_model text,
   embedding_claim_holder text,
   embedding_claim_expires timestamptz,
+  -- Review state for mined candidates: 'active' fires and browses
+  -- normally (every pre-worker row, and every chat/panel capture),
+  -- 'pending' waits for the user's drawer approval and never fires,
+  -- 'declined' is a permanent reject verdict - never fires, stays
+  -- embedded so the dedup keeps suppressing future twins. See
+  -- docs/dev/plans/rules-capture-plan.md.
+  status text not null default 'active'
+    check (status in ('active', 'pending', 'declined')),
   last_author text not null default 'user'
     check (last_author in ('user', 'assistant')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- The status column post-dates the feature's first landing; this
+-- alter carries it to databases whose rules table predates the
+-- capture worker (the create body above only serves fresh resets).
+alter table public.rules
+  add column if not exists status text not null default 'active'
+    check (status in ('active', 'pending', 'declined'));
 
 -- Browse list + changelog paging (most-recent first, range scan).
 create index if not exists rules_user_created_idx
@@ -18586,10 +18671,23 @@ $$;
 -- answer. The SCORE floor is the caller's (rules-format.ts applies
 -- RULES_FIRE_SCORE_FLOOR only when the corpus is at/above the center
 -- floor); this RPC only ranks.
+--
+-- p_include_pending (default false) is the drawer search's leg: true
+-- admits 'pending' candidate rows so the Rules drawer can find what
+-- awaits its approval. The fire never sets it - pending rules must
+-- not prime (the trust model). 'declined' rows are excluded either
+-- way; they stay embedded only so the dedup can suppress future
+-- twins. The return table carries status for the same caller: the
+-- search leg's rows would otherwise coerce to the browser's
+-- 'active' default and lie about a pending candidate (the `centered`
+-- column's pattern: carried on every row, consumed by the caller
+-- that needs it).
+drop function if exists public.rules_fire_top_k(vector, int, uuid);
 create or replace function public.rules_fire_top_k(
   p_query_embedding vector(2048),
   p_k_max int,
-  p_user_id uuid default null
+  p_user_id uuid default null,
+  p_include_pending boolean default false
 ) returns table (
   id uuid,
   statement text,
@@ -18611,7 +18709,8 @@ create or replace function public.rules_fire_top_k(
   -- fallback saturates the ramp, and dropping rows there would break
   -- the "fire every embedded enabled rule up to k" promise. Computed
   -- once in the scored CTE; identical on every row.
-  centered boolean
+  centered boolean,
+  status text
 )
 language sql stable security invoker as $$
   with v_count as (
@@ -18639,6 +18738,7 @@ language sql stable security invoker as $$
            r.created_at,
            r.updated_at,
            m.centered,
+           r.status,
            (
              (least(greatest(
                 1 - ((r.embedding - m.v) <=> (p_query_embedding - m.v)),
@@ -18650,11 +18750,13 @@ language sql stable security invoker as $$
      where r.user_id = coalesce(p_user_id, auth.uid())
        and r.enabled
        and r.embedding is not null
+       and (r.status = 'active'
+            or (p_include_pending and r.status = 'pending'))
   )
   select sc.id, sc.statement, sc.situation, sc.rationale, sc.enabled,
          sc.confidence, sc.confirm_count, sc.disconfirm_count,
          sc.fire_count, sc.last_fired_at, sc.last_author,
-         sc.created_at, sc.updated_at, sc.score, sc.centered
+         sc.created_at, sc.updated_at, sc.score, sc.centered, sc.status
     from scored sc
    order by sc.score desc
    limit p_k_max
@@ -18825,6 +18927,199 @@ revoke all on function public.claim_next_pending_rule(text, int) from public, an
 revoke all on function public.save_rule_embedding_if_claimed(uuid, text, vector, text) from public, anon, authenticated;
 grant execute on function public.claim_next_pending_rule(text, int) to service_role;
 grant execute on function public.save_rule_embedding_if_claimed(uuid, text, vector, text) to service_role;
+
+-- Rules-capture worker state on threads: the not-mined cursor + the
+-- claim pair + the failure counter, the wiki-records column shape
+-- (docs/dev/plans/rules-capture-plan.md, D2). Colocated with the
+-- claim RPCs below like the wiki section colocates its own.
+alter table public.threads
+  add column if not exists last_rules_capture_msg_id uuid references public.messages(id) on delete set null,
+  add column if not exists rules_capture_claim_holder text,
+  add column if not exists rules_capture_claim_expires_at timestamptz,
+  add column if not exists rules_capture_failure_count int not null default 0,
+  add column if not exists rules_capture_last_skip_at timestamptz,
+  add column if not exists rules_capture_last_skip_reason text;
+
+-- Claim the next thread eligible for rules-capture mining, across ALL
+-- users. SECURITY DEFINER global sweep, the
+-- claim_next_thread_for_wiki_records shape (cron-driven service role,
+-- EXECUTE locked to service_role below). Eligibility differs from the
+-- wiki-records gate in two ways:
+--   - gated on settings->>'rulesCaptureEnabled' (only the literal
+--     string 'false' disables - the digest's honored-if-set guard;
+--     no Settings UI row yet);
+--   - the settle gate is 24h of WALL-CLOCK idle (not the local-date
+--     day-gate): Jeff's ask is "no activity for 24 hours", and the
+--     wall-clock newest-message lateral is the wiki-records
+--     precedent (a recovery row healed today counts as today's
+--     activity).
+-- Same >=2-user-message floor, terminal-message cursor, oldest-first
+-- ordering, and for update skip locked as the wiki-records claim.
+drop function if exists public.claim_next_thread_for_rules_capture(text, int);
+create or replace function public.claim_next_thread_for_rules_capture(
+  p_holder_id text,
+  p_ttl_seconds int
+) returns table (
+  thread_id uuid,
+  user_id uuid,
+  terminal_msg_id uuid,
+  title text,
+  newest_msg_at timestamptz
+)
+language sql security definer
+set search_path = public as $$
+  with candidate as (
+    select
+      t.id as thread_id,
+      t.user_id as user_id,
+      term.msg_id as terminal_msg_id,
+      t.title as title,
+      newest.created_at as newest_msg_at
+      from public.threads t
+      inner join public.profiles p on p.user_id = t.user_id
+      cross join lateral (
+        select m.id as msg_id
+          from public.messages m
+         where m.thread_id = t.id
+           and m.role = 'assistant'
+           and (m.tool_calls is null
+                or jsonb_typeof(m.tool_calls) <> 'array'
+                or jsonb_array_length(m.tool_calls) = 0)
+           and m.content is not null
+           and length(m.content) > 0
+         order by m.position desc
+         limit 1
+      ) term
+      cross join lateral (
+        -- Wall-clock on purpose (the wiki-records comment's
+        -- rationale): this asks "when did the thread last see a
+        -- write", and a recovery row healed today counts as today's
+        -- activity even though its position is mid-transcript.
+        select m2.created_at
+          from public.messages m2
+         where m2.thread_id = t.id
+         order by m2.created_at desc
+         limit 1
+      ) newest
+     where (p.settings->>'rulesCaptureEnabled') is distinct from 'false'
+       and not t.hidden -- deleted-awaiting-GC; see the reflection sweep
+       and (t.rules_capture_claim_expires_at is null
+            or t.rules_capture_claim_expires_at < now())
+       and (
+         select count(*)
+           from public.messages m3
+          where m3.thread_id = t.id
+            and m3.role = 'user'
+       ) >= 2
+       and term.msg_id is distinct from t.last_rules_capture_msg_id
+       and newest.created_at < now() - interval '24 hours'
+     order by newest.created_at asc
+     limit 1
+     for update of t skip locked
+  )
+  update public.threads t
+     set rules_capture_claim_holder = p_holder_id,
+         rules_capture_claim_expires_at = now() + make_interval(secs => p_ttl_seconds)
+    from candidate c
+   where t.id = c.thread_id
+  returning t.id as thread_id, t.user_id as user_id, c.terminal_msg_id,
+            c.title, c.newest_msg_at;
+$$;
+
+revoke all on function public.claim_next_thread_for_rules_capture(text, int)
+  from public, anon, authenticated;
+grant execute on function public.claim_next_thread_for_rules_capture(text, int)
+  to service_role;
+
+-- Advance the per-thread mining cursor IF our claim is still ours.
+-- Called after every successful pass (an empty extraction advances
+-- the pointer too, so the thread is not re-mined every tick - the
+-- wiki-records empty-slice rule). Resets the failure counter + clears
+-- any skip marker.
+drop function if exists public.mark_thread_rules_capture_processed_if_claimed(uuid, text, uuid, uuid);
+create or replace function public.mark_thread_rules_capture_processed_if_claimed(
+  p_thread_id uuid,
+  p_holder_id text,
+  p_msg_id uuid,
+  p_user_id uuid default null
+) returns boolean
+language plpgsql security invoker as $$
+declare
+  updated int;
+begin
+  update public.threads
+     set last_rules_capture_msg_id = p_msg_id,
+         rules_capture_claim_holder = null,
+         rules_capture_claim_expires_at = null,
+         rules_capture_failure_count = 0,
+         rules_capture_last_skip_at = null,
+         rules_capture_last_skip_reason = null
+   where id = p_thread_id
+     and user_id = coalesce(p_user_id, auth.uid())
+     and rules_capture_claim_holder = p_holder_id
+     and rules_capture_claim_expires_at > now();
+  get diagnostics updated = row_count;
+  return updated > 0;
+end $$;
+
+grant execute on function
+  public.mark_thread_rules_capture_processed_if_claimed(uuid, text, uuid, uuid)
+  to service_role;
+
+-- Record a mining failure against the claimed thread. Below the cap:
+-- increment + release the claim for a fast retry (the retry is
+-- idempotent - candidates that already inserted dedup-hit and skip).
+-- At the cap: advance the pointer past this terminal message + stamp
+-- a skip marker, so a persistently-failing conversation neither pins
+-- the queue nor hot-loops. Returns 'released' | 'skipped' |
+-- 'claim-lost'. The wiki-records failure RPC's clone.
+drop function if exists public.record_rules_capture_failure_or_skip(uuid, text, uuid, int, text, uuid);
+create or replace function public.record_rules_capture_failure_or_skip(
+  p_thread_id uuid,
+  p_holder_id text,
+  p_msg_id uuid,
+  p_max_failures int,
+  p_reason text default null,
+  p_user_id uuid default null
+) returns text
+language plpgsql security invoker as $$
+declare
+  v_new_count int;
+begin
+  update public.threads
+     set rules_capture_failure_count = rules_capture_failure_count + 1
+    where id = p_thread_id
+      and user_id = coalesce(p_user_id, auth.uid())
+      and rules_capture_claim_holder = p_holder_id
+      and rules_capture_claim_expires_at > now()
+  returning rules_capture_failure_count into v_new_count;
+  if not found then
+    return 'claim-lost';
+  end if;
+  if v_new_count >= p_max_failures then
+    update public.threads
+       set last_rules_capture_msg_id = p_msg_id,
+           rules_capture_claim_holder = null,
+           rules_capture_claim_expires_at = null,
+           rules_capture_failure_count = 0,
+           rules_capture_last_skip_at = now(),
+           -- The wiki skip-reason cap: above the edge client's
+           -- 600-char completions error-body slice plus prefix, so
+           -- the stored reason is never clipped twice.
+           rules_capture_last_skip_reason = nullif(left(coalesce(p_reason, ''), 1000), '')
+     where id = p_thread_id;
+    return 'skipped';
+  end if;
+  update public.threads
+     set rules_capture_claim_holder = null,
+         rules_capture_claim_expires_at = null
+   where id = p_thread_id;
+  return 'released';
+end $$;
+
+grant execute on function
+  public.record_rules_capture_failure_or_skip(uuid, text, uuid, int, text, uuid)
+  to service_role;
 
 -- The rules changelog: append-only audit trail of mutations and
 -- explicit signals (memory_changelog twin). One deliberate

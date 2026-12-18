@@ -182,6 +182,7 @@ const FULL_ROW = {
   fire_count: 0,
   last_fired_at: null,
   last_author: 'user',
+  status: 'active',
   created_at: '2026-12-16T00:00:00Z',
   updated_at: '2026-12-16T00:00:00Z',
 };
@@ -289,6 +290,67 @@ Deno.test('save create: a below-threshold nearest inserts and stamps last_author
   // The create lands a changelog row.
   assertEquals(f.changelogInserts.length, 1);
   assertEquals(f.changelogInserts[0].kind, 'create');
+});
+
+Deno.test('save create: a dedup hit on a PENDING row PROMOTES it - status flips, changelog records it, nothing else moves', async () => {
+  // The promote path: the matched row is a mined candidate awaiting
+  // review; the live save is the stronger evidence.
+  const f = fake({
+    rpcResults: [{ data: [{ id: 'r-1', cosine: 0.87 }], error: null }],
+    maybeRow: { ...FULL_ROW, status: 'pending' },
+  });
+  const result = (await rulesTool.execute(
+    {
+      op: 'save',
+      statement: 'lead with the diff',
+      situation: 'when I ask for code',
+      rationale: 'the user just said it live',
+    },
+    f.ctx,
+  )) as Record<string, unknown>;
+  assertEquals(result.dedup_hit, true);
+  assertEquals(result.promoted, true);
+  // The update chain carried ONLY the status flip: no content field,
+  // no last_author stamp (the signal-ops contract).
+  const updateChain = f.chains.find((ch) => ch.updatePatch !== null);
+  assert(updateChain !== undefined);
+  assertEquals(updateChain.updatePatch, { status: 'active' });
+  // The promotion lands an update-kind changelog row (the op-to-changelog
+  // mapping's one new entry).
+  assertEquals(f.changelogInserts.length, 1);
+  assertEquals(f.changelogInserts[0].kind, 'update');
+  assert(
+    String(f.changelogInserts[0].message).includes('Promoted pending candidate'),
+  );
+  // Confidence never moves on a dedup hit - promotion is status-only.
+  assertEquals(
+    f.rpcCalls.some((c) => c.rpc === 'rules_adjust_confidence'),
+    false,
+  );
+});
+
+Deno.test('save create: a dedup hit on a DECLINED row is a permanent no-op - never promotes, never captures', async () => {
+  const f = fake({
+    rpcResults: [{ data: [{ id: 'r-1', cosine: 0.87 }], error: null }],
+    maybeRow: { ...FULL_ROW, status: 'declined' },
+  });
+  const result = (await rulesTool.execute(
+    {
+      op: 'save',
+      statement: 'lead with the diff',
+      situation: 'when I ask for code',
+      rationale: 'the user said it again',
+    },
+    f.ctx,
+  )) as Record<string, unknown>;
+  // Returned untouched: no promotion, no changelog, no insert.
+  assertEquals(result.dedup_hit, true);
+  assertEquals(result.promoted, undefined);
+  const writeChains = f.chains.filter(
+    (ch) => ch.insertPayload !== null || ch.updatePatch !== null || ch.deleted
+  );
+  assertEquals(writeChains.length, 0);
+  assertEquals(f.changelogInserts.length, 0);
 });
 
 Deno.test('save create: the embed-failure path saves WITHOUT the dedup check (D5 policy)', async () => {

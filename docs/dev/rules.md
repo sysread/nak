@@ -5,11 +5,13 @@ Nak should behave with this user ("when I ask for code, lead with
 the diff"), each bound to a situation. The priming stage matches
 rules against every turn's message by embedding similarity and
 splices the matches into the turn as a system-role block; the chat
-model captures and refines rules through a combination tool; the
-user browses, edits, and pauses them from a drawer tab with a
-full history. Adapted from thatch's locutus engine (the drafting-
-voice rules model) with the deltas ledgered in
-`docs/dev/plans/rules-plan.md`.
+model captures and refines rules through a combination tool; a
+background worker mines settled conversations into PENDING
+candidate rules for the user's drawer approval; the user browses,
+edits, and pauses them from a drawer tab with a full history.
+Adapted from thatch's locutus engine (the drafting-voice rules
+model) with the deltas ledgered in `docs/dev/plans/rules-plan.md`;
+the capture worker is `docs/dev/plans/rules-capture-plan.md`.
 
 ## Role in the app
 
@@ -21,7 +23,7 @@ surface, confidence is a confirm/disconfirm posterior moved only
 by explicit signals, and dedup happens at creation.
 
 From the user's perspective this is the Rules feature documented
-in `docs/user/rules.md`. The dev side has five moving parts:
+in `docs/user/rules.md`. The dev side has six moving parts:
 
 1. **The store** - `rules` + `rules_changelog` tables, RLS-scoped,
    pgvector `embedding` on the situation text populated by the
@@ -29,13 +31,18 @@ in `docs/user/rules.md`. The dev side has five moving parts:
 2. **The capture tool** - the `rules` combination tool (the second
    combo tool; the skills pattern), the chat model's capture and
    maintenance surface.
-3. **The fire** - `fireRules` in the priming stage: await the
+3. **The capture worker** - the cron-driven mining agent: claims
+   threads idle 24h+ and lands normalized standing preferences as
+   `status='pending'` candidates. Never auto-activates; the user's
+   drawer approval is the trust gate.
+4. **The fire** - `fireRules` in the priming stage: await the
    shared user-text embed, top-k by centered cosine, conditional
-   score floor, render, stamp, splice.
-4. **The browser** - the Rules drawer tab (sidebar search +
+   score floor, render, stamp, splice. Active rules only.
+5. **The browser** - the Rules drawer tab (sidebar search +
    detail/edit panel + the changelog as the default history
-   surface) and the fired-rules pill + modal.
-5. **The toggle** - `rulesEnabled`, default ON, gating the fire
+   surface + the candidate approve/decline flow) and the
+   fired-rules pill + modal.
+6. **The toggle** - `rulesEnabled`, default ON, gating the fire
    injection and the pill only.
 
 ## Files
@@ -46,12 +53,24 @@ in `docs/user/rules.md`. The dev side has five moving parts:
   four RLS policies, realtime publication membership + the
   `(id, user_id)` replica-identity index, and the RPC surface:
   `rules_fire_top_k` (the samskara fire shape minus the health
-  term, plus a `centered` readiness flag), `rules_stamp_fires`,
+  term, plus a `centered` readiness flag, a `status` filter +
+  return column, and the search-side `p_include_pending` opt-in),
+  `rules_stamp_fires`,
   `rules_nearest_by_statement` (the dedup lookup, cold-start SKIP),
   `rules_adjust_confidence` (the k=5 posterior, one atomic UPDATE),
-  and the embed-claim pair `claim_next_pending_rule` /
+  the embed-claim pair `claim_next_pending_rule` /
   `save_rule_embedding_if_claimed` (the service-role definer
-  pattern).
+  pattern), and the capture worker's per-thread trio
+  `claim_next_thread_for_rules_capture` /
+  `mark_thread_rules_capture_processed_if_claimed` /
+  `record_rules_capture_failure_or_skip` (the wiki-records shapes
+  with a 24h wall-clock gate) + the
+  `nak-rules-capture-sweep` cron job (minute 21).
+- `supabase/functions/venice/agents/rules_capture.ts` - the
+  mining agent: one JSON completion over the complete-turn-trimmed
+  transcript (`completeOverThreadSlice`), candidates insert
+  `status='pending'` + `last_author='assistant'` through the
+  shared dedup, failures route through the skip-at-cap RPC.
 - `supabase/functions/venice/priming/rules.ts` - `fireRules`: the
   fire's IO half. Awaits the shared embed promise (never embeds
   itself - the D3 hoist owns the one embed per turn), runs the
@@ -208,7 +227,9 @@ in `docs/user/rules.md`. The dev side has five moving parts:
 
 - **`rules` table**: `id`, `user_id`, `statement` (400), `situation`
   (400, the embedded match surface), `rationale` (1000, nullable),
-  `enabled` (bool, default true), `confidence` (real, default 0.5),
+  `enabled` (bool, default true), `status` (`active`/`pending`/
+  `declined`, default `active` - the review state; see Contracts),
+  `confidence` (real, default 0.5),
   `confirm_count` / `disconfirm_count` (REAL - the posterior's
   pseudo-counts are fractional), `fire_count` (int),
   `last_fired_at`, `embedding vector(2048)`, `embedding_model`,
@@ -238,7 +259,12 @@ in `docs/user/rules.md`. The dev side has five moving parts:
   toggling never shifts the match statistics) with
   `_rules_center_min()` = 3: below the floor the mean is the zero
   vector (raw cosine) and the dedup lookup returns no rows (SKIP).
-  No materialized table, unlike `samskara_centering` - rules has
+  Status is deliberately NOT a filter here: pending candidates are
+  embedded rows and count toward the floor and the mean (a corpus
+  of 2 active + 1 pending rules crosses the floor - intended,
+  since the third embedded row makes the mean meaningful regardless
+  of review state). Approval flips nothing structural. No
+  materialized table, unlike `samskara_centering` - rules has
   no background maintenance in v1, and the corpus is small by
   design.
 
@@ -258,19 +284,54 @@ in `docs/user/rules.md`. The dev side has five moving parts:
   firing every embedded enabled rule up to k is the honest
   answer. The small corpus is PERMANENT (the design assumption),
   not a cold-start phase.
+- **The status model**: `active` fires; `pending` never fires and
+  awaits the user's drawer approval; `declined` never fires and
+  never returns. The fire RPC filters `status = 'active'` (the
+  `p_include_pending` opt-in admits pending for the SEARCH leg
+  only); the browse paths and the ILIKE probe filter declined
+  rows out everywhere outside the changelog. Chat capture and
+  panel writes default to `active` - the worker's candidates are
+  the only pending writers, and only the user's drawer approves or
+  declines (the chat-save promote is the one exception, and it
+  only activates).
 - **The D5 dedup**: nearest by centered cosine on the situation
-  embedding; a hit >= 0.5 is a NO-OP (return the existing rule,
-  move nothing, log nothing). Thatch's reinforce-on-dedup is
-  deliberately NOT ported - a duplicate save is not evidence.
-  Embed failure: save without the check, warn, null embedding
-  ships (the backfill re-embeds).
-- **The op-to-changelog mapping**: save-create -> `create`;
-  save-update -> `update`; confirm/disconfirm -> their kinds;
-  delete -> `delete` (rule_id null, statement snapshotted); the
-  enable toggle -> `update` ("enabled"/"disabled"); the dedup-hit
-  no-op and the read ops log NOTHING. Content writes stamp
-  `last_author` (assistant on the tool path, user on the panel);
-  signals and the toggle never do.
+  embedding; the bar is RULES_NEAR_DUP_COSINE (0.5), shared by
+  every writer. The hit's meaning depends on the matched row's
+  STATUS: an `active` row is a NO-OP (return the existing rule,
+  move nothing, log nothing - a duplicate save is not evidence);
+  a `pending` row PROMOTES (the user's live statement is stronger
+  evidence than mining - status flips to `active`, one `update`
+  changelog row lands, confidence does not move; the samskara
+  dedup-reinforce semantics, scoped to this one case); a
+  `declined` row is a permanent NO-OP (a reject verdict is
+  settled - never promotes, never re-captures). Embed failure on
+  the CHAT path: save without the check, warn, null embedding
+  ships (the backfill re-embeds). Embed failure on the WORKER
+  path: a thread failure (the failure RPC) - the worker never
+  inserts an unchecked candidate, and the cap abandons a
+  persistently-unembeddable one.
+- **The capture worker's contract**: hourly at minute 21, claim
+  threads with NO message in 24h (wall-clock), >= 2 user rounds,
+  and an unmined terminal-message cursor;
+  `rulesCaptureEnabled` (settings, honored-if-set, default on)
+  gates the claim. One JSON completion over the complete-turn-
+  trimmed transcript; at most 3 candidates per pass; normalized
+  written rules (correct spelling/capitalization, never the
+  user's typos), each grounded in a specific exchange. Candidates
+  insert `status='pending'`, `last_author='assistant'`, one
+  `create` changelog row naming the conversation. The worker
+  NEVER activates, edits, or deletes anything.
+- **The op-to-changelog mapping**: save-create -> `create`
+  (plus a promotion `update` row when the create dedup-hit a
+  pending candidate); save-update -> `update`; confirm/disconfirm
+  -> their kinds; delete -> `delete` (rule_id null, statement
+  snapshotted); the enable toggle -> `update` ("enabled"/
+  "disabled"); the candidate approve/decline -> `update`
+  ("Approved/Declined pending candidate"); the dedup-hit no-op
+  (active/declined) and the read ops log NOTHING. Content writes
+  stamp `last_author` (assistant on the tool path, user on the
+  panel); signals, the toggle, and every status-only write never
+  do.
 - **The toggle**: `rulesEnabled` gates the FIRE INJECTION and the
   PILL only - the tool and the panel work when off (the intents
   toggle's shape, opposite polarity). Server-side read with
@@ -341,6 +402,15 @@ in `docs/user/rules.md`. The dev side has five moving parts:
   SKILLS_BLOCK routing split (or vice versa) gives the model
   contradictory capture routing in the same prompt - pinned by
   system-prompt tests.
+- **The dedup is check-then-insert, and the race is accepted**: a
+  live chat save landing between the worker's dedup check and its
+  insert produces a twin (and vice versa). Rare by construction -
+  it needs a capture and a mine of the same preference inside one
+  second-scale window - and the drawer's decline absorbs it. Same
+  accepted-cost class as the next gotcha; no lock in v1.
 - **The mixed-version window**: the feature is additive-only
   (new tables; the old frontend never reads `rules`), so the
-  deploy window needs no backfill of existing rows.
+  deploy window needs no backfill of existing rows. The status
+  column post-dates the feature: a payload without the field
+  coerces to 'active' (coerceRuleStatus), which is what every
+  pre-status row is.

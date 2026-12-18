@@ -275,8 +275,15 @@ surface lives in the always-on set above.
   evidence signals (each requires a one-line audit message), save's
   dedup is EMBEDDING-based (no natural key), and the capture
   trigger is conduct - a standing preference for how Nak treats
-  the user, or a correction of how it just behaved. The
-  settings-gated fire path (`rulesEnabled`, default on) splices
+  the user, a correction of how it just behaved, or the same
+  steer twice in one conversation (all three are same-turn,
+  first-class capture instructions in the toolbox description and
+  the rules block). The capture worker's pending candidates are
+  visible to the model but not reviewable by it: a save-create
+  whose dedup hits a pending row PROMOTES it (status-only; a
+  promotion changelog row lands), and the model can never approve
+  or decline a candidate - that is the user's drawer action.
+  The settings-gated fire path (`rulesEnabled`, default on) splices
   matched rules as a system-role block; see
   [`./rules.md`](./rules.md).
 - **`feedback`** - the single `feedback` combination tool (the

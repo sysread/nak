@@ -157,9 +157,10 @@ describe('message-ordering guardrail', () => {
   it('still sees the known deliberate sites (scanner sanity)', () => {
     // If a refactor moves these out of the association heuristics'
     // reach, the scan goes blind without this pin: 5 day-gate newest
-    // laterals + the backfill's legacy-order reconstruction in
-    // schema.sql, and the digest's cross-thread day window in TS.
-    expect(sqlHits.filter((h) => h.hasMarker).length).toBe(6);
+    // laterals + the rules-capture claim's 24h wall-clock lateral +
+    // the backfill's legacy-order reconstruction in schema.sql, and
+    // the digest's cross-thread day window in TS.
+    expect(sqlHits.filter((h) => h.hasMarker).length).toBe(7);
     expect(tsHits.filter((h) => h.hasMarker).length).toBe(1);
   });
 });

@@ -62,13 +62,17 @@ export const rulesSchema = {
     'a situation. One tool, one op. list: every rule. get: one rule ' +
     'by id. search: rules matching a phrase. save: create a rule, ' +
     'or update one by id (the create checks for a semantically ' +
-    'existing rule first and returns it instead of duplicating). ' +
+    'existing rule first and returns it instead of duplicating; if ' +
+    'the match is a pending candidate, the save ACTIVATES it). ' +
     'confirm / disconfirm: record that the user upheld or pushed ' +
     'back on a rule (moves its confidence; requires a message ' +
     'saying what happened). delete: remove a rule permanently. ' +
-    'When the user states a standing preference for how Nak should ' +
-    'treat them, or corrects how Nak just behaved, capture it with ' +
-    'op=save and say so in the reply.',
+    'Capture in the same turn the trigger appears: a stated ' +
+    'standing preference, a correction of how Nak just behaved, or ' +
+    'the same steer twice in one conversation. Some rules were ' +
+    'mined from settled conversations and sit pending review; you ' +
+    'cannot approve or decline a pending candidate yourself - that ' +
+    'is the user\'s Rules drawer action.',
   shortDescription: 'read and maintain behavior rules',
   formatArgs: formatRulesArgs,
   parameters: {

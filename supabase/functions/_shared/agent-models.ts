@@ -87,6 +87,7 @@ export const EVALUATION_MODEL = BIG_WINDOW_MODEL;
 export const SECOND_THOUGHTS_MODEL = EASY_TASK_MODEL;
 export const AUTO_TITLE_MODEL = EASY_TASK_MODEL;
 export const DIGEST_MODEL = BIG_WINDOW_MODEL;
+export const RULES_CAPTURE_MODEL = BIG_WINDOW_MODEL;
 
 // Fallback model for the wiki agent's content-filter retry path.
 // Uncensored model used when the primary model refuses on a
