@@ -54,8 +54,9 @@ and read; the family accounts get the tool declared on the wire
   execute; b-strict throughout.
 - `supabase/functions/tests/feedback_tool.test.ts` - the Deno
   behavioral tests (gate cases, stamping, list semantics,
-  quoted search, and the WHO-tripwire net (only close/reopen reach
-  update; actor='account' pinned on their audit rows).
+  quoted search, the WHO-tripwire net (only close/reopen reach
+  update; actor='account' pinned on their audit rows), and the
+  v2 chat-image pins (user pin, copy, refusals)).
 - `supabase/functions/tests/skills_barrel.test.ts` - the feedback
   membership pin (the net caught nothing for ADDITIONS before
   this; the barrel import line is now load-bearing).
@@ -243,7 +244,7 @@ The UI panel's readability fixes, decided 2026-12-18:
   issues list: leading status dot + title on line one, status
   word / kind / filed date as the meta line.
 
-## Attachments (v1: the filing form's screenshot)
+## Attachments (the filing form's screenshot + the chat-image copy)
 
 Design decided 2026-12-18 (report a93ef0dc's third ask). One
 screenshot per report; the row carries the pointer.
@@ -280,8 +281,10 @@ screenshot per report; the row carries the pointer.
 - **Ops module**: `reportOp` accepts an optional
   `attachment_path`, validated to the caller's own
   `<user_id>/` prefix with no `..` segments. The CHAT tool's wire
-  schema does not declare it in v1 - the model has no upload path
-  yet (validateToolArgs rejects the unknown key).
+  schema does not declare it - the upload path belongs to the
+  filing form (validateToolArgs rejects the unknown key); the
+  model's own image attach is the separate `attachment_filename`
+  param below.
 - **GC sweep `feedback-attachment-gc`** (daily): orphan bucket
   objects - no `feedback_reports.attachment_path` claims them,
   1-hour age grace - a direct clone of wiki-record-file-gc
@@ -290,12 +293,32 @@ screenshot per report; the row carries the pointer.
   deploy.yml. Reports are never deleted, so orphans come only
   from upload-then-abandon (form cancelled after upload, or a
   failed report op).
-- **v2 (deferred)**: attaching to a report an image the user
-  already sent in chat - the chat tool's report op would copy
-  (or reference) an existing `message_attachments` object into
-  the feedback bucket server-side. Deferred: it needs a
-  copy-vs-reference decision and a v1 of the direct-upload path
-  to build on.
+- **v2 (the chat tool's image attach, shipped)**: the wire
+  schema's `attachment_filename` names an image from the CURRENT
+  conversation. The param is a filename on purpose - it is the only
+  handle the attachments system gives the model
+  (`<thread_attachments>` advertises filenames; ids and storage
+  paths never reach its context), so a path-or-id param would train
+  fabrication and could never succeed. reportOp then: pins the
+  thread's OWNER at the ops layer (`threads.user_id` must equal the
+  caller - b-strict: the ops module owns its boundary and does not
+  lean on the chat dispatch's upstream thread validation), resolves
+  the image through the shared `findImageAttachmentByFilename`
+  (thread-scoped, images only, the miss diagnostics the
+  attachment-vision-tools tests pin), and COPIES the bytes into the
+  `feedback` bucket at a fresh `<user_id>/<uuid>/<filename>` key,
+  storing THAT path. Copy-vs-reference decided for COPY: the panel's
+  signed-URL read is feedback-bucket only and the two buckets share
+  the same key shape (a stored chat path would be unrenderable AND
+  indistinguishable), and a chat attachment can be deleted while a
+  report lives forever - the wiki record_file_attach precedent. A
+  failed copy files nothing (the report must not claim a path that
+  does not exist); the refusals are the no-thread-context case (the
+  /feedback route files with threadId null and never sends the
+  param), the foreign-thread pin, the resolver's miss/non-image
+  diagnostics, the expired source, and the failed upload. The
+  copied object is claimed by the report row, so the GC sweep
+  ignores it.
 - **Completion sweep**: the observable-behavior changes (screenshot
   picker, markdown rendering, scroll/back/issues-list UX) update
   `docs/user/feedback-reports.md` and the

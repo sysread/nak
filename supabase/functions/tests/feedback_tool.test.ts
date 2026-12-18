@@ -14,7 +14,9 @@ import { feedbackTool } from '../venice/tools/feedback.ts';
 import { dispatchFeedbackOp } from '../venice/tools/feedback-ops.ts';
 
 interface ChainRecord {
+  table: string;
   eqFilters: Array<[string, unknown]>;
+  likeFilters: Array<[string, string]>;
   orClause: string | null;
   orderArgs: Array<[string, { ascending: boolean }]>;
   limitArg: number | null;
@@ -22,6 +24,17 @@ interface ChainRecord {
   updatePatch: Record<string, unknown> | null;
   insertPayload: Record<string, unknown> | null;
   deleted: boolean;
+}
+
+interface StorageUpload {
+  bucket: string;
+  path: string;
+  contentType: string;
+}
+
+interface StorageCalls {
+  downloads: string[];
+  uploads: StorageUpload[];
 }
 
 interface StubConfig {
@@ -40,28 +53,79 @@ interface StubConfig {
   repliesRows?: Record<string, unknown>[];
   // Transition rows the get op returns.
   transitionsRows?: Record<string, unknown>[];
+  // The threads row the attachment_filename user-pin read resolves.
+  threadRow?: Record<string, unknown> | null;
+  // The message_attachments row the chat-image resolver resolves.
+  // The resolver's SECOND maybeSingle (the non-image miss probe)
+  // resolves nonImageRow instead.
+  attachmentRow?: Record<string, unknown> | null;
+  nonImageRow?: Record<string, unknown> | null;
+  // Storage failure injection for the copy path.
+  downloadError?: string | null;
+  uploadError?: string | null;
 }
 
 interface Fake {
   ctx: ToolContext;
   chains: ChainRecord[];
+  storage: StorageCalls;
 }
 
 function fake(config: StubConfig = {}): Fake {
   const chains: ChainRecord[] = [];
+  // The chat-image resolver reads message_attachments twice on a
+  // miss (resolve, then the non-image probe); count the reads so
+  // each maybeSingle resolves the right stub row.
+  let attachmentReads = 0;
+  const storage: StorageCalls = { downloads: [], uploads: [] };
 
   const adminClient = {
+    // The attachment-copy path reads/writes storage directly; the
+    // mocks record the bucket/path/contentType triples for pinning.
+    storage: {
+      from: (bucket: string) => ({
+        download: async (path: string) => {
+          storage.downloads.push(`${bucket}/${path}`);
+          if (config.downloadError) {
+            return { data: null, error: { message: config.downloadError } };
+          }
+          return {
+            data: new Blob(['qa-fake-image-bytes'], { type: 'image/png' }),
+            error: null,
+          };
+        },
+        upload: async (
+          path: string,
+          _body: unknown,
+          opts?: { contentType?: string },
+        ) => {
+          storage.uploads.push({
+            bucket,
+            path,
+            contentType: opts?.contentType ?? '',
+          });
+          if (config.uploadError) {
+            return { data: null, error: { message: config.uploadError } };
+          }
+          return { data: { path }, error: null };
+        },
+      }),
+    },
     from: (table: string) => {
       if (
         table !== 'feedback_reports' &&
         table !== 'feedback_report_replies' &&
         table !== 'feedback_status_transitions' &&
-        table !== 'app_config'
+        table !== 'app_config' &&
+        table !== 'threads' &&
+        table !== 'message_attachments'
       ) {
         throw new Error(`unexpected table queried: ${table}`);
       }
       const rec: ChainRecord = {
+        table,
         eqFilters: [],
+        likeFilters: [],
         orClause: null,
         orderArgs: [],
         limitArg: null,
@@ -77,6 +141,10 @@ function fake(config: StubConfig = {}): Fake {
         return c;
       };
       c.ilike = () => c;
+      c.like = (col: string, val: string) => {
+        rec.likeFilters.push([col, val]);
+        return c;
+      };
       c.or = (clause: string) => {
         rec.orClause = clause;
         return c;
@@ -112,6 +180,19 @@ function fake(config: StubConfig = {}): Fake {
         if (table === 'app_config') {
           return Promise.resolve({
             data: config.gateRow !== undefined ? config.gateRow : null,
+            error: null,
+          });
+        }
+        if (table === 'message_attachments') {
+          attachmentReads += 1;
+          const row = attachmentReads === 1
+            ? config.attachmentRow ?? null
+            : config.nonImageRow ?? null;
+          return Promise.resolve({ data: row, error: null });
+        }
+        if (table === 'threads') {
+          return Promise.resolve({
+            data: config.threadRow ?? null,
             error: null,
           });
         }
@@ -167,6 +248,7 @@ function fake(config: StubConfig = {}): Fake {
       depth: 0,
     } as ToolContext,
     chains,
+    storage,
   };
 }
 
@@ -309,6 +391,285 @@ Deno.test('report rejects a foreign-prefixed or traversing attachment_path', asy
     );
   }
   // Every refusal happened before any insert.
+  assertEquals(
+    f.chains.filter((c) => c.insertPayload !== null).length,
+    0,
+  );
+});
+
+// --- report attachments (v2: the model attaches a CHAT image) --------
+
+const OWN_IMAGE_ROW = {
+  id: 'att-1',
+  filename: 'shot.png',
+  storage_path: 'u-1/att-uuid/shot.png',
+  mime_type: 'image/png',
+};
+
+Deno.test('report with attachment_filename user-pins the thread, copies the image into the feedback bucket, and claims the copy', async () => {
+  const f = fake({
+    gateRow: ADMIN_ROW,
+    threadRow: { user_id: 'u-1' },
+    attachmentRow: { ...OWN_IMAGE_ROW },
+  });
+  const out = (await feedbackTool.execute(
+    {
+      op: 'report',
+      kind: 'bug',
+      title: 't',
+      body: 'b',
+      attachment_filename: 'shot.png',
+    },
+    f.ctx,
+  )) as { report: { attachment_path: string } };
+
+  // Chain order: gate -> user pin (threads) -> resolver
+  // (message_attachments) -> report insert.
+  assertEquals(f.chains.length, 4);
+  // The user pin is the b-strict ownership wall: the thread in scope
+  // must be the CALLER'S OWN before the resolver runs.
+  assertEquals(f.chains[1].table, 'threads');
+  assertEquals(f.chains[1].eqFilters, [['id', 't-1']]);
+  const resolver = f.chains[2];
+  assertEquals(resolver.table, 'message_attachments');
+  assertEquals(resolver.eqFilters, [
+    ['messages.thread_id', 't-1'],
+    ['filename', 'shot.png'],
+  ]);
+  assertEquals(resolver.likeFilters, [['mime_type', 'image/%']]);
+
+  // The copy: download from the attachments bucket at the resolved
+  // path, upload to the feedback bucket with the source mime type.
+  assertEquals(f.storage.downloads, ['attachments/u-1/att-uuid/shot.png']);
+  assertEquals(f.storage.uploads.length, 1);
+  const up = f.storage.uploads[0]!;
+  assertEquals(up.bucket, 'feedback');
+  assertEquals(up.contentType, 'image/png');
+  // The dest key is the caller's own feedback-bucket folder:
+  // <user_id>/<uuid>/<filename> (the same shape the filing form mints
+  // and the ops module's attachment_path check accepts).
+  const segs = up.path.split('/');
+  assertEquals(segs[0], 'u-1');
+  assertEquals(segs[2], 'shot.png');
+  assert(/^[0-9a-f-]{36}$/.test(segs[1] ?? ''), `dest uuid segment: ${up.path}`);
+
+  // The report claims the COPY's path - never the chat attachment's
+  // storage_path (that object can be deleted; the copy cannot).
+  assertEquals(out.report.attachment_path, up.path);
+  assertEquals(f.chains[3].insertPayload?.attachment_path, up.path);
+});
+
+Deno.test('attachment_filename without a thread context is refused before any query', async () => {
+  const f = fake({ gateRow: ADMIN_ROW });
+  const ctx = { ...f.ctx, threadId: null } as ToolContext;
+  const err = await assertRejects(
+    () =>
+      feedbackTool.execute(
+        {
+          op: 'report',
+          kind: 'bug',
+          title: 't',
+          body: 'b',
+          attachment_filename: 'shot.png',
+        },
+        ctx,
+      ),
+    Error,
+  );
+  // The gate only: the refusal is feedback's own (it points at the
+  // conversation context), not requireThreadId's generic message.
+  assertEquals(f.chains.length, 1);
+  assert(err.message.includes('conversation'), err.message);
+});
+
+Deno.test('attachment_filename refuses a foreign thread before resolving', async () => {
+  // The user pin failing means the resolver never runs: a foreign
+  // thread id gets no bucket reads and no report.
+  const f = fake({
+    gateRow: ADMIN_ROW,
+    threadRow: { user_id: 'someone-else' },
+    attachmentRow: { ...OWN_IMAGE_ROW },
+  });
+  const err = await assertRejects(
+    () =>
+      feedbackTool.execute(
+        {
+          op: 'report',
+          kind: 'bug',
+          title: 't',
+          body: 'b',
+          attachment_filename: 'shot.png',
+        },
+        f.ctx,
+      ),
+    Error,
+  );
+  assert(err.message.includes('not yours'), err.message);
+  assertEquals(f.chains.length, 2);
+  assertEquals(f.storage.downloads.length, 0);
+  assertEquals(
+    f.chains.filter((c) => c.insertPayload !== null).length,
+    0,
+  );
+});
+
+Deno.test('attachment_filename miss refuses honestly with no insert and no storage traffic', async () => {
+  const f = fake({
+    gateRow: ADMIN_ROW,
+    threadRow: { user_id: 'u-1' },
+    attachmentRow: null,
+  });
+  const err = await assertRejects(
+    () =>
+      feedbackTool.execute(
+        {
+          op: 'report',
+          kind: 'bug',
+          title: 't',
+          body: 'b',
+          attachment_filename: 'ghost.png',
+        },
+        f.ctx,
+      ),
+    Error,
+  );
+  // The shared resolver's miss diagnostic (the one the image tools
+  // pin) - no parallel wording for feedback.
+  assert(err.message.includes('No image attachment named'), err.message);
+  assertEquals(
+    f.chains.filter((c) => c.insertPayload !== null).length,
+    0,
+  );
+  assertEquals(f.storage.downloads.length, 0);
+  assertEquals(f.storage.uploads.length, 0);
+});
+
+Deno.test('attachment_filename redirects on a non-image match instead of reporting it absent', async () => {
+  const f = fake({
+    gateRow: ADMIN_ROW,
+    threadRow: { user_id: 'u-1' },
+    attachmentRow: null,
+    nonImageRow: { mime_type: 'application/pdf', page_count: 3 },
+  });
+  const err = await assertRejects(
+    () =>
+      feedbackTool.execute(
+        {
+          op: 'report',
+          kind: 'bug',
+          title: 't',
+          body: 'b',
+          attachment_filename: 'contract.pdf',
+        },
+        f.ctx,
+      ),
+    Error,
+  );
+  // The false-miss guard: the file IS there, it just is not an image.
+  assert(err.message.includes('not an image'), err.message);
+  assertEquals(
+    f.chains.filter((c) => c.insertPayload !== null).length,
+    0,
+  );
+});
+
+Deno.test('attachment_filename refuses an expired image', async () => {
+  const f = fake({
+    gateRow: ADMIN_ROW,
+    threadRow: { user_id: 'u-1' },
+    attachmentRow: { ...OWN_IMAGE_ROW, storage_path: null },
+  });
+  const err = await assertRejects(
+    () =>
+      feedbackTool.execute(
+        {
+          op: 'report',
+          kind: 'bug',
+          title: 't',
+          body: 'b',
+          attachment_filename: 'shot.png',
+        },
+        f.ctx,
+      ),
+    Error,
+  );
+  assert(err.message.includes('expired'), err.message);
+  assertEquals(f.storage.downloads.length, 0);
+  assertEquals(
+    f.chains.filter((c) => c.insertPayload !== null).length,
+    0,
+  );
+});
+
+Deno.test('a failed copy files nothing: the report must not claim a path that does not exist', async () => {
+  const f = fake({
+    gateRow: ADMIN_ROW,
+    threadRow: { user_id: 'u-1' },
+    attachmentRow: { ...OWN_IMAGE_ROW },
+    uploadError: 'storage full',
+  });
+  const err = await assertRejects(
+    () =>
+      feedbackTool.execute(
+        {
+          op: 'report',
+          kind: 'bug',
+          title: 't',
+          body: 'b',
+          attachment_filename: 'shot.png',
+        },
+        f.ctx,
+      ),
+    Error,
+  );
+  assert(err.message.includes('NOT filed'), err.message);
+  assertEquals(
+    f.chains.filter((c) => c.insertPayload !== null).length,
+    0,
+  );
+});
+
+Deno.test('refuses attachment_path and attachment_filename together (one column, two sources)', async () => {
+  const f = fake({ gateRow: ADMIN_ROW });
+  await assertRejects(
+    () =>
+      dispatchFeedbackOp(
+        {
+          op: 'report',
+          kind: 'bug',
+          title: 't',
+          body: 'b',
+          attachment_path: 'u-1/9f1c2a40-1111-2222-3333-444455556666/shot.png',
+          attachment_filename: 'shot.png',
+        },
+        f.ctx,
+      ),
+    Error,
+  );
+  assertEquals(
+    f.chains.filter((c) => c.insertPayload !== null).length,
+    0,
+  );
+});
+
+Deno.test('attachment_filename must be a non-empty string when present', async () => {
+  const f = fake({ gateRow: ADMIN_ROW });
+  for (const bad of [42, '', '   ']) {
+    await assertRejects(
+      () =>
+        dispatchFeedbackOp(
+          {
+            op: 'report',
+            kind: 'bug',
+            title: 't',
+            body: 'b',
+            attachment_filename: bad,
+          },
+          f.ctx,
+        ),
+      Error,
+    );
+  }
   assertEquals(
     f.chains.filter((c) => c.insertPayload !== null).length,
     0,
@@ -639,3 +1000,11 @@ Deno.test('get returns the report with its replies, oldest first', async () => {
   assertEquals(repliesChain.eqFilters, [['report_id', 'r-1']]);
   assertEquals(repliesChain.orderArgs, [['created_at', { ascending: true }]]);
 });
+
+// --- the wire budget -------------------------------------------------
+
+// The budget pin lives in the VITEST island (tests/feedback-ui.test.ts),
+// not here: the wire schema serializes browser-side (buildToolList), and
+// the browser schema's extensionless `../feedback` import is not
+// Deno-resolvable - the math schema's Deno budget test only works
+// because that schema is deliberately dual-runtime.

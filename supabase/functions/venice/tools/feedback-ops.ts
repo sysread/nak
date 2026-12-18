@@ -53,6 +53,7 @@
 
 import type { ToolContext } from '../performToolCall.ts';
 import { ArgErrors } from './_validate.ts';
+import { findImageAttachmentByFilename } from './_image_ops.ts';
 import { ilikeLogicTreePattern } from '../../_shared/ilike-pattern.ts';
 import {
   MAX_FEEDBACK_BODY_CHARS,
@@ -150,6 +151,78 @@ export async function assertAdmin(ctx: ToolContext): Promise<void> {
   }
 }
 
+/**
+ * Resolve the caller's OWN chat image by filename and copy its bytes
+ * into the feedback bucket; returns the copy's storage path (the
+ * value `feedback_reports.attachment_path` claims). Every failure is
+ * an honest refusal thrown BEFORE the report is filed.
+ *
+ * Two-query ownership shape, both proven: first the b-strict user pin
+ * (the thread in scope must belong to the caller - the ops module
+ * owns its boundary and never trusts the dispatch layer's upstream
+ * thread validation), then the image tools' shared filename resolver,
+ * whose miss diagnostics (the non-image redirect, the honest absence)
+ * the attachment-vision-tools tests pin. The second query re-derives
+ * what the first already proved - it is the price of reusing the
+ * pinned resolver verbatim instead of forking its diagnostics.
+ */
+async function copyChatImageToFeedback(
+  ctx: ToolContext,
+  filename: string
+): Promise<string> {
+  if (!ctx.threadId) {
+    throw new Error(
+      'attaching a chat image needs the conversation\'s context - ' +
+        'file the report from the conversation that has the image, ' +
+        'or without attachment_filename'
+    );
+  }
+  const { data: thread, error: thErr } = await ctx.adminClient
+    .from('threads')
+    .select('user_id')
+    .eq('id', ctx.threadId)
+    .maybeSingle();
+  if (thErr) throw new Error(`feedback report failed: ${thErr.message}`);
+  const ownerId = (thread as { user_id?: string } | null)?.user_id;
+  if (!thread || ownerId !== ctx.userId) {
+    throw new Error(
+      'attachment_filename names an image that is not yours - attach ' +
+        'an image from the current conversation only'
+    );
+  }
+  const att = await findImageAttachmentByFilename(ctx, filename, 'feedback');
+  if (!att.storage_path) {
+    throw new Error(
+      `"${filename}" was deleted from the conversation (expired) - ` +
+        'its data is gone; file the report without it'
+    );
+  }
+  // The dest filename collapses to its basename (the filing form's
+  // rule: slashes would forge folder segments in the bucket key).
+  const dest =
+    `${ctx.userId}/${crypto.randomUUID()}/` +
+    (filename.split(/[\\/]/).pop() || 'image');
+  const { data: blob, error: dlErr } = await ctx.adminClient.storage
+    .from('attachments')
+    .download(att.storage_path);
+  if (dlErr || !blob) {
+    throw new Error(
+      `the image "${filename}" could not be read from chat storage - ` +
+        'try again, or file the report without the attachment'
+    );
+  }
+  const { error: upErr } = await ctx.adminClient.storage
+    .from('feedback')
+    .upload(dest, blob, { contentType: att.mime_type });
+  if (upErr) {
+    throw new Error(
+      `attaching "${filename}" failed at upload (${upErr.message}) - ` +
+        'the report was NOT filed; retry, or file without the attachment'
+    );
+  }
+  return dest;
+}
+
 export async function reportOp(
   args: Record<string, unknown>,
   ctx: ToolContext,
@@ -162,7 +235,15 @@ export async function reportOp(
   const rawAttachment = args.attachment_path;
   const attachmentPath = typeof rawAttachment === 'string'
     ? rawAttachment.trim()
-    : '';  const errs = new ArgErrors();
+    : '';
+  // v2: the model names a CHAT image by its filename (the only handle
+  // the attachments system gives the model - <thread_attachments>
+  // advertises filenames; ids and storage paths never reach it).
+  const rawChatImage = args.attachment_filename;
+  const chatImageName = typeof rawChatImage === 'string'
+    ? rawChatImage.trim()
+    : '';
+  const errs = new ArgErrors();
   if (!FEEDBACK_KINDS.includes(kind as (typeof FEEDBACK_KINDS)[number])) {
     errs.add(`kind must be one of: ${FEEDBACK_KINDS.join(', ')}`);
   }
@@ -207,7 +288,36 @@ export async function reportOp(
     // something.
     errs.add('attachment_path must be a string storage path when present');
   }
+  // One column, two sources: the filing form's direct upload and the
+  // chat-image copy are alternative inputs, never combined.
+  if (attachmentPath && chatImageName) {
+    errs.add(
+      'pass either attachment_path (a filing-form upload) or ' +
+        'attachment_filename (a chat image), not both - the report ' +
+        'carries one attachment'
+    );
+  } else if (
+    rawChatImage !== undefined && rawChatImage !== null && !chatImageName
+  ) {
+    errs.add(
+      'attachment_filename must be a non-empty string filename when present'
+    );
+  }
   errs.throwIfAny();
+
+  // v2 chat-image attachment: resolve the caller's own image and copy
+  // its bytes into the feedback bucket BEFORE the insert. Copy, not
+  // reference: the panel's signed-URL read is feedback-bucket only
+  // (both buckets share the <user_id>/<uuid>/<filename> key shape, so
+  // a stored chat path would be both unrenderable and
+  // indistinguishable), and a chat attachment can be deleted while a
+  // report lives forever - the wiki record_file_attach precedent. A
+  // failed copy files nothing: the report must not claim a path that
+  // does not exist.
+  let chatImagePath: string | null = null;
+  if (chatImageName) {
+    chatImagePath = await copyChatImageToFeedback(ctx, chatImageName);
+  }
 
   // RLS OFF: user_id stamped (service role bypasses the zero-policy
   // table). thread_id is server-stamped provenance, never an
@@ -223,7 +333,7 @@ export async function reportOp(
       title,
       body,
       tool_name: toolName || null,
-      attachment_path: attachmentPath || null,
+      attachment_path: attachmentPath || chatImagePath,
       thread_id: ctx.threadId,
       filed_by: options?.author ?? 'nak',
     })

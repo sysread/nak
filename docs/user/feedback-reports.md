@@ -84,6 +84,13 @@ when you file the report. The screenshot shows on the report's
 page (tap it for the full-size image). Use it to show what broke -
 a screenshot of an error beats a description of one.
 
+Nak can attach a screenshot itself when it files the report: say
+"file a report about X and attach that screenshot" and it will use
+an image from your conversation - one it generated or one you
+posted. The image is copied to the report, so it survives even if
+the conversation (or the original file) is deleted later. Reports
+take images only, and only from the conversation Nak is in.
+
 Screenshots live in the project's private storage with the rest of
 your files: only the administrator's account can read them, and
 ones that never end up attached to a filed report are cleaned up

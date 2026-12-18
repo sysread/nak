@@ -65,6 +65,9 @@ function formatFeedbackArgs(args: Record<string, unknown>): string {
   if (typeof args.tool_name === 'string' && args.tool_name) {
     lines.push(`**About tool:** ${args.tool_name}`);
   }
+  if (typeof args.attachment_filename === 'string' && args.attachment_filename) {
+    lines.push(`**Attachment:** ${args.attachment_filename}`);
+  }
   if (typeof args.query === 'string' && args.query) {
     lines.push(`**Query:** ${args.query}`);
   }
@@ -126,9 +129,10 @@ export const feedbackSchema = {
         ],
         description:
           'The operation to run. report: file a new report (kind, ' +
-          'title, and body are ALL required). list: ' +
-          'browse reports newest-first, all statuses by default. ' +
-          'get: load one report by id with its replies and ' +
+          'title, and body are ALL required; optionally attach an ' +
+          'image from this conversation with attachment_filename). ' +
+          'list: browse reports newest-first, all statuses by ' +
+          'default. get: load one report by id with its replies and ' +
           'transitions. search: find reports matching a phrase. ' +
           'reply: add a follow-up to an existing report. close: ' +
           'resolve a report (done/wontfix). reopen: reopen a closed ' +
@@ -177,6 +181,17 @@ export const feedbackSchema = {
           'report only, optional. The tool the report is about ' +
           '(e.g. memory_search). Omit for reports about flows or ' +
           'missing capabilities rather than a specific tool.',
+      },
+      attachment_filename: {
+        type: 'string',
+        minLength: 1,
+        description:
+          'report only, optional. Attach an image from THIS ' +
+          'conversation: its exact filename from ' +
+          '<thread_attachments> - a screenshot you made or one the ' +
+          'user posted. Images only; never a path or an id (you ' +
+          'have neither). The image is copied to the report, so ' +
+          'conversation cleanup cannot take it away.',
       },
       id: {
         type: 'string',

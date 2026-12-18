@@ -230,6 +230,44 @@ describe('screenshot attachments', () => {
     );
     expect(properties).not.toContain('attachment_path');
   });
+
+  it('v2 wire contract: the chat schema declares attachment_filename', () => {
+    // The model's only handle on a chat attachment is its filename
+    // (<thread_attachments> advertises filenames; the image tool's
+    // ops take filename) - the param accepts exactly that, and the
+    // ops module resolves + user-pins it server-side.
+    const properties = Object.keys(
+      (feedbackSchema as {
+        parameters: { properties: Record<string, unknown> };
+      }).parameters.properties
+    );
+    expect(properties).toContain('attachment_filename');
+  });
+
+  it('formatArgs renders the attachment line when the report call carries a filename', () => {
+    const fmt = (
+      feedbackSchema as unknown as {
+        formatArgs: (args: Record<string, unknown>) => string;
+      }
+    ).formatArgs;
+    expect(
+      fmt({ op: 'report', kind: 'bug', attachment_filename: 'shot.png' })
+    ).toContain('**Attachment:** shot.png');
+    // Absent param renders no line (the panel shows what was sent).
+    expect(fmt({ op: 'report', kind: 'bug' })).not.toContain('Attachment');
+  });
+
+  it('the schema JSON stays under its wire budget', () => {
+    // The math-schema budget pattern (math.test.ts pins 1200 there).
+    // The feedback description's capture-trigger teaching is
+    // load-bearing, so the baseline is larger; the budget is the v2
+    // attachment-param landing size plus ~5% headroom, not a license
+    // to grow. Lives in this island because the wire serializes
+    // browser-side and the schema's extensionless import is not
+    // Deno-resolvable.
+    const wire = JSON.stringify(feedbackSchema);
+    expect(wire.length).toBeLessThan(5600);
+  });
 });
 
 describe('form validators', () => {
