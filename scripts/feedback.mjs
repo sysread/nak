@@ -74,6 +74,7 @@ import {
   buildSearchSql,
   buildSetSql,
   buildThreadSql,
+  deskId,
   FEEDBACK_STATUSES,
   isNewerThanWatermark,
   parseTuplesRows,

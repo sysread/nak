@@ -6,6 +6,9 @@
 // status list against the canonical TS constant: the script lib
 // cannot import TS, so this is the copy's only drift net.
 import { describe, expect, it } from 'vitest';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import net from 'node:net';
 // @ts-expect-error - .mjs has no declarations, test behavior only
 import { buildAdminUnionUpsertSql, buildArmSql, buildGetSql, buildHeartbeatSql, buildListSql, buildNextSql, buildPollSql, buildReplySql, buildResolveSql, buildSearchSql, buildSetSql, buildThreadSql, deskId, escapeSqlString, isNewerThanWatermark, parseTuplesRows, rebuildArgv, resolvePrefix, splitShellWords, truncateNote, validateIdPrefix, validateUuid, ARM_COLUMNS, FEEDBACK_STATUSES, PREFIX_MATCH_LIST_CAP, RESOLVE_COLUMNS } from '../scripts/lib/feedback.mjs';
 import { FEEDBACK_STATUSES as CANONICAL_STATUSES } from '../src/lib/feedback';
@@ -382,5 +385,75 @@ describe('feedback desk arg plumbing (the mise usage-spec contract)', () => {
     // No usage_* env in play: the argv slice passes through untouched.
     process.argv = ['node', 'scripts/feedback.mjs', 'get', '92e263f9'];
     expect(rebuildArgv({})).toEqual(['get', '92e263f9']);
+  });
+});
+
+// The regression class, named: both shipped desk breakages (the
+// deskId ReferenceError in the CLI, the reply CTE's RETURNING naming
+// a feedback_status_transitions column on the replies table) were
+// green because the substring pins above never EXECUTE the builder's
+// SQL - a wire-shape regression is only visible to Postgres's
+// planner. These cases run buildSetSql's statement against the local
+// dev stack (the same dev-sql loopback target) and skip cleanly when
+// it is down.
+const psqlExec = promisify(execFile);
+const LOCAL_DB_URL = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
+
+async function localStackUp() {
+  return new Promise((resolve) => {
+    const sock = net.connect({ host: '127.0.0.1', port: 54322 });
+    sock.once('connect', () => { sock.destroy(); resolve(true); });
+    sock.once('error', () => resolve(false));
+  });
+}
+
+async function psql(sql: string) {
+  const { stdout } = await psqlExec(
+    'psql',
+    [LOCAL_DB_URL, '-v', 'ON_ERROR_STOP=1', '-At', '-c', sql],
+    { timeout: 15_000 }
+  );
+  return stdout.trim();
+}
+
+describe.skipIf(!(await localStackUp()))('buildSetSql executes against the local stack', () => {
+  // Fixed fixture ids: the test seeds, exercises, and deletes only
+  // its own rows (the shared-stack QA protocol).
+  const USER_ID = '00000000-0000-4000-8000-00000000d001';
+  const REPORT_ID = '00000000-0000-4000-8000-00000000d002';
+
+  it('the whole CTE chain lands: status, audit row, and desk reply', async () => {
+    await psql(
+      `insert into auth.users (id, email, encrypted_password) values ('${USER_ID}', 'desk-script-regression@test.local', 'x') on conflict (id) do nothing;` +
+      `insert into public.feedback_reports (id, user_id, kind, title, body, status) values ('${REPORT_ID}', '${USER_ID}', 'bug', 'desk-script regression row', 'seeded by tests/feedback-script.test.ts', 'open') on conflict (id) do nothing;`
+    );
+    try {
+      const sql = buildSetSql(REPORT_ID, 'open', 'done', 'regression note');
+      const out = await psql(sql);
+      // The CLI reads id|status|status_note off the final SELECT.
+      expect(out.split('|')).toEqual([REPORT_ID, 'done', 'regression note']);
+      const audit = await psql(
+        `select actor, from_status, to_status from public.feedback_status_transitions where report_id = '${REPORT_ID}'`
+      );
+      expect(audit).toBe('desk|open|done');
+      const reply = await psql(
+        `select author, body from public.feedback_report_replies where report_id = '${REPORT_ID}'`
+      );
+      expect(reply).toBe('desk|regression note');
+    } finally {
+      await psql(
+        `delete from public.feedback_reports where id = '${REPORT_ID}'; delete from auth.users where id = '${USER_ID}';`
+      );
+    }
+  });
+
+  it('a lost race moves nothing (zero moved rows -> zero writes)', async () => {
+    const sql = buildSetSql(REPORT_ID, 'in_progress', 'done', 'should not land');
+    const out = await psql(sql);
+    expect(out).toBe('');
+    const count = await psql(
+      `select count(*) from public.feedback_status_transitions where note = 'should not land'`
+    );
+    expect(count).toBe('0');
   });
 });

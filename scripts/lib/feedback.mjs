@@ -210,11 +210,12 @@ export function buildSetSql(
     `insert into public.feedback_report_replies ` +
     `(report_id, user_id, author, body) ` +
     `select id, user_id, 'desk', '${safeNote}' from moved ` +
-    // The reply CTE's RETURNING is the query's output (aliased back
-    // to the shape the CLI reads); a WITH of only data-modifying
-    // statements needs a final SELECT.
-    `returning id, to_status as status, note as status_note` +
-    `) select id, status, status_note from reply;`
+    // The reply CTE's RETURNING is the query's output: replies carry
+    // body (the note text), not the transitions table's to_status -
+    // the new status comes from moved in the final join. A WITH of
+    // only data-modifying statements needs a final SELECT.
+    `returning id, report_id, body` +
+    `) select m.id, m.status, r.body as status_note from reply r join moved m on m.id = r.report_id;`
   );
 }
 
