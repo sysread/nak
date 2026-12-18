@@ -50,3 +50,9 @@ bug it tells you on the thread, and if you reply "have it merged,
 please" that reply IS the sign-off - the desk merges and posts the
 landed change back to the thread. Report a bug, hear it's fixed,
 say merge it, see it landed.
+
+You can also govern reports straight from chat: "close that
+report, it's moot" or "reopen it, it's back" - Nak makes the
+change and says so, with your reason recorded in the report's
+audit trail. Only the working state ("in progress") stays with
+the desk side.

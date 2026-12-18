@@ -1,11 +1,21 @@
 // feedback (function-side combination tool)
 //
 // One tool behind an `op` enum discriminator: report / list / get /
-// search / reply over the administrator's feedback_reports (bugs and
-// friction the model hit in its own tools, plus feature ideas the
-// user floated). The skills combo-tool pattern; the wire schema's
-// header (src/lib/tools/feedback.schema.ts) carries the tool's
-// surface rationale and the capture-trigger teaching.
+// search / reply / close / reopen over the administrator's
+// feedback_reports (bugs and friction the model hit in its own
+// tools, plus feature ideas the user floated). The skills
+// combo-tool pattern; the wire schema's header
+// (src/lib/tools/feedback.schema.ts) carries the tool's surface
+// rationale and the capture-trigger teaching.
+//
+// Authority (r5, symmetric governance): the ADMIN's account can
+// close (done/wontfix, note required) and reopen a report from
+// chat - 'close that report, it's moot' just works. The working
+// transitions (open, in_progress) stay desk-only (the
+// administrator's CLI); the model deliberately gets NO generic
+// status op. Every transition lands an audit row in
+// feedback_status_transitions naming the actor ('account' here,
+// 'desk' for the CLI).
 //
 // ADMIN GATE, first in execute: the caller's userId must appear in
 // app_config.admin_user_ids (a uuid[] allowlist written only by the
@@ -45,6 +55,7 @@ import {
   MAX_FEEDBACK_TITLE_CHARS,
   MAX_FEEDBACK_TOOL_NAME_CHARS,
   MAX_FEEDBACK_REPLY_BODY_CHARS,
+  MAX_FEEDBACK_STATUS_NOTE_CHARS,
   FEEDBACK_SEARCH_LIMIT,
   FEEDBACK_LIST_LIMIT,
   FEEDBACK_KINDS,
@@ -57,7 +68,15 @@ const REPORT_FULL_SELECT =
   'id, kind, title, body, tool_name, thread_id, status, ' +
   'status_note, created_at, updated_at';
 
-const VALID_OPS = ['report', 'list', 'get', 'search', 'reply'] as const;
+const VALID_OPS = [
+  'report',
+  'list',
+  'get',
+  'search',
+  'reply',
+  'close',
+  'reopen',
+] as const;
 
 interface ReportRow {
   id: string;
@@ -77,6 +96,16 @@ interface ReplyRow {
   report_id: string;
   author: string;
   body: string;
+  created_at: string;
+}
+
+interface TransitionRow {
+  id: string;
+  report_id: string;
+  actor: string;
+  from_status: string;
+  to_status: string;
+  note: string | null;
   created_at: string;
 }
 
@@ -241,18 +270,120 @@ async function getOp(
     .eq('report_id', id)
     .order('created_at', { ascending: true });
   if (repErr) throw new Error(`feedback replies read failed: ${repErr.message}`);
+  // The governance trail: every status move with its actor, oldest
+  // first, so the read-back answers "who did what to this report".
+  const { data: transitions, error: trErr } = await ctx.adminClient
+    .from('feedback_status_transitions')
+    .select('id, report_id, actor, from_status, to_status, note, created_at')
+    .eq('report_id', id)
+    .order('created_at', { ascending: true });
+  if (trErr) {
+    throw new Error(`feedback transitions read failed: ${trErr.message}`);
+  }
   return {
     found: true,
     report: data as unknown as ReportRow,
     replies: (replies ?? []) as unknown as ReplyRow[],
+    transitions: (transitions ?? []) as unknown as TransitionRow[],
+  };
+}
+
+/**
+ * Shared close/reopen core: guard-read the current status, move it
+ * with a conditional UPDATE (the WHERE carries the read status - a
+ * concurrent desk move reads as zero rows and becomes the honest
+ * lost-race error), then land the audit row best-effort (the
+ * rules_changelog contract: the update already landed, the report
+ * row's status is the truth).
+ */
+async function governOp(
+  args: Record<string, unknown>,
+  ctx: ToolContext,
+  kind: 'close' | 'reopen'
+): Promise<unknown> {
+  const reportId = strArg(args.report_id);
+  const note = strArg(args.note);
+  const resolution = kind === 'close' ? strArg(args.resolution) : 'open';
+
+  const errs = new ArgErrors();
+  if (!reportId) errs.add(`${kind} requires a report id (from list or search)`);
+  if (kind === 'close') {
+    if (resolution !== 'done' && resolution !== 'wontfix') {
+      errs.add('close requires a resolution: done | wontfix');
+    }
+  }
+  if (!note) errs.add(`${kind} requires a note saying why`);
+  if (note.length > MAX_FEEDBACK_STATUS_NOTE_CHARS) {
+    errs.add(
+      `note exceeds ${MAX_FEEDBACK_STATUS_NOTE_CHARS}-char limit (got ${note.length})`
+    );
+  }
+  errs.throwIfAny();
+
+  // Guard read: the CURRENT status scopes the write (b-strict:
+  // user_id + id). A miss here means "not yours / never existed";
+  // the zero-row UPDATE below covers the concurrent-move case.
+  const { data: current, error: curErr } = await ctx.adminClient
+    .from('feedback_reports')
+    .select('status')
+    .eq('user_id', ctx.userId)
+    .eq('id', reportId)
+    .maybeSingle();
+  if (curErr) throw new Error(`feedback ${kind} lookup failed: ${curErr.message}`);
+  const fromStatus = (current as { status?: string } | null)?.status;
+  if (!fromStatus) {
+    throw new Error(
+      `no report with id "${reportId}" - check the id with op=list`
+    );
+  }
+  if (kind === 'reopen' && fromStatus !== 'done' && fromStatus !== 'wontfix') {
+    throw new Error(
+      `reopen applies to a CLOSED report - this one is "${fromStatus}" (the desk moves working status)`
+    );
+  }
+
+  // RLS OFF: user_id + the status guard in the WHERE.
+  const { data, error } = await ctx.adminClient
+    .from('feedback_reports')
+    .update({ status: resolution, status_note: note })
+    .eq('user_id', ctx.userId)
+    .eq('id', reportId)
+    .eq('status', fromStatus)
+    .select(REPORT_FULL_SELECT)
+    .maybeSingle();
+  if (error) throw new Error(`feedback ${kind} failed: ${error.message}`);
+  if (!data) {
+    throw new Error(
+      `the report's status moved off "${fromStatus}" before this ${kind} landed - re-read with op=get and try again`
+    );
+  }
+
+  // Best-effort audit row (the rules_changelog contract): the
+  // status already landed, so a failed insert is logged, never
+  // re-thrown. actor='account' - this is Jeff governing via chat
+  // (the desk CLI stamps 'desk' atomically in its CTE).
+  try {
+    await ctx.adminClient.from('feedback_status_transitions').insert({
+      report_id: reportId,
+      actor: 'account',
+      from_status: fromStatus,
+      to_status: resolution,
+      note,
+    });
+  } catch (err) {
+    console.warn(`feedback ${kind} transition insert failed:`, err);
+  }
+  return {
+    closed: kind === 'close',
+    status: resolution,
+    report: data as unknown as ReportRow,
   };
 }
 
 async function replyOp(
   args: Record<string, unknown>,
   ctx: ToolContext
-): Promise<unknown> {
-  const reportId = strArg(args.report_id);
+): Promise<unknown> {  const reportId = strArg(args.report_id);
   const body = strArg(args.body);
 
   const errs = new ArgErrors();
@@ -352,6 +483,10 @@ export const feedbackTool: ToolDef = {
         return searchOp(args, ctx);
       case 'reply':
         return replyOp(args, ctx);
+      case 'close':
+        return governOp(args, ctx, 'close');
+      case 'reopen':
+        return governOp(args, ctx, 'reopen');
       default:
         throw new Error(
           `op must be one of: ${VALID_OPS.join(', ')}`

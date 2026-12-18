@@ -18865,12 +18865,13 @@ create policy "rules changelog is self-insertable" on public.rules_changelog
 --
 -- Structured reports the chat model files about its own tools: bugs
 -- and friction it hit, plus feature ideas the user floated in
--- conversation. The model creates (the `feedback` combination tool)
--- and reads; it can never edit status - the status lifecycle belongs
--- to the administrator's local desk sessions (scripts/feedback.mjs,
--- the `mise run feedback` task), which poll the open queue, do the
--- work, and close the loop by setting status + status_note where the
--- chat model sees it on its next read.
+-- conversation. The model creates (the `feedback` combination tool),
+-- reads, replies, and - as the administrator's account - governs
+-- terminal transitions (close = done/wontfix, reopen); the working
+-- transitions (open, in_progress) belong to the administrator's
+-- local desk sessions (scripts/feedback.mjs, the `mise run
+-- feedback` task). Every transition lands an audit row in
+-- feedback_status_transitions naming the actor (account vs desk).
 --
 -- This table is the first to rely on the grant block's own rule that
 -- RLS-with-zero-policies is unreachable through the Data API: there
@@ -18905,7 +18906,8 @@ create index if not exists feedback_reports_user_created_idx
   on public.feedback_reports (user_id, created_at desc);
 
 -- Single writer for updated_at (the touch trigger convention): the
--- desk script and the touch trigger are the only updaters.
+-- desk script, the tool's close/reopen, and this trigger are the
+-- only updaters.
 create or replace function public.touch_feedback_report_updated_at()
 returns trigger
 language plpgsql
@@ -18945,6 +18947,30 @@ create index if not exists feedback_report_replies_report_created_idx
   on public.feedback_report_replies (report_id, created_at);
 
 alter table public.feedback_report_replies enable row level security;
+
+-- Status-transition audit trail: one row per status move, whoever
+-- moved it. 'account' = Jeff governing from nak chat (the feedback
+-- tool's close/reopen ops); 'desk' = the administrator's CLI
+-- (scripts/feedback.mjs set - its single CTE statement makes the
+-- UPDATE and this insert atomic, so the desk's trail cannot have a
+-- gap). The tool path's insert is best-effort per the
+-- rules_changelog contract (no raw-SQL surface without an RPC):
+-- the report row's status stays the truth, the trail explains it.
+-- Append-only by design - no update or delete path exists.
+create table if not exists public.feedback_status_transitions (
+  id uuid primary key default gen_random_uuid(),
+  report_id uuid not null references public.feedback_reports(id) on delete cascade,
+  actor text not null check (actor in ('account', 'desk')),
+  from_status text not null,
+  to_status text not null,
+  note text check (char_length(note) <= 500),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists feedback_status_transitions_report_created_idx
+  on public.feedback_status_transitions (report_id, created_at);
+
+alter table public.feedback_status_transitions enable row level security;
 
 -- ---------------------------------------------------------------------------
 -- Data API reachability grants

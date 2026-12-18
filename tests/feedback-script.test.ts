@@ -38,6 +38,17 @@ describe('feedback desk lib', () => {
     expect(sql).toContain('returning');
   });
 
+  it('set builder is ATOMIC: the audit insert rides the same CTE as the update', () => {
+    // The desk's trail cannot have a gap: update + audit insert are
+    // one statement (the tool path is best-effort instead - no raw
+    // SQL there without an RPC).
+    const sql = buildSetSql(UUID, 'open', 'done', 'n');
+    expect(sql).toContain('with moved as (');
+    expect(sql).toContain("insert into public.feedback_status_transitions");
+    expect(sql).toContain("'desk'");
+    expect(sql).toContain('from moved');
+  });
+
   it('set builder truncates an over-cap note to 500 chars', () => {
     const sql = buildSetSql(UUID, 'open', 'done', 'x'.repeat(600));
     // 500 chars + quotes: the escaped literal is 500 long.
@@ -98,11 +109,13 @@ describe('feedback desk lib', () => {
     expect(() => buildReplySql('junk', 'x')).toThrow();
   });
 
-  it('poll builder takes the greatest of open-report and reply maxima', () => {
+  it('poll builder takes the greatest of open-report, reply, and transition maxima', () => {
     const sql = buildPollSql();
     expect(sql).toContain('greatest(');
     expect(sql).toContain("status in ('open', 'in_progress')");
     expect(sql).toContain('feedback_report_replies');
+    // A chat-side close/reopen must wake the desk's watcher too.
+    expect(sql).toContain('feedback_status_transitions');
   });
 
   it('watermark comparison: no news without a newer timestamp', () => {

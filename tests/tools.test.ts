@@ -177,11 +177,14 @@ describe('tool registry', () => {
     // trigger teaching is load-bearing (abstract category distinctions
     // fail at trigger time - the skills lesson): pin the concrete
     // trigger, the structural-only negative boundary, the
-    // check-before-filing dedup guard, and the announce-in-reply rule.
+    // check-before-filing dedup guard, the announce-in-reply rule,
+    // and the v2 governance line (close/reopen are the model's
+    // status moves; working status is the desk's).
     expect(feedbackToolbox.tools.map((t: ToolDef) => t.name)).toEqual(['feedback']);
     expect(feedbackToolbox.description).toContain('friction you hit in your own tools');
     expect(feedbackToolbox.description).toContain('check for an existing one');
     expect(feedbackToolbox.description).toContain('say so in the reply');
+    expect(feedbackToolbox.description).toContain('say what you changed');
     expect(feedbackToolbox.description).toContain('Administrator account only');
   });
 

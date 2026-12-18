@@ -514,25 +514,28 @@ export const rulesToolbox: Toolbox = {
 
 /**
  * Feedback toolbox - the single `feedback` combination tool
- * (report / list / get / search / reply behind one `op`
- * discriminator; the skills combo pattern). Administrator-only: the
- * tool is declared for every account (the never-gate-the-wire
+ * (report / list / get / search / reply / close / reopen behind one
+ * `op` discriminator; the skills combo pattern). Administrator-only:
+ * the tool is declared for every account (the never-gate-the-wire
  * rule) and refused at dispatch for non-admin accounts. The toolbox
  * description carries the capture trigger (the cookingToolbox
  * pattern): the model files structural bug/friction reports about
- * its own tools and records the user's feature ideas, proactively.
+ * its own tools and records the user's feature ideas, proactively -
+ * and governs terminal transitions (close/reopen) under Jeff's
+ * account; working status stays the desk's.
  */
 export const feedbackToolbox: Toolbox = {
   name: 'feedback',
   description:
-    'File and read feedback reports about nak itself - bugs and ' +
+    'File and govern feedback reports about nak itself - bugs and ' +
     'friction you hit in your own tools, and feature ideas the user ' +
     'floats - via the `feedback` tool. When a tool fails for a ' +
     'structural reason or the same friction recurs, or the user ' +
     'suggests a feature, file a report (check for an existing one ' +
-    'first) and say so in the reply; the administrator works the ' +
-    'queue and its status is visible on later reads. Administrator ' +
-    'account only.',
+    'first) and say so in the reply. The user can govern reports ' +
+    'from chat: close what they say is moot or fixed, reopen what ' +
+    'came back - say what you changed. Working status (in progress) ' +
+    'stays the administrator\'s desk. Administrator account only.',
   tools: [feedbackTool],
 };
 

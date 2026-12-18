@@ -98,6 +98,12 @@ at it. Four standing disciplines:
 
 ## Guards
 
+- **Governance is symmetric** (r5): the admin can close/reopen
+  from chat ("close that report, it's moot" -> the tool's
+  close/reopen ops, actor='account'); the desk's `set` remains
+  the working-status flow (actor='desk'). Every transition -
+  either side - lands an audit row. When Jeff asks to close or
+  reopen a report in chat, use the tool and say what changed.
 - **Never blind-write status.** The set command reads the row's
   current status and carries it in the WHERE; a zero-row update
   means another desk moved it - re-read and retry, never force.

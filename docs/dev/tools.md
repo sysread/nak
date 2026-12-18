@@ -255,14 +255,15 @@ surface lives in the always-on set above.
   [`./rules.md`](./rules.md).
 - **`feedback`** - the single `feedback` combination tool (the
   third combo; the skills enum pattern): report / list / get /
-  search / reply over reports the model files about its own tools
-  (bugs, friction) plus the user's feature ideas. The first
+  search / reply / close / reopen over reports about nak's own
+  tools (bugs, friction) plus the user's feature ideas. The first
   administrator-gated surface: the tool is declared for every
   account (never-gate-the-wire) and refused at dispatch unless the
-  caller is on `app_config.admin_user_ids`; the model creates and
-  reads only - the status lifecycle belongs to the administrator's
-  desk sessions (`mise run feedback` + the feedback-desk skill).
-  See [`./feedback.md`](./feedback.md).
+  caller is on `app_config.admin_user_ids`. Governance is
+  symmetric (r5): the admin's account closes (done/wontfix) and
+  reopens; the desk's working transitions stay CLI-side; every
+  transition lands an audit row naming the actor. See
+  [`./feedback.md`](./feedback.md).
 - **`images`** - the `image` combination tool. Every op spends
   Venice credits and writes a persistent attachment.
   Unusually for a tool, its real output does NOT come back in the

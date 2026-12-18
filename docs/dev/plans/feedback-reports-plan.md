@@ -1,12 +1,9 @@
 # Feedback reports: the LLM files bug/friction reports and feature ideas
 
 Status: PLAN (REFINED - two review rounds + deep-mode fan-out
-complete; round-2 reviewer authorized the final M4 fold as
-consensus-ready; revision landed after round-2's audits, noted
-per the current-plan guarantee). R4 SCOPE ADDITION (Jeff,
-2026-12-17, post-refinement): reply threads + watcher support -
-follows the established patterns additively; deltas ledgered
-below in D10/D11.
+on the base feature; AMENDED r5 - symmetric governance, Jeff's
+requirement relayed 2026-12-18: chat (admin) governs terminal
+transitions too. See AMENDMENT r5 at the bottom).
 
 ## SYNOPSIS
 
@@ -507,3 +504,84 @@ auth-schema query reach (fallback: the user-edit.mjs service-role
 recipe). runSql's SELECT response shape is in-repo verifiable
 (setup-supabase.mjs:101, restore.mjs:126 read rows today); the
 implementation confirms it against those call sites.
+
+## AMENDMENT r5 - symmetric governance (Jeff, 2026-12-18)
+
+Jeff's requirement: "both sides should have easy to use tools to
+govern interactions." The D4 authority split amends as follows;
+the base-feature text above stays as the r0-r4 record.
+
+- **D4-v2 - the authority line.** chat (admin) creates + reads +
+  replies + CLOSES + REOPENS; desk triages + works. `in_progress`
+  and `open` stay DESK-ONLY (working state); terminal transitions
+  (`done`, `wontfix`) and `reopen` can come from EITHER side. The
+  model gets close/reopen, deliberately NOT a generic status op.
+- **D12 - the audit table.** `feedback_status_transitions`
+  (report_id FK cascade, actor check ('account','desk'),
+  from_status, to_status, note 500, created_at) - append-only,
+  zero-policy RLS, above the grant block, index (report_id,
+  created_at). Both the desk `set` and the tool's close/reopen
+  land a transition row (best-effort on a landed write - the
+  rules_changelog contract; the report row's status remains the
+  truth).
+- **State matrix v2.** Every desk-row transition gains an
+  account-actor twin where the guard/authority allows: account
+  close = open|in_progress -> done|wontfix; account reopen =
+  done|wontfix -> open. The conditional-UPDATE guard is shared
+  (read current status, carry it in the WHERE).
+- **Tool ops** (the `feedback` combo): `close` (report_id,
+  resolution: done|wontfix, note required) + `reopen` (report_id,
+  note required). `get` returns the transition history alongside
+  the replies.
+- **Desk CLI** unchanged in authority (its `set` stays the
+  working-status flow) but lands its actor='desk' transition rows
+  too.
+- **Tests first**: tool pins (actor='account' stamping, the guard,
+  close restricted to done|wontfix, reopen restricted to
+  done|wontfix sources, note required); script pins (the desk's
+  set lands actor='desk' rows); docs (feedback.md authority v2 +
+  data model, SKILL.md's shared-authority note, user-doc promise,
+  QA use-case row).
+
+### Amendment r5, round-1 review folded: the v2-authority restatement sweep
+
+The v1 authority sentence ("the model can never change status")
+is restated across ~10 surfaces; ALL of them restate together or
+the shipped tool contradicts its own description. The sweep:
+
+1. **Browser wire schema** (blocker): op enum + close/reopen
+   params (resolution, note) + the description's authority
+   paragraph rewritten to v2 + a Resolution formatArgs line.
+2. **Deltas-from-template ledger** (blocker): the "no changelog
+   table / dead weight" row gains a supersession note (r5 added
+   the transitions table when the audit trail became the point).
+3. **Test net rework**: the fake's `update()` no longer throws
+   unconditionally (close/reopen legitimately update); the fake's
+   from() allowlist gains `feedback_status_transitions`; the
+   status-immutability pins become WHO-pins (only close/reopen
+   reach update, actor='account' on the transition insert, desk
+   rows actor='desk').
+4. **Poll**: buildPollSql's greatest() gains the transitions
+   table's max(created_at) - a model-side close must wake the
+   desk's watcher; the loop's final ack absorbs the self-news.
+5. **Schema comments**: the feedback_reports section's authority
+   comment + the touch-trigger comment ("the desk script and the
+   touch trigger are the only updaters") rewritten to v2.
+6. **Toolbox comment + description** (tools/index.ts): same v2
+   rewrite; the description-pin test updated.
+7. **tools.md ledger + architecture.md**: authority sentences
+   rewritten; architecture's ownership table gains the
+   transitions-table row.
+8. **QA use case**: steps for close-via-chat / reopen-via-chat /
+   transition rows; the "never model-set" Expected line retired.
+9. **Unspecified details resolved**: close/reopen's lost-race is
+   an honest Error naming the current status (the desk bail's
+   twin); actor vocabulary stays asymmetric ON PURPOSE - replies
+   carry the AUTHOR ('assistant' = the model's voice), transitions
+   carry the SURFACE ('account' = Jeff acting via chat, 'desk' =
+   Jeff acting via CLI); close's resolution reuses the 500-char
+   note cap (no new constant, no parity churn). Desk transitions
+   go ATOMIC via a CTE (runSql takes raw SQL - `with moved as
+   (update ... returning ...) insert ... select from moved`); the
+   tool path is best-effort per the rules_changelog contract (no
+   raw-SQL surface without an RPC).

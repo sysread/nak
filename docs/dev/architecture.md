@@ -459,7 +459,8 @@ turn:
 | `skills` (model CRUD incl. delete) | Function | `skills` combination tool dispatch (stamps `last_author 'assistant'`) |
 | `topics` / `summary` derivations | Function | Curation tail after a completed turn + hourly sweep |
 | `grocery_products` / `grocery_list_entries` (chat-driven list edits) | Function | `grocery` tool dispatch in the venice function |
-| `feedback_reports` | Function | `feedback` tool dispatch (admin-gated; the model creates + reads only) |
+| `feedback_reports` | Function | `feedback` tool dispatch (admin-gated; the model creates + reads + governs terminal transitions) |
+| `feedback_report_replies` / `feedback_status_transitions` | Function | `feedback` tool dispatch (reply + the close/reopen audit rows; the desk CLI stamps 'desk' transitions) |
 | Embedding rows | Function | `pg_cron` + venice `/backfill` |
 | `samskaras` / substrate enrichment | Function | Samskara tail + hourly sweep |
 

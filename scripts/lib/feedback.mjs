@@ -145,6 +145,10 @@ export function buildThreadSql(reportId) {
  * read - a concurrent desk's move makes this a zero-row update the
  * CLI reports as a lost race instead of a silent overwrite (the
  * followups close-guard shape). */
+/** The desk's status write, ATOMIC: one CTE updates the row (the
+ * WHERE carries the expected current status - the transition guard)
+ * and inserts the audit row from the moved row, so the trail cannot
+ * have a gap. A zero-row result is the lost-race signal. */
 export function buildSetSql(id, expectedStatus, nextStatus, note = '') {
   if (!validateUuid(id)) throw new Error(`not a valid report id: ${id}`);
   if (!FEEDBACK_STATUSES.includes(nextStatus)) {
@@ -155,11 +159,19 @@ export function buildSetSql(id, expectedStatus, nextStatus, note = '') {
   }
   const safeNote = escapeSqlString(truncateNote(note ?? ''));
   return (
+    `with moved as (` +
     `update public.feedback_reports ` +
     `set status = '${escapeSqlString(nextStatus)}', status_note = '${safeNote}' ` +
     `where id = '${escapeSqlString(id)}' ` +
     `and status = '${escapeSqlString(expectedStatus)}' ` +
-    `returning id, status, status_note;`
+    `returning id, status ` +
+    `) insert into public.feedback_status_transitions ` +
+    `(report_id, actor, from_status, to_status, note) ` +
+    `select id, 'desk', '${escapeSqlString(expectedStatus)}', status, '${safeNote}' from moved ` +
+    // The INSERT's RETURNING can only see the inserted columns -
+    // status is not one (to_status is); alias it back to the shape
+    // the CLI reads.
+    `returning id, to_status as status, note as status_note;`
   );
 }
 
@@ -240,15 +252,20 @@ export function parseTuplesRows(out, columns) {
 }
 
 /** The "is there news" expression shared by poll and arm: the
- * epoch-able max of (a) open/in_progress report timestamps and (b)
- * ANY reply's timestamp - a reply on a closed report is still news
- * ("still broken after your fix"). */
+ * epoch-able max of (a) open/in_progress report timestamps, (b)
+ * ANY reply's timestamp, and (c) any transition's timestamp - a
+ * chat-side close/reopen is exactly the event class the desk's
+ * watcher exists to surface (the loop's final ack absorbs the
+ * desk's own self-news). */
 const LATEST_NEWS_EXPR =
   `greatest(` +
   `(select coalesce(max(created_at), 'epoch'::timestamptz) from public.feedback_reports where status in ('open', 'in_progress')), ` +
-  `(select coalesce(max(created_at), 'epoch'::timestamptz) from public.feedback_report_replies)` +
+  `(select coalesce(max(created_at), 'epoch'::timestamptz) from public.feedback_report_replies), ` +
+  `(select coalesce(max(created_at), 'epoch'::timestamptz) from public.feedback_status_transitions)` +
   `)`;
 
+/** The poll condition: the newest thing the desk has not seen -
+ * the LATEST_NEWS_EXPR max, compared against the watermark. */
 export function buildPollSql() {
   return `select ${LATEST_NEWS_EXPR} as latest;`;
 }

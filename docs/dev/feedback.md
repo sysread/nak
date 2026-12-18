@@ -11,16 +11,20 @@ that otherwise lives in chat.
 
 ## Role in the app
 
-Two writers, two readers, one strict authority line. The chat model
-CREATES reports, REPLIES on them, and READS them back (list / get /
-search, including current status, note, and the reply thread); it
-can never edit, delete, or change status (a report cannot mark
-itself done). Status belongs to the desk: the `scripts/feedback.mjs`
-CLI, driven by the `.opencode/skills/feedback-desk/` skill, reads
-the open queue (watcher-driven via `poll`/`ack`), verifies each
-report's claim against the source, routes the work, replies on the
-thread, and lands `status + status_note` as the close-out. The
-browser never touches the tables at all.
+Content has two writers; governance is symmetric; every transition
+is audited. The chat model CREATES reports, REPLIES on them, and
+READS them back (list / get / search, including current status,
+note, reply thread, and transition history); as the
+administrator's account it GOVERNS terminal transitions - close
+(done/wontfix, note required) and reopen - because "close that
+report, it's moot" from chat must just work. The desk (the
+`scripts/feedback.mjs` CLI, driven by the
+`.opencode/skills/feedback-desk/` skill) triages, works the queue
+(watcher-driven via `poll`/`ack`), replies, and owns the WORKING
+transitions (open, in_progress). Every transition lands an audit
+row in feedback_status_transitions naming the actor ('account' =
+Jeff via chat, 'desk' = Jeff via CLI). The browser never touches
+the tables at all.
 
 The feature is the third combination tool (the skills/rules
 pattern), and the first nak surface gated on an ADMINISTRATOR
@@ -50,7 +54,8 @@ and read; the family accounts get the tool declared on the wire
   execute; b-strict throughout.
 - `supabase/functions/tests/feedback_tool.test.ts` - the Deno
   behavioral tests (gate cases, stamping, list semantics,
-  quoted search, status immutability tripwires).
+  quoted search, and the WHO-tripwire net (only close/reopen reach
+  update; actor='account' pinned on their audit rows).
 - `supabase/functions/tests/skills_barrel.test.ts` - the feedback
   membership pin (the net caught nothing for ADDITIONS before
   this; the barrel import line is now load-bearing).
@@ -124,9 +129,17 @@ and read; the family accounts get the tool declared on the wire
   op; desk = the CLI), `body` (2000), `created_at`. Index:
   `(report_id, created_at)`. Replies are content - they never
   move status.
+- **`feedback_status_transitions`** (r5): `id`, `report_id` (FK
+  feedback_reports on delete cascade), `actor` check (account =
+  Jeff via chat; desk = the CLI), `from_status`, `to_status`,
+  `note` (500, null), `created_at`. Index:
+  `(report_id, created_at)`. Append-only - no update or delete
+  path exists. The desk's write is ATOMIC (one CTE: update +
+  audit insert in one statement); the tool path's audit insert is
+  best-effort (the rules_changelog contract).
 - **`touch_feedback_report_updated_at`** - the single-writer
-  updated_at convention (the desk script and the trigger are the
-  only updaters).
+  updated_at convention (the desk script, the tool's
+  close/reopen, and the trigger are the only updaters).
 - **RLS enabled, ZERO policies, NOT in the realtime publication.**
   The first table to rely on the grant block's own rule that a
   table without a permissive policy is unreachable no matter what
@@ -142,13 +155,16 @@ and read; the family accounts get the tool declared on the wire
 
 ## Contracts
 
-- **The authority line**: model = create + read; desk = every
-  status transition. Transitions are conditional UPDATEs carrying
-  the row's CURRENT status (`where status = <expected>`) - a
-  concurrent desk's move reads as a zero-row update and the CLI
-  bails with a re-read-and-retry message, never a blind overwrite.
-  Reopen (done/wontfix -> open) is a desk transition like any
-  other.
+- **The authority line (v2, r5 - symmetric governance)**: the
+  admin's ACCOUNT governs terminal transitions (close =
+  done/wontfix, reopen) from chat; the DESK owns the working
+  transitions (open, in_progress). Every transition is a
+  conditional UPDATE carrying the row's CURRENT status
+  (`where status = <expected>`) - a concurrent move reads as a
+  zero-row update and the actor gets a re-read-and-retry error,
+  never a blind overwrite. Reopen (done/wontfix -> open) can come
+  from either side. The model deliberately has NO generic status
+  op.
 - **The never-gate-the-wire application**: the tool is declared
   for every account; the refusal is dispatch-time with an honest
   error result. Withholding the tool for non-admins would trade a
@@ -157,6 +173,12 @@ and read; the family accounts get the tool declared on the wire
   done/wontfix rows to report what the desk did; the optional
   status filter narrows. search spans ALL statuses so the dedup
   guard sees a resolved report before filing a duplicate.
+- **The audit trail**: every transition lands a
+  feedback_status_transitions row with its actor; the desk's is
+  atomic with its write (one CTE), the tool's is best-effort on a
+  landed write (the rules_changelog contract). The poll's
+  greatest() includes the transitions table, so a chat-side close
+  wakes the desk's watcher.
 - **No embeddings** (deliberate divergence from rules/skills): the
   corpus is tiny and human-curated; search is the quoted ILIKE
   logic tree. Revisit only if the corpus grows.

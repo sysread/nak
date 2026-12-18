@@ -18,6 +18,7 @@ interface ChainRecord {
   orderArgs: Array<[string, { ascending: boolean }]>;
   limitArg: number | null;
   selectCols: string | null;
+  updatePatch: Record<string, unknown> | null;
   insertPayload: Record<string, unknown> | null;
   deleted: boolean;
 }
@@ -26,10 +27,18 @@ interface StubConfig {
   // The app_config row the gate read resolves (admin_user_ids).
   gateRow?: Record<string, unknown> | null;
   maybeRow?: Record<string, unknown> | null;
+  // The current-status row a close/reopen's guard read resolves.
+  guardRow?: Record<string, unknown> | null;
+  // What the UPDATE's .select().maybeSingle() resolves - defaults to
+  // guardRow (a landed update echoes the row); null drives the
+  // zero-row lost-race path.
+  updateMaybeRow?: Record<string, unknown> | null;
   listRows?: Record<string, unknown>[];
   searchRows?: Record<string, unknown>[];
   // Replies rows the get op's second query returns.
   repliesRows?: Record<string, unknown>[];
+  // Transition rows the get op returns.
+  transitionsRows?: Record<string, unknown>[];
 }
 
 interface Fake {
@@ -45,6 +54,7 @@ function fake(config: StubConfig = {}): Fake {
       if (
         table !== 'feedback_reports' &&
         table !== 'feedback_report_replies' &&
+        table !== 'feedback_status_transitions' &&
         table !== 'app_config'
       ) {
         throw new Error(`unexpected table queried: ${table}`);
@@ -55,6 +65,7 @@ function fake(config: StubConfig = {}): Fake {
         orderArgs: [],
         limitArg: null,
         selectCols: null,
+        updatePatch: null,
         insertPayload: null,
         deleted: false,
       };
@@ -89,8 +100,12 @@ function fake(config: StubConfig = {}): Fake {
         rec.deleted = true;
         return c;
       };
-      c.update = () => {
-        throw new Error('feedback_reports has no tool-side update path');
+      // v2 governance: close/reopen legitimately update - the patch
+      // is recorded so tests pin WHICH ops reach update and what
+      // they write. A delete stays a tripwire (no path may delete).
+      c.update = (patch: Record<string, unknown>) => {
+        rec.updatePatch = patch;
+        return c;
       };
       c.maybeSingle = () => {
         if (table === 'app_config') {
@@ -99,7 +114,20 @@ function fake(config: StubConfig = {}): Fake {
             error: null,
           });
         }
-        return Promise.resolve({ data: config.maybeRow ?? null, error: null });
+        // An UPDATE chain's read returns its own row (updateMaybeRow,
+        // so the zero-row lost-race path is drivable); the guard and
+        // get reads return guardRow/maybeRow.
+        if (rec.updatePatch !== null) {
+          const v =
+            'updateMaybeRow' in config
+              ? config.updateMaybeRow
+              : config.guardRow ?? config.maybeRow ?? null;
+          return Promise.resolve({ data: v ?? null, error: null });
+        }
+        return Promise.resolve({
+          data: config.guardRow ?? config.maybeRow ?? null,
+          error: null,
+        });
       };
       c.single = () => {
         if (table === 'feedback_reports' && rec.insertPayload !== null) {
@@ -116,6 +144,8 @@ function fake(config: StubConfig = {}): Fake {
         let data: unknown[];
         if (table === 'feedback_report_replies') {
           data = config.repliesRows ?? [];
+        } else if (table === 'feedback_status_transitions') {
+          data = config.transitionsRows ?? [];
         } else if (rec.orClause !== null) {
           data = config.searchRows ?? [];
         } else {
@@ -299,31 +329,148 @@ Deno.test('search uses the quoted logic tree and no status filter', async () => 
   );
 });
 
-// --- status immutability --------------------------------------------
+// The v1 "status immutability / no op reaches update" test retired
+// here (r5): close/reopen legitimately update now. The WHO-tripwire
+// test below is its replacement.
 
-Deno.test('no op reaches an update or delete', async () => {
-  // The fake's update() throws by design; every op here is a read or
-  // an insert. A full pass over the op set proves the tool has no
-  // path that mutates a row.
-  const f = fake({ gateRow: ADMIN_ROW, maybeRow: { id: 'r-1' }, listRows: [] });
+// --- status governance (the r5 authority) ---------------------------
+
+Deno.test('only close/reopen reach update; nothing reaches delete', async () => {
+  // The v1 "no op updates" tripwire became a WHO tripwire: report/
+  // list/get/search/reply never touch update; close/reopen do.
+  const f = fake({
+    gateRow: ADMIN_ROW,
+    guardRow: { id: 'r-1', status: 'open' },
+    listRows: [],
+  });
   await feedbackTool.execute({ op: 'report', kind: 'bug', title: 't', body: 'b' }, f.ctx);
   await feedbackTool.execute({ op: 'list' }, f.ctx);
   await feedbackTool.execute({ op: 'get', id: 'r-1' }, f.ctx);
   await feedbackTool.execute({ op: 'search', query: 'q' }, f.ctx);
-  await feedbackTool.execute({ op: 'reply', report_id: 'r-1', body: 'still open' }, f.ctx);
-  // Every insert payload stamps the caller's user_id - the real
-  // b-strict teeth behind this test (the deleted/insert-count lines
-  // carry the no-update/no-delete invariants).
+  await feedbackTool.execute({ op: 'reply', report_id: 'r-1', body: 'x' }, f.ctx);
+  assertEquals(f.chains.filter((c) => c.updatePatch !== null).length, 0);
+  const updatesBefore = f.chains.filter((c) => c.updatePatch !== null).length;
+  await feedbackTool.execute(
+    { op: 'close', report_id: 'r-1', resolution: 'done', note: 'shipped' },
+    f.ctx,
+  );
+  await feedbackTool.execute(
+    { op: 'close', report_id: 'r-1', resolution: 'wontfix', note: 'moot' },
+    f.ctx,
+  );
+  assertEquals(
+    f.chains.filter((c) => c.updatePatch !== null).length,
+    updatesBefore + 2,
+  );
   for (const rec of f.chains) {
     assertEquals(rec.deleted, false);
-    if (rec.insertPayload !== null) {
-      assertEquals(rec.insertPayload.user_id, 'u-1');
-    }
   }
-  assertEquals(
-    f.chains.filter((c) => c.insertPayload !== null).length,
-    2,
+});
+
+Deno.test('close guards on the current status, stamps status + note', async () => {
+  const f = fake({ gateRow: ADMIN_ROW, guardRow: { id: 'r-1', status: 'open' } });
+  const out = (await feedbackTool.execute(
+    { op: 'close', report_id: 'r-1', resolution: 'done', note: 'shipped in 50b5d18' },
+    f.ctx,
+  )) as { closed: boolean; status: string };
+  // Chain order: gate -> guard read -> update -> transition insert.
+  assertEquals(f.chains.length, 4);
+  const guard = f.chains[1];
+  assertEquals(guard.eqFilters, [
+    ['user_id', 'u-1'],
+    ['id', 'r-1'],
+  ]);
+  const upd = f.chains[2];
+  assertEquals(upd.updatePatch, {
+    status: 'done',
+    status_note: 'shipped in 50b5d18',
+  });
+  // The conditional-UPDATE guard: the WHERE carries the read status.
+  assert(upd.eqFilters.some(([c, v]) => c === 'status' && v === 'open'));
+  const audit = f.chains[3];
+  assertEquals(audit.insertPayload, {
+    report_id: 'r-1',
+    actor: 'account',
+    from_status: 'open',
+    to_status: 'done',
+    note: 'shipped in 50b5d18',
+  });
+  assertEquals(out.closed, true);
+  assertEquals(out.status, 'done');
+});
+
+Deno.test('close rejects a non-terminal resolution and a missing note', async () => {
+  const f = fake({ gateRow: ADMIN_ROW, guardRow: { id: 'r-1', status: 'open' } });
+  await assertRejects(
+    () =>
+      feedbackTool.execute(
+        { op: 'close', report_id: 'r-1', resolution: 'in_progress', note: 'n' },
+        f.ctx,
+      ),
+    Error,
   );
+  await assertRejects(
+    () => feedbackTool.execute({ op: 'close', report_id: 'r-1', resolution: 'done' }, f.ctx),
+    Error,
+  );
+  // Both refusals happened before any write.
+  assertEquals(f.chains.filter((c) => c.updatePatch !== null).length, 0);
+});
+
+Deno.test('close reports a lost race honestly when the guard write misses', async () => {
+  // The guard read sees 'open' but the UPDATE matches zero rows - a
+  // concurrent desk move between read and write.
+  const f = fake({
+    gateRow: ADMIN_ROW,
+    guardRow: { id: 'r-1', status: 'open' },
+    updateMaybeRow: null,
+  });
+  const err = await assertRejects(
+    () =>
+      feedbackTool.execute(
+        { op: 'close', report_id: 'r-1', resolution: 'done', note: 'n' },
+        f.ctx,
+      ),
+    Error,
+  );
+  assert(err.message.includes('moved off'), err.message);
+  // The audit row must NOT land for a write that never happened.
+  assertEquals(f.chains.filter((c) => c.insertPayload !== null).length, 0);
+});
+
+Deno.test('reopen moves a closed report back to open with an audit row', async () => {
+  const f = fake({ gateRow: ADMIN_ROW, guardRow: { id: 'r-1', status: 'done' } });
+  await feedbackTool.execute(
+    { op: 'reopen', report_id: 'r-1', note: 'user says still broken' },
+    f.ctx,
+  );
+  assertEquals(f.chains.length, 4);
+  const upd = f.chains[2];
+  assertEquals(upd.updatePatch, {
+    status: 'open',
+    status_note: 'user says still broken',
+  });
+  assert(upd.eqFilters.some(([c, v]) => c === 'status' && v === 'done'));
+  assertEquals(f.chains[3].insertPayload, {
+    report_id: 'r-1',
+    actor: 'account',
+    from_status: 'done',
+    to_status: 'open',
+    note: 'user says still broken',
+  });
+});
+
+Deno.test('reopen refuses a report that is not closed', async () => {
+  const f = fake({ gateRow: ADMIN_ROW, guardRow: { id: 'r-1', status: 'open' } });
+  await assertRejects(
+    () =>
+      feedbackTool.execute(
+        { op: 'reopen', report_id: 'r-1', note: 'n' },
+        f.ctx,
+      ),
+    Error,
+  );
+  assertEquals(f.chains.filter((c) => c.updatePatch !== null).length, 0);
 });
 
 // --- reply (the r4 reply-thread scope add) ----------------------------
