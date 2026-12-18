@@ -144,6 +144,15 @@ Pick a short, stable source tag. Existing tags:
 - `embeddings` - the cron embed backfill's per-user "embedded N
   item(s)" summary (edge-side); ticks that drain nothing emit
   nothing
+- `feedback` - the feedback subsystem's state changes (edge-side via
+  createEdgeLogger: the tool's close/reopen/reply; desk-side via a
+  realtime.send DO block in the CLI's SQL). Each entry carries one
+  structured json detail (the FeedbackLogEvent in
+  `_shared/feedback-log.ts`) and the emit site sets the notify flag
+  per `isNotifyWorthy` (status changes; non-self replies only) -
+  see docs/dev/feedback.md, "Notifications on feedback events".
+  Creation is deliberately not an event - the reporter is
+  right there when a report is filed
 - `wiki-manual` - the per-article "Ask agent to update" flow. One
   tag for both halves (same pattern as `samskara` / `bias`): the
   edge `/wiki-manual-update` route logs the start + preview-stage
@@ -234,6 +243,25 @@ sweep flushes per processed thread for the same reason. The console
 mirror means a dropped broadcast still survives in the function log,
 so flush is about drawer fidelity, not data safety.
 
+### The notify flag
+
+An entry may carry `notify: true` (the emit site sets it via the
+logger's `notify()` method - both the edge and browser loggers have
+one). The ingest contract, on both origins:
+
+1. **Fires at ingest.** The logger calls the registered ingest
+   handler (Chat.svelte registers the notify-ingest router)
+   synchronously when the entry arrives - the notification is never
+   deferred to a render cycle or a later read.
+2. **Exempt from the cap.** The ring buffer's rotation never evicts
+   a notify-flagged entry (`evictionIndex` in `logger.svelte.ts`);
+   an all-flagged buffer holds over cap. A lossy diagnostic channel
+   must not eat notifications.
+
+The notify DECISION belongs to the emit site; the handler (the
+router, `src/lib/ui/notify-route.ts`) honors the flag blindly and
+only shapes the delivery. Never re-classify handler-side.
+
 ## Contracts
 
 - **No direct `console.*` in `src/`.** Enforced by the default
@@ -265,6 +293,11 @@ so flush is about drawer fidelity, not data safety.
   browser-side helpers use `createLogger`.
   See the respective feature docs for which transitions log
   what.
+- **Feedback reports** - the `feedback` source carries the
+  subsystem's state-change events (edge tool + desk CLI),
+  notify-flagged at the emit site; the ingest router delivers them
+  to the notify surface. See `feedback.md`, "Notifications on
+  feedback events".
 
 ## Gotchas
 

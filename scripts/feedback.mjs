@@ -68,6 +68,7 @@ import {
   buildHeartbeatSql,
   buildListSql,
   buildNextSql,
+  buildNotifySql,
   buildPollSql,
   buildReplySql,
   buildResolveSql,
@@ -76,12 +77,14 @@ import {
   buildThreadSql,
   deskId,
   FEEDBACK_STATUSES,
+  feedbackLogMessage,
   isNewerThanWatermark,
   parseTuplesRows,
   POLL_STATE_RELPATH,
   rebuildArgv,
   resolvePrefix,
   RESOLVE_COLUMNS,
+  truncateNote,
   validateIdPrefix,
   validateUuid,
 } from './lib/feedback.mjs';
@@ -221,6 +224,27 @@ async function resolveReportId(raw, { local, always = false } = {}) {
 }
 
 // --- output ------------------------------------------------------------
+
+/** Best-effort drawer notify: after a state-changing write lands,
+ * publish the same feedback log event the edge tool emits (report
+ * bc314e8f) so the user's browser raises the OS notification and the
+ * drawer line. Never fails the command - the write is the record;
+ * the SQL builder's DO block swallows its own errors, and this catch
+ * covers transport failures (missing token, Management API down). */
+async function notifyDrawer(reportId, event, { local }) {
+  try {
+    const sql = buildNotifySql(reportId, event, feedbackLogMessage(event));
+    if (local) {
+      await localQuery(sql);
+      return;
+    }
+    const token = await readAccessToken();
+    if (!token) return;
+    await runSql(await linkedRef(), sql);
+  } catch (err) {
+    warn(`drawer notification skipped (best-effort): ${err?.message ?? err}`);
+  }
+}
 
 function shortId(id) {
   return id.slice(0, 8);
@@ -398,6 +422,18 @@ async function main() {
     const sql = buildSetSql(id, expected, nextStatus, note, holder);
     if (local) {
       console.log(await localQuery(sql));
+      await notifyDrawer(
+        id,
+        {
+          event: 'status_change',
+          report_id: id,
+          from_status: expected,
+          to_status: nextStatus,
+          note: note && note.trim() ? truncateNote(note.trim()) : `status: ${nextStatus}`,
+          actor: 'desk',
+        },
+        { local }
+      );
       return;
     }
     const ref = await linkedRef();
@@ -411,6 +447,18 @@ async function main() {
     }
     ok(`Report ${shortId(id)} -> ${landed[0].status}`);
     if (landed[0].status_note) info(`note: ${landed[0].status_note}`);
+    await notifyDrawer(
+      id,
+      {
+        event: 'status_change',
+        report_id: id,
+        from_status: expected,
+        to_status: landed[0].status,
+        note: landed[0].status_note ?? '',
+        actor: 'desk',
+      },
+      { local: false }
+    );
     return;
   }
 
@@ -487,6 +535,11 @@ async function main() {
       // Print the RETURNING table: "(0 rows)" is the missing-report
       // signal in local mode.
       console.log(await localQuery(buildReplySql(id, text)));
+      await notifyDrawer(
+        id,
+        { event: 'reply', report_id: id, author: 'desk', body: text },
+        { local }
+      );
       return;
     }
     // The insert SELECTs the report row for user_id, so a foreign or
@@ -497,6 +550,11 @@ async function main() {
       bail(`No report with id ${id} - the reply did not land.`);
     }
     ok('Reply filed.');
+    await notifyDrawer(
+      id,
+      { event: 'reply', report_id: id, author: 'desk', body: text },
+      { local: false }
+    );
     return;
   }
 

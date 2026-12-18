@@ -670,6 +670,11 @@ one of two ways, picked automatically:
   straight to
   the conversation.
 
+The same toggle covers failure nudges: when a turn ends in an
+error instead of a reply, a backgrounded tab gets a system
+notification saying so (click it to jump to the conversation), so
+a broken turn doesn't sit unnoticed behind a locked screen.
+
 The first time you flip the toggle on, your browser asks whether
 Nak can send notifications. Allow it and the feature is ready;
 deny it and the toggle switches back off: the setting promises real

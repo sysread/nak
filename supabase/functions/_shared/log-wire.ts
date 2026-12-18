@@ -31,4 +31,13 @@ export interface SerializableLogEntry {
   source: string | null;
   message: string;
   details: SerializableDetail[];
+  /**
+   * Notify marker: the EMITTER decided this entry is worth an OS
+   * notification; the browser's ingest honors the flag (fires the
+   * notify surface at ingest) and exempts the entry from the drawer
+   * ring buffer's cap rotation - a lossy diagnostic channel must not
+   * eat notifications. Absent/undefined = drawer-only. The decision
+   * lives at the emit site, never handler-side.
+   */
+  notify?: true;
 }

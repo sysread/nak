@@ -342,6 +342,7 @@ Deno.test('insertMint stamps the embedding model on every mint row', async () =>
       info: () => {},
       warn: () => {},
       error: () => {},
+      notify: () => {},
       flush: () => Promise.resolve(),
     },
     { prediction: 'p', innerVoice: '', valence: 0.1, confidence: 0.9 },

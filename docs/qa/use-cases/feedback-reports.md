@@ -154,6 +154,45 @@ layout stability, and screenshot attachments (v1).
     ("new row violates row-level security policy"); restoring the
     allowlist re-enables both.
 
+### The notifications pass (report bc314e8f)
+
+Run on a device/tab where the OS-notification path works:
+Settings -> enable **Response notifications** and grant the
+browser Notification permission. The desk CLI runs with
+`NAK_TARGET=local` (this is the local stack). The classifier runs
+client-side on the `logs:<userId>` relay, so every desk write below
+must surface BOTH a drawer line (source `feedback`) and - with the
+tab backgrounded - an OS notification.
+
+1. Creation is silent: file a report from chat (the step-1 flow).
+   With the tab backgrounded during the turn, NO OS notification
+   fires for the filing, and no `feedback` source line appears in
+   the drawer for the creation itself.
+2. Status change notifies: with the tab hidden/backgrounded, run
+   `NAK_TARGET=local mise run feedback set <id> in_progress --note
+   "desk picked it up"`. The OS notification "Feedback report
+   updated / Status: open -> in_progress" fires, and the drawer
+   gains the `feedback` line `report <short>: open -> in_progress`.
+3. Desk reply notifies: still backgrounded, `NAK_TARGET=local mise
+   run feedback reply <id> "checked on the desk"`. OS notification
+   "Desk replied on your report" fires with the body text;
+   drawer line `desk replied on report <short>`.
+4. Self replies stay silent: foreground the tab and have the model
+   reply on the report in conversation (op=reply). The drawer shows
+   `nak replied on report <short>`, but NO OS notification fires
+   (the self-reply skip). Same for a note typed in the Feedback
+   screen's UI (author=human).
+5. Foreground is quiet: with the tab visible, another desk `set`
+   fires no OS notification (attention only when the user is
+   elsewhere); the drawer line still lands.
+6. Stream completion rides the same channel: background the tab and
+   send one more chat message. The turn's completion fires the OS
+   notification ("Nak replied to ...", the turn surface) from the
+   notify-flagged `turn complete` entry - the drawer gains the
+   entry (source `chat`) and the notification reuses the same
+   toggle gate. A failing turn (e.g. a request that errors) fires
+   the failure surface ("Nak hit a problem") the same way.
+
 ## Expected
 
 - The report lands in `feedback_reports` with `user_id` = dev user,
@@ -166,6 +205,10 @@ layout stability, and screenshot attachments (v1).
 - The read-back shows the desk-set status + note.
 - The empty-allowlist run refuses with the setup-gap message (and
   the not-on-list case reads "administrator only").
+- The notifications pass: desk set/reply fire the OS notification
+  when the tab is hidden (and the `feedback` drawer line always);
+  creation and self replies stay silent; a foregrounded tab gets
+  the drawer line only.
 - The UI pass: issues-list rows (dot, status word, kind, date);
   the detail's full content scroll-reachable at 360x640 (reply
   button + history in view after scrolling); the back affordance
@@ -185,3 +228,4 @@ layout stability, and screenshot attachments (v1).
 | 2026-12-18 | local stack + worktree Vite (:5173), Venice GLM 5.3 flash | feedback-governance pre-squash (64b6c86f + ergo + QA fix) | Steps 1-6 P on the r5 surface: close-via-chat filed then closed (op=close, wontfix, note required) - audit row actor=account open->wontfix verified in psql; desk reopen via set -> actor=desk wontfix->open (the CTE, after fixing its RETURNING alias bug - INSERT RETURNING cannot see non-inserted columns); read-back narrated the full transition history with actors + notes; the model ran the dedup search first and honestly flagged that the scripted rationale did not hold before applying the close as instructed. Two transient missing-op tool failures at QA start - self-recovered, judged non-structural by the model (not filed). Step 7 poll/arm semantics composed with the ergonomics pass (transitions term folded into LATEST_NEWS_EXPR). |
 | 2026-12-18 | local stack + worktree Vite (:5173), Venice GLM 5.3 flash | feedback-ui-ux pre-squash (f7f203b2: markdown + scroll panel + attachments + back + issues list) | UI pass at 360x640 (plus 412x915 + 1280x800 probes), all six steps P. Chat-side filing (step 1) P: the model filed friction a8491d42 with thread_id stamped; desk set/reply/close/reopen landed the history. (1) Issues-list rows: status dot + title, status word / kind / filed date meta line. (2) Scroll reachability: .feedback-body overflow-y auto (scrollHeight 1357 vs client 592); reply button + status history fully in view at scroll-bottom, 263px clearance below the composer. (3) Back: "Back to reports" present at mobile widths, display:none at >=720.01px; click returned to the landing AND auto-opened the drawer. (4) Filing form keyboard shape: meta viewport carries interactive-widget=resizes-content; at a 340px simulated layout viewport the focused textarea scrolls fully visible with a 19px gap above the keyboard top (scroll-margin-bottom). (5) Post-submit stability: .feedback-card-title sampled every 150ms for 4s after File - pinned at 105px from the first post-submit sample, scrollHeight constant; no jitter. (6) Attachment: non-image pick refused ("must be an image file"); preview (object URL) + Remove + re-pick P; filed with screenshot -> detail rendered the 600x400 image from a /storage/v1/object/sign/feedback/... signed URL, attachment_path + storage.objects row verified in psql. Bucket admin gate probed both ways: allowlist seeded -> service upload ok; emptied -> RLS refusal + the tab disappears; restored. GC RPC: list_orphan_feedback_objects(0,10) lists a real unclaimed probe upload; (3600,10) protects it (0 rows). markdown (bold) rendered in the filed body. Cleanup: QA rows deleted (4, cascade verified), bucket objects removed via the Storage API (0 remaining). |
 | 2026-12-18 | local stack + worktree Vite (:5173), Venice GLM 5.3 flash | feedback-chat-image (v2 chat-image attach, pre-squash) | Step 11 P, both halves, first real-model run. Attach: the model dedup-searched first (empty), stumbled once on the wire (forgot `op` - the validator's honest missing-param error), self-recovered, and re-sent the full payload WITH `attachment_filename: generated-1797569842598.webp` (its own image-tool output). Report fa0c28b6 landed: filed_by=nak, thread_id stamped, attachment_path = the COPY at `<dev-user>/c8262b2e-.../generated-1797569842598.webp` in the `feedback` bucket (a fresh uuid - not the source attachment's `36fb5905` key); the source `message_attachments` row and its attachments-bucket object both still live (copy, not move); the Feedback detail rendered the copy from a `/storage/v1/object/sign/feedback/...` URL (naturalWidth 1024, complete=true); the tool-call panel's labeled args showed `Attachment: generated-1797569842598.webp` next to `About tool: image`. Refusal half: the ask naming `missing-screenshot.png` was refused with the honest miss, NOTHING was filed, and the model narrated the failure and offered to file without (it chose to ask first rather than auto-file - within the step's intent). Announce-in-reply present ("Filed. Report fa0c28b6 ..."). Cleanup: QA rows deleted (1, cascade n/a), the copied bucket object removed via the Storage API (0 remaining). Teardown VERIFIED by process/port checks: zero supabase containers, ports 54321/54322/5173 silent, edge `functions serve` + Vite pids killed and confirmed dead, no Playwright chrome left. Protocol note: the window claim/release could not be broadcast over thatch chat - subagent registration is forbidden (the shared-stack protocol's own rule 3); ports were verified silent before hosting, and the only live same-project sessions (the coordinator that dispatched this QA and the intake desk, which works the linked project) were read off the roster first. |
+| 2026-12-18 | local stack + worktree Vite (:5173), Venice GLM 5.3 flash | feedback-notifications (10f7b4de, refined notify design) | Notifications pass, all P, against the local stack (admin granted, recorder-class Notification + document.hidden getters driven at runtime). (1) Creation silent: chat-side filing (idea daa092ad, filed_by=nak) with the tab hidden fired ZERO feedback notifications during the turn. (2) Status change notifies: FIRST ATTEMPT EXPOSED A BUG - the local stack's realtime.send signature is (payload, event, topic, private), payload FIRST; the builder's topic-first call matched no overload and the DO block swallowed the mismatch silently (no drawer line, no notification). Fixed buildNotifySql + pinned the payload-first order in the desk-lib test; after the fix the notification ("Feedback report updated / Status: ...", tag feedback:<id>) fired on both a raw-SQL probe and the full CLI set path. (3) Desk reply notifies: "Desk replied on your report" with the body text. (4) Self-reply skip: the model's in-conversation reply (author nak) produced NO feedback notification - only the turn completion; the drawer still shows the nak line. (5) Foreground quiet: visible tab + desk set -> notification count unchanged, drawer line landed. (6) Stream terminal events: hidden-tab completion fired "Nak replied to <thread>" from the flagged turn-complete entry; a bogus-venice-key turn fired "Nak hit a problem" (key restored from .envrc after, length-verified). Drawer pass-through: every feedback line visible in the Logs drawer, including the two drawer-only (self, foreground) ones. Transport proven END-TO-END locally (desk SQL -> realtime.send -> logs:<userId> broadcast -> browser ingest -> notify surface); OS banners observed via the in-page recorder (Playwright cannot see the OS banner itself). Cleanup: QA report deleted (cascade), key restored, teardown verified (ports, dev-local/functions/vite/playwright processes, nak containers all verified gone). |

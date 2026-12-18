@@ -30,6 +30,7 @@
 
 import { app } from './state.svelte';
 import { createLogger } from './logger.svelte';
+import type { FeedbackNotification } from './ui/feedback-notifications';
 
 const log = createLogger('notifications');
 
@@ -322,4 +323,195 @@ function markThreadUnread(threadId: string): void {
   const next = new Set(notifications.unread);
   next.add(threadId);
   notifications.unread = next;
+}
+
+/**
+ * OS notification for a feedback event (report bc314e8f): a report's
+ * status changed or the desk replied. Attention only - feedback has
+ * no thread to fall back to, so there is no unread-dot path; when
+ * the OS notification can't fire the Logs drawer line (same event,
+ * source `feedback`) is the in-app surface. The same notifyOnComplete
+ * toggle gates this as gates the turn-completion notifications.
+ */
+export function notifyFeedbackEvent(args: FeedbackNotification): void {
+  const supported = isSupported();
+  const permission = supported ? Notification.permission : 'unsupported';
+  const hidden = typeof document !== 'undefined' && document.hidden === true;
+  log.debug('notifyFeedbackEvent', {
+    reportId: args.reportId,
+    tag: args.tag,
+    notifyOnComplete: app.notifyOnComplete,
+    supported,
+    permission,
+    hidden,
+  });
+  if (!app.notifyOnComplete) {
+    log.debug('notifyFeedbackEvent: skipped (notifyOnComplete=false)', {
+      reportId: args.reportId,
+    });
+    return;
+  }
+  if (!hidden || !supported || permission !== 'granted') {
+    // Spell out the failed precondition (the notifyTurnComplete
+    // pattern): the drawer line is the fallback either way.
+    log.debug('notifyFeedbackEvent: skipped (drawer line is the surface)', {
+      reportId: args.reportId,
+      reason: !hidden
+        ? 'document is visible (tab in foreground)'
+        : !supported
+          ? 'browser lacks Notification API'
+          : `permission is ${permission} (not granted)`,
+    });
+    return;
+  }
+  try {
+    const notif = new Notification(args.heading, {
+      body: args.body,
+      icon: iconUrl(),
+      // Per-report tag: a burst of desk updates on one report
+      // collapses into the latest instead of stacking.
+      tag: args.tag,
+    });
+    notif.onclick = () => {
+      try {
+        window.focus();
+      } catch {
+        // Same hostile popup-blocker environments as the thread
+        // notifications; the notification is attention-only here -
+        // there is no screen to navigate to.
+      }
+      notif.close();
+    };
+    log.debug('notifyFeedbackEvent: fired OS notification', {
+      reportId: args.reportId,
+      tag: args.tag,
+    });
+  } catch (err) {
+    // The constructor occasionally throws on Android embedded
+    // browsers despite permission=granted; the drawer line already
+    // carries the event, so nothing further to do.
+    log.warn('notifyFeedbackEvent: Notification constructor threw', {
+      reportId: args.reportId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+/**
+ * Sibling of notifyTurnComplete for the terminal-ERROR path: same
+ * gate, same per-thread tag (a failure collapses a pending
+ * completion notification and vice versa - the user cares that
+ * SOMETHING needs a look on that thread), attention-only copy.
+ * Delivered by the notify-ingest router from the terminal-event
+ * handler's flagged entry; never called from logging side paths.
+ */
+export function notifyTurnFailed(args: NotifyArgs): void {
+  const supported = isSupported();
+  const permission = supported ? Notification.permission : 'unsupported';
+  const hidden = typeof document !== 'undefined' && document.hidden === true;
+  log.debug('notifyTurnFailed', {
+    threadId: args.threadId,
+    isActive: args.isActive,
+    notifyOnComplete: app.notifyOnComplete,
+    supported,
+    permission,
+    hidden,
+  });
+  if (!app.notifyOnComplete) {
+    log.debug('notifyTurnFailed: skipped (notifyOnComplete=false)', {
+      threadId: args.threadId,
+    });
+    return;
+  }
+  if (!hidden || !supported || permission !== 'granted') {
+    log.debug('notifyTurnFailed: skipped (no OS surface available)', {
+      threadId: args.threadId,
+      reason: !hidden
+        ? 'document is visible (tab in foreground)'
+        : !supported
+          ? 'browser lacks Notification API'
+          : `permission is ${permission} (not granted)`,
+    });
+    return;
+  }
+  try {
+    const notif = new Notification('Nak hit a problem', {
+      body: args.title
+        ? `The turn on "${args.title}" ended with an error.`
+        : 'The turn ended with an error - check the thread.',
+      icon: iconUrl(),
+      tag: args.threadId,
+    });
+    notif.onclick = () => {
+      try {
+        window.focus();
+      } catch {
+        // Same hostile popup-blocker environments as the sibling
+        // surfaces; fall through to the navigation.
+      }
+      args.onClick(args.threadId);
+      notif.close();
+    };
+    log.debug('notifyTurnFailed: fired OS notification', {
+      threadId: args.threadId,
+    });
+  } catch (err) {
+    log.warn('notifyTurnFailed: Notification constructor threw', {
+      threadId: args.threadId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+/**
+ * The fallback surface for a notify-flagged entry the router can't
+ * shape: the entry's own message is the notification. Same gates,
+ * per-source tag so bursts from one source collapse.
+ */
+export function notifyGeneric(args: {
+  heading: string;
+  body: string;
+  tag: string;
+}): void {
+  const supported = isSupported();
+  const permission = supported ? Notification.permission : 'unsupported';
+  const hidden = typeof document !== 'undefined' && document.hidden === true;
+  if (!app.notifyOnComplete) {
+    log.debug('notifyGeneric: skipped (notifyOnComplete=false)', {
+      tag: args.tag,
+    });
+    return;
+  }
+  if (!hidden || !supported || permission !== 'granted') {
+    log.debug('notifyGeneric: skipped (no OS surface available)', {
+      tag: args.tag,
+      reason: !hidden
+        ? 'document is visible (tab in foreground)'
+        : !supported
+          ? 'browser lacks Notification API'
+          : `permission is ${permission} (not granted)`,
+    });
+    return;
+  }
+  try {
+    const notif = new Notification(args.heading, {
+      body: args.body,
+      icon: iconUrl(),
+      tag: args.tag,
+    });
+    notif.onclick = () => {
+      try {
+        window.focus();
+      } catch {
+        // Attention-only fallback: no navigation target.
+      }
+      notif.close();
+    };
+    log.debug('notifyGeneric: fired OS notification', { tag: args.tag });
+  } catch (err) {
+    log.warn('notifyGeneric: Notification constructor threw', {
+      tag: args.tag,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
 }

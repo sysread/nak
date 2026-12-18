@@ -26,7 +26,7 @@ function makeAdmin(rpcResults: Array<{ data: unknown; error: unknown }>) {
 }
 
 function log() {
-  return { trace: () => {}, debug: () => {}, info: () => {}, warn: () => {}, error: () => {}, flush: () => Promise.resolve() };
+  return { trace: () => {}, debug: () => {}, info: () => {}, warn: () => {}, error: () => {}, notify: () => {}, flush: () => Promise.resolve() };
 }
 
 const BASE_ARGS = {

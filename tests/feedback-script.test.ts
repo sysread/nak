@@ -10,7 +10,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import net from 'node:net';
 // @ts-expect-error - .mjs has no declarations, test behavior only
-import { buildAdminUnionUpsertSql, buildArmSql, buildGetSql, buildHeartbeatSql, buildListSql, buildNextSql, buildPollSql, buildReplySql, buildResolveSql, buildSearchSql, buildSetSql, buildThreadSql, deskId, escapeSqlString, isNewerThanWatermark, parseTuplesRows, rebuildArgv, resolvePrefix, splitShellWords, truncateNote, validateIdPrefix, validateUuid, ARM_COLUMNS, FEEDBACK_STATUSES, PREFIX_MATCH_LIST_CAP, RESOLVE_COLUMNS } from '../scripts/lib/feedback.mjs';
+import { buildAdminUnionUpsertSql, buildArmSql, buildGetSql, buildHeartbeatSql, buildListSql, buildNextSql, buildNotifySql, buildPollSql, buildReplySql, buildResolveSql, buildSearchSql, buildSetSql, buildThreadSql, deskId, escapeSqlString, feedbackLogMessage, isNewerThanWatermark, parseTuplesRows, rebuildArgv, resolvePrefix, splitShellWords, truncateNote, validateIdPrefix, validateUuid, ARM_COLUMNS, FEEDBACK_STATUSES, PREFIX_MATCH_LIST_CAP, RESOLVE_COLUMNS } from '../scripts/lib/feedback.mjs';
 import { FEEDBACK_STATUSES as CANONICAL_STATUSES } from '../src/lib/feedback';
 import { MAX_FEEDBACK_STATUS_NOTE_CHARS as CANONICAL_NOTE_CHARS } from '../src/lib/feedback';
 
@@ -456,4 +456,77 @@ describe.skipIf(!(await localStackUp()))('buildSetSql executes against the local
     );
     expect(count).toBe('0');
   });
+});
+
+describe('drawer notify builder (report bc314e8f)', () => {
+  const EVENT = {
+    event: 'status_change' as const,
+    report_id: UUID,
+    from_status: 'open',
+    to_status: 'in_progress',
+    note: "desk's on it",
+    actor: 'desk',
+  };
+
+  it('publishes the SerializableLogEntry shape to the user log topic via realtime.send', () => {
+    const sql = buildNotifySql(UUID, EVENT, 'report a1b2c3d4: open -> in_progress');
+    // The argument order is the LIVE signature: (payload, event,
+    // topic, private) - payload FIRST. A topic-first call matches no
+    // overload and the DO block would swallow the mismatch silently;
+    // this pin is the drift net for exactly that.
+    expect(sql).toContain('realtime.send(\n    jsonb_build_object(');
+    expect(sql).toContain("'nak-log'");
+    // The topic comes third, resolved from the report row inside the
+    // DO block - the caller never needs the user_id.
+    expect(sql).toContain("'logs:' || (select user_id from public.feedback_reports");
+    expect(sql).toContain("'source', 'feedback'");
+    expect(sql).toContain("'kind', 'json', 'value'");
+    expect(sql).toContain(JSON.stringify(EVENT).replace(/'/g, "''"));
+  });
+
+  it('is best-effort by construction: the DO block swallows its own errors', () => {
+    const sql = buildNotifySql(UUID, EVENT, 'm');
+    expect(sql).toContain('exception when others then');
+  });
+
+  it('escapes single quotes in the message and the payload', () => {
+    const sql = buildNotifySql(UUID, { ...EVENT, note: "it's here" }, "it's here too");
+    expect(sql).toContain("it''s here too");
+    expect(sql).toContain("it''s here");
+  });
+
+  it('refuses an invalid report id', () => {
+    expect(() => buildNotifySql('not-a-uuid', EVENT, 'm')).toThrow();
+  });
+
+  it('keeps the .mjs message copy in parity with the shared TS builder', async () => {
+    const { feedbackLogMessage: sharedMessage, feedbackReplyEvent } = await import('$shared/feedback-log');
+    const statusEvent = {
+      event: 'status_change' as const,
+      report_id: UUID,
+      from_status: 'open',
+      to_status: 'done',
+      note: '',
+      actor: 'desk',
+    };
+    const replyEvent = feedbackReplyEvent(UUID, 'desk', 'fixed');
+    expect(feedbackLogMessage(statusEvent)).toBe(sharedMessage(statusEvent));
+    expect(feedbackLogMessage(replyEvent)).toBe(sharedMessage(replyEvent));
+  });
+});
+
+it('marks the desk payload notify:true (the emit-site flag)', () => {
+  const sql = buildNotifySql(
+    UUID,
+    {
+      event: 'status_change' as const,
+      report_id: UUID,
+      from_status: 'open',
+      to_status: 'in_progress',
+      note: "desk's on it",
+      actor: 'desk',
+    },
+    'm',
+  );
+  expect(sql).toContain("'notify', true");
 });

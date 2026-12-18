@@ -55,6 +55,25 @@ import type { ToolContext } from '../performToolCall.ts';
 import { ArgErrors } from './_validate.ts';
 import { findImageAttachmentByFilename } from './_image_ops.ts';
 import { ilikeLogicTreePattern } from '../../_shared/ilike-pattern.ts';
+import { createEdgeLogger, type EdgeLogger } from '../../_shared/edge-log.ts';
+import {
+  FEEDBACK_LOG_SOURCE,
+  feedbackLogMessage,
+  feedbackReplyEvent,
+  feedbackStatusChangeEvent,
+  isNotifyWorthy,
+  type FeedbackLogEvent,
+} from '../../_shared/feedback-log.ts';
+
+/** One emit for both flag levels: notify-worthy events ride the
+ * logger's notify() (the ingest fires the OS notification and the
+ * entry is exempt from the drawer buffer's cap); the rest stay
+ * drawer-only info lines. The flag decision is the emit site's -
+ * this helper is the ONLY place the event meets the flag. */
+function emitFeedbackLog(log: EdgeLogger, event: FeedbackLogEvent): void {
+  if (isNotifyWorthy(event)) log.notify(feedbackLogMessage(event), event);
+  else log.info(feedbackLogMessage(event), event);
+}
 import {
   MAX_FEEDBACK_BODY_CHARS,
   MAX_FEEDBACK_TITLE_CHARS,
@@ -535,6 +554,22 @@ export async function governOp(
   } catch (err) {
     console.warn(`feedback ${kind} transition insert failed:`, err);
   }
+  // The drawer + notification emit (report bc314e8f): the status
+  // change rides the user's log channel as a structured event; the
+  // notify flag is set HERE (the emit site - isNotifyWorthy) and the
+  // browser's ingest honors it blindly. Emit + flush, best-effort:
+  // the status already landed above, and the flush's allSettled
+  // never throws.
+  const log = createEdgeLogger(ctx.userId, FEEDBACK_LOG_SOURCE);
+  const event = feedbackStatusChangeEvent(
+    reportId,
+    fromStatus,
+    resolution,
+    note,
+    'account',
+  );
+  emitFeedbackLog(log, event);
+  await log.flush();
   return {
     closed: kind === 'close',
     status: resolution,
@@ -602,6 +637,19 @@ async function replyOp(
     .select('id, report_id, author, body, created_at')
     .single();
   if (error) throw new Error(`feedback reply failed: ${error.message}`);
+  // The drawer + notification emit (report bc314e8f): same event
+  // shape as the status change. The notify flag keys on the author
+  // (isNotifyWorthy): a desk reply is out-of-band and notifies,
+  // nak/human replies are Jeff's own words already in front of him
+  // and stay drawer-only. The flag is decided HERE, not handler-side.
+  const log = createEdgeLogger(ctx.userId, FEEDBACK_LOG_SOURCE);
+  const event = feedbackReplyEvent(
+    reportId,
+    options?.author ?? 'nak',
+    body,
+  );
+  emitFeedbackLog(log, event);
+  await log.flush();
   return { replied: true, reply: data as unknown as ReplyRow };
 }
 

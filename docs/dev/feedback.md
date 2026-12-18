@@ -346,6 +346,73 @@ hook: a bare `mise run feedback poll` exits 3 ("No Supabase
 access token"). The desk skill's Supervision section is the
 full contract.
 
+## Notifications on feedback events (report bc314e8f, refined design)
+
+State changes ride the LOG-RELAY channel, not a realtime
+publication: the feedback tables are zero-policy RLS (browser-blind
+by construction), and adding publication membership would need
+admin-keyed RLS SELECT policies - the rejected model. So every
+state-changing event publishes as a structured log entry on the
+existing `logs:<userId>` Broadcast topic (source `feedback`, the
+edge-to-main relay in `logging.md`) carrying the `notify: true`
+flag, and the browser's ingest honors the flag.
+
+**The flag is the decision, made at the emit site.** The browser
+never re-classifies: a flagged entry fires the notify surface at
+ingest; an unflagged one stays drawer-only whatever its payload.
+The decision lives once in `_shared/feedback-log.ts`
+(`isNotifyWorthy`): status changes are always notify-worthy (any
+actor), replies only for the NON-SELF author (`desk` - out-of-band;
+`nak` replies happen inside Jeff's own conversation, `human` replies
+are typed by him in the UI). Creation is deliberately NOT an event -
+the reporter is right there when a report is filed.
+
+**Three writers, one shape** (the `FeedbackLogEvent` json detail:
+`{event, report_id, ...}` - `status_change` or `reply`):
+
+- **The edge tool** (`feedback-ops.ts`): close / reopen / reply emit
+  via `createEdgeLogger(userId, 'feedback')`, flag through
+  `isNotifyWorthy`, and `await flush()`.
+- **The desk CLI** (`scripts/feedback.mjs` set / reply): mirrors the
+  same event - always notify-flagged (its writes are out-of-band by
+  definition) - through `buildNotifySql`
+  (`scripts/lib/feedback.mjs`), a `realtime.send(...)` DO block
+  appended after the write, deriving the topic's user_id from the
+  report row. The desk has no service key for the broadcast HTTP
+  endpoint, so the DB-side send is the only mirror; the DO block's
+  exception handler makes it best-effort by construction (a missing
+  `realtime.send` must never fail a write that landed). The .mjs
+  message copy is pinned for parity with the TS builder by
+  `tests/feedback-script.test.ts`.
+- **The stream's terminal events** (the browser's terminal-event
+  handler in `Chat.svelte`): completion AND error emit the
+  notify-flagged entry (`turn_complete` / `turn_error` payload) in
+  the SAME code path as the terminal event - never as a side effect
+  of logging. This unifies every PWA notification on one surface.
+
+**The browser** (`logging.md`'s ingest + `src/lib/ui/notify-route.ts`):
+the logger fires the registered ingest handler synchronously at
+ingest, the router maps the flagged entry to its surface (feedback
+copy, turn complete/failed with per-tab `isActive` +
+click-to-thread, or a generic fallback for an unshapable payload -
+a flagged entry is never dropped), and the notifications module's
+surface functions own the gates (the SAME `notifyOnComplete` toggle
+as turn completions, permission, tab visibility). The drawer
+pass-through is unconditional: `appendFromEdge` runs first, routing
+never filters visibility.
+
+**Two load-bearing invariants (tested)**:
+
+1. Notify-flagged entries fire at INGEST and the cap rotation never
+   evicts one (`evictionIndex` skips flagged entries; an all-flagged
+   buffer holds over cap) - a lossy diagnostic channel must not eat
+   notifications. `tests/edge-log-ingress.test.ts`.
+2. The stream terminal's notify emit lives IN the terminal-event
+   handler (the completion branch / the failure catch), not in a
+   logging side path. Pinned structurally by the router tests
+   (`turn_complete` / `turn_error` routes) and by the QA use case's
+   stream-completion step.
+
 ## Interactions with other features
 
 - **Tools** - the third combo tool in the registry; the toolbox
@@ -361,6 +428,11 @@ full contract.
 - **Background agents** - none: librarian/reflection toolboxes are
   explicitly enumerated and do not include feedback, so reports
   file only from the main chat's dispatch.
+- **Logging** - feedback state changes (edge tool close/reopen/
+  reply, desk set/reply) publish structured events on the
+  `logs:<userId>` relay channel under the `feedback` source; the
+  browser classifies them into OS notifications (see "Notifications
+  on feedback events" above). See `logging.md`.
 
 ## Gotchas
 

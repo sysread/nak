@@ -54,10 +54,12 @@
   } from '$lib/state.svelte';
   import {
     notifications,
-    notifyTurnComplete,
     notifyAskUser,
     markThreadRead,
   } from '$lib/notifications.svelte';
+  import { onNotifyIngest } from '$lib/logger.svelte';
+  import { routeNotifyEntry } from '$lib/ui/notify-route';
+  import { deliverNotifyRoute } from '$lib/ui/notify-ingest';
   import { clearSessionThreadId, getSessionThreadId, setSessionThreadId } from '$lib/session';
   import { route, navigate, buildSearch } from '$lib/routing.svelte';
   import {
@@ -2322,9 +2324,31 @@
   // browser) has no Web Worker postMessage path to the drawer, so it
   // broadcasts structured entries to `logs:<userId>` instead; this is
   // the browser end of that pipe. RLS scopes the channel to the owner.
+  //
+  // Notify ingest: the logger fires the registered handler at ingest
+  // for notify-flagged entries (the emit site decided they're worth
+  // the user's attention - feedback events, the stream's terminal
+  // events). The router maps each flagged entry to the ONE notify
+  // surface; the drawer pass-through is unconditional either way.
   $effect(() => {
     if (!app.supabase || !sessionUserId) return;
-    return app.supabase.subscribeToUserLogs(sessionUserId, appendFromEdge);
+    onNotifyIngest((entry) => {
+      const route = routeNotifyEntry(entry, {
+        activeThreadId,
+        navigate: (id) => {
+          void selectThread(id);
+        },
+      });
+      if (route) deliverNotifyRoute(route);
+    });
+    const unsubscribe = app.supabase.subscribeToUserLogs(
+      sessionUserId,
+      appendFromEdge,
+    );
+    return () => {
+      unsubscribe();
+      onNotifyIngest(null);
+    };
   });
 
   // Realtime: relay server-side wiki writes into the window-level
@@ -5484,11 +5508,15 @@
       // same lifecycle.
       slot.rateLimitWaitUntil = null;
       slot.rateLimitAttempt = 0;
-      // Surface the completion to the notifications service: either
-      // fires an OS notification (tab backgrounded + permission granted)
-      // or sets an unread dot on the sidebar row. Skip on user-initiated
-      // stop (they know they hit Stop), on a limit-without-text outcome
-      // (no actual reply to report), and on conflict (nothing committed).
+      // Surface the completion through the notify channel: the
+      // terminal-event handler EMITS the notify-flagged entry here,
+      // in the same code path as the terminal event - never as a
+      // side effect of logging. The ingest honors the flag and
+      // routes it to the notify surface (the router recomputes
+      // isActive per tab and wires click-to-thread). Skip on
+      // user-initiated stop (they know they hit Stop), on a
+      // limit-without-text outcome (no actual reply to report), and
+      // on conflict (nothing committed).
       //
       // Branches on awaitingUserAnswer: when the loop suspended on
       // ask_user, fire notifyAskUser with the question as the body
@@ -5510,16 +5538,10 @@
             },
           });
         } else if (loopResult.finalText.length > 0) {
-          notifyTurnComplete({
-            threadId: ctx.threadId,
-            // Pass the raw title (possibly empty); the notification
-            // function decides the heading shape based on whether
-            // there's a meaningful title to interpolate.
+          log.notify('turn complete', {
+            event: 'turn_complete',
+            thread_id: ctx.threadId,
             title: threadForNotif?.title ?? '',
-            isActive: activeThreadId === ctx.threadId,
-            onClick: (id) => {
-              void selectThread(id);
-            },
           });
         }
       }
@@ -5591,6 +5613,15 @@
         // swallow. `err` lands in the drawer's expandable detail so
         // the stack survives.
         log.error('chat exchange failed', err);
+        // The terminal-ERROR notify: emitted in the same code path as
+        // the failure handling (the emit-site rule) so a backgrounded
+        // tab learns the turn died instead of waiting on a reply that
+        // will never land. notifyTurnFailed's copy shapes it.
+        log.notify('turn failed', {
+          event: 'turn_error',
+          thread_id: ctx.threadId,
+          title: findThread(ctx.threadId)?.title ?? '',
+        });
       }
       slot.streamingText = '';
       slot.streamingReasoning = '';

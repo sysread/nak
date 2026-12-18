@@ -41,6 +41,14 @@ export interface EdgeLogger {
   warn(message: string, ...details: unknown[]): void;
   error(message: string, ...details: unknown[]): void;
   /**
+   * Emit at info WITH the notify marker: the browser's ingest fires
+   * the OS-notification surface for this entry and exempts it from
+   * the drawer buffer's cap rotation. The notify decision belongs to
+   * the emit site - call this only when the event is worth the
+   * user's attention (e.g. a non-self feedback reply).
+   */
+  notify(message: string, ...details: unknown[]): void;
+  /**
    * Await every broadcast POST started so far. Call once at the end of a
    * waitUntil tail so the runtime doesn't drop in-flight sends. Safe to
    * call repeatedly; resolves immediately when nothing is pending.
@@ -168,13 +176,19 @@ export function createEdgeLogger(
     pending.push(p);
   }
 
-  function emit(level: LogLevel, message: string, details: unknown[]): void {
+  function emit(
+    level: LogLevel,
+    message: string,
+    details: unknown[],
+    notify?: true,
+  ): void {
     const entry: SerializableLogEntry = {
       timestamp: now(),
       level,
       source,
       message,
       details: details.map(toSerializableDetail),
+      ...(notify ? { notify: true } : {}),
     };
     writeConsole(entry);
     broadcast(entry);
@@ -186,6 +200,7 @@ export function createEdgeLogger(
     info: (msg, ...rest) => emit('info', msg, rest),
     warn: (msg, ...rest) => emit('warn', msg, rest),
     error: (msg, ...rest) => emit('error', msg, rest),
+    notify: (msg, ...rest) => emit('info', msg, rest, true),
     async flush() {
       // Snapshot + clear so a flush during active logging doesn't spin.
       const inflight = pending.splice(0, pending.length);

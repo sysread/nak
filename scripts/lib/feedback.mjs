@@ -272,6 +272,67 @@ export function buildReplySql(reportId, body) {
   );
 }
 
+/** The .mjs mirror of _shared/feedback-log.ts's feedbackLogMessage -
+ * the script lib cannot import TS, so this copy is pinned for parity
+ * by tests/feedback-script.test.ts. */
+export function feedbackLogMessage(event) {
+  const short = String(event.report_id ?? '').slice(0, 8);
+  if (event.event === 'status_change') {
+    return `report ${short}: ${event.from_status} -> ${event.to_status}`;
+  }
+  return `${event.author} replied on report ${short}`;
+}
+
+/**
+ * The desk's drawer-notification emit: the same feedback log event
+ * the edge tool publishes (report bc314e8f), mirrored into SQL
+ * because the desk writes through the Management API / psql, not
+ * the venice function - it has no service key for the broadcast
+ * HTTP endpoint. realtime.send (the Realtime extension's DB-side
+ * broadcast) publishes to the user's logs:<user_id> private topic;
+ * the user_id resolves from the report row inside the DO block, so
+ * the caller needs nothing but the report id.
+ *
+ * The DO block's exception handler makes the notify best-effort by
+ * construction: a missing realtime.send or a transient error must
+ * never fail a status write that already landed. NOTE the argument
+ * order: this stack's realtime.send is (payload, event, topic,
+ * private) - payload FIRST. A topic-first call matches NO overload
+ * and the DO block would swallow the mismatch silently; the desk-lib
+ * test pins the payload-first order for exactly that reason.
+ */
+export function buildNotifySql(reportId, event, message) {
+  if (!validateUuid(reportId)) {
+    throw new Error(`not a valid report id: ${reportId}`);
+  }
+  const safeMessage = escapeSqlString(message);
+  // JSON.stringify output inside a single-quoted SQL string: only
+  // single quotes need doubling (standard_conforming_strings is on,
+  // so backslashes pass through literally, as JSON intends).
+  const payload = JSON.stringify(event).replace(/'/g, "''");
+  return (
+    `do $$ begin\n` +
+    `  perform realtime.send(\n` +
+    `    jsonb_build_object(\n` +
+    `      'timestamp', (extract(epoch from clock_timestamp()) * 1000)::bigint,\n` +
+    `      'level', 'info',\n` +
+    `      'source', 'feedback',\n` +
+    `      'message', '${safeMessage}',\n` +
+    `      'notify', true,\n` +
+    `      'details', jsonb_build_array(jsonb_build_object(` +
+    `'kind', 'json', 'value', '${payload}'::jsonb))\n` +
+    `    ),\n` +
+    `    'nak-log',\n` +
+    `    'logs:' || (select user_id from public.feedback_reports ` +
+    `where id = '${escapeSqlString(reportId)}'),\n` +
+    `    true\n` +
+    `  );\n` +
+    `exception when others then\n` +
+    `  null; -- best-effort: the desk write already landed\n` +
+    `end $$;`
+  );
+}
+
 /** Parse psql -At output (dev-sql --tuples): one row per line,
  * pipe-separated, mapped onto `columns` positionally. The LAST
  * column absorbs every remaining part, so a pipe inside that

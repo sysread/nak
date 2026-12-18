@@ -12,6 +12,13 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ToolContext } from '../venice/performToolCall.ts';
 import { feedbackTool } from '../venice/tools/feedback.ts';
 import { dispatchFeedbackOp } from '../venice/tools/feedback-ops.ts';
+import {
+  FEEDBACK_LOG_SOURCE,
+  feedbackLogMessage,
+  feedbackReplyEvent,
+  feedbackStatusChangeEvent,
+  isNotifyWorthy,
+} from '../_shared/feedback-log.ts';
 
 interface ChainRecord {
   table: string;
@@ -1000,7 +1007,6 @@ Deno.test('get returns the report with its replies, oldest first', async () => {
   assertEquals(repliesChain.eqFilters, [['report_id', 'r-1']]);
   assertEquals(repliesChain.orderArgs, [['created_at', { ascending: true }]]);
 });
-
 // --- the wire budget -------------------------------------------------
 
 // The budget pin lives in the VITEST island (tests/feedback-ui.test.ts),
@@ -1008,3 +1014,125 @@ Deno.test('get returns the report with its replies, oldest first', async () => {
 // the browser schema's extensionless `../feedback` import is not
 // Deno-resolvable - the math schema's Deno budget test only works
 // because that schema is deliberately dual-runtime.
+
+// --- the log-event contract (report bc314e8f) ------------------------
+// State-changing ops publish a structured event onto the user's
+// logs:<userId> channel (createEdgeLogger, source 'feedback'); the
+// browser classifier turns it into an OS notification. Creation is
+// deliberately NOT an event (the reporter is right there).
+
+Deno.test('event builders: status_change shape and drawer message', () => {
+  const event = feedbackStatusChangeEvent(
+    'a1b2c3d4-1111-2222-3333-444444444444',
+    'open',
+    'wontfix',
+    'moot',
+    'account',
+  );
+  assertEquals(event, {
+    event: 'status_change',
+    report_id: 'a1b2c3d4-1111-2222-3333-444444444444',
+    from_status: 'open',
+    to_status: 'wontfix',
+    note: 'moot',
+    actor: 'account',
+  });
+  assertEquals(feedbackLogMessage(event), 'report a1b2c3d4: open -> wontfix');
+  assertEquals(FEEDBACK_LOG_SOURCE, 'feedback');
+});
+
+Deno.test('event builders: reply shape and drawer message', () => {
+  const event = feedbackReplyEvent(
+    'a1b2c3d4-1111-2222-3333-444444444444',
+    'desk',
+    'confirmed fixed',
+  );
+  assertEquals(event, {
+    event: 'reply',
+    report_id: 'a1b2c3d4-1111-2222-3333-444444444444',
+    author: 'desk',
+    body: 'confirmed fixed',
+  });
+  assertEquals(feedbackLogMessage(event), 'desk replied on report a1b2c3d4');
+});
+
+Deno.test('isNotifyWorthy (the emit-site decision): status changes always; replies only non-self', () => {
+  // Any actor's status change is notify-worthy: the desk picking a
+  // report up is news even though Jeff could have typed it himself.
+  assert(
+    isNotifyWorthy(
+      feedbackStatusChangeEvent('r-1', 'open', 'in_progress', '', 'desk'),
+    ),
+  );
+  assert(
+    isNotifyWorthy(
+      feedbackStatusChangeEvent('r-1', 'open', 'done', '', 'account'),
+    ),
+  );
+  // Replies: 'desk' is out-of-band (notifies); 'nak' happens in
+  // Jeff's own conversation and 'human' is typed by him in the UI -
+  // both self, both drawer-only.
+  assert(isNotifyWorthy(feedbackReplyEvent('r-1', 'desk', 'x')));
+  assert(!isNotifyWorthy(feedbackReplyEvent('r-1', 'nak', 'x')));
+  assert(!isNotifyWorthy(feedbackReplyEvent('r-1', 'human', 'x')));
+});
+
+Deno.test('close emits the feedback log line on the user log channel', async () => {
+  const f = fake({
+    gateRow: ADMIN_ROW,
+    guardRow: { status: 'open' },
+    updateMaybeRow: { id: 'r-1', status: 'wontfix' },
+  });
+  const lines: unknown[][] = [];
+  const orig = console.log;
+  console.log = (...args: unknown[]) => lines.push(args);
+  try {
+    await feedbackTool.execute(
+      { op: 'close', report_id: 'r-1', resolution: 'wontfix', note: 'moot' },
+      f.ctx,
+    );
+  } finally {
+    console.log = orig;
+  }
+  assert(
+    lines.some((args) =>
+      args[0] === '[feedback]' &&
+      args[1] === 'report r-1: open -> wontfix'
+    ),
+    `expected a [feedback] emit, got ${JSON.stringify(lines)}`,
+  );
+});
+
+Deno.test('reply emits the feedback log line naming the author', async () => {
+  const f = fake({ gateRow: ADMIN_ROW, maybeRow: { id: 'r-1' } });
+  const lines: unknown[][] = [];
+  const orig = console.log;
+  console.log = (...args: unknown[]) => lines.push(args);
+  try {
+    await feedbackTool.execute(
+      { op: 'reply', report_id: 'r-1', body: 'still broken' },
+      f.ctx,
+    );
+  } finally {
+    console.log = orig;
+  }
+  assert(
+    lines.some((args) =>
+      args[0] === '[feedback]' && args[1] === 'nak replied on report r-1'
+    ),
+    `expected a [feedback] emit, got ${JSON.stringify(lines)}`,
+  );
+});
+
+Deno.test('read ops (list) emit nothing', async () => {
+  const f = fake({ gateRow: ADMIN_ROW, listRows: [] });
+  const lines: unknown[][] = [];
+  const orig = console.log;
+  console.log = (...args: unknown[]) => lines.push(args);
+  try {
+    await feedbackTool.execute({ op: 'list' }, f.ctx);
+  } finally {
+    console.log = orig;
+  }
+  assertEquals(lines.length, 0);
+});

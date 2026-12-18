@@ -87,3 +87,27 @@ Deno.test('createEdgeLogger serializes an Error detail as the error tag', async 
   assertEquals(detail.kind, 'error');
   assertEquals(detail.message, 'nope');
 });
+
+Deno.test('notify() emits at info carrying the notify flag on the wire', async () => {
+  const bodies: BroadcastBody[] = [];
+  const fakeFetch = ((_url: string | URL | Request, init?: RequestInit) => {
+    bodies.push(JSON.parse(String(init?.body ?? '{}')) as BroadcastBody);
+    return Promise.resolve(new Response('{}'));
+  }) as typeof fetch;
+  const log = createEdgeLogger('u', 'feedback', {
+    fetchImpl: fakeFetch,
+    supabaseUrl: 'https://x.co',
+    serviceKey: 'k',
+  });
+  log.notify('desk replied on report a1b2c3d4', {
+    event: 'reply',
+    report_id: 'r-1',
+    author: 'desk',
+    body: 'fixed',
+  });
+  await log.flush();
+  assertEquals(bodies.length, 1);
+  const payload = bodies[0].messages[0].payload as Record<string, unknown>;
+  assertEquals(payload.level, 'info');
+  assertEquals(payload.notify, true);
+});

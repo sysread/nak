@@ -63,6 +63,7 @@ function makePublisher(events: Record<string, unknown>[]): BroadcastPublisher {
       events.push(e);
       return Promise.resolve();
     },
+    notify: () => {},
     flush: () => Promise.resolve(),
     dispose: () => {},
     currentTier: () => 0,

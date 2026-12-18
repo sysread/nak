@@ -80,6 +80,7 @@ const noopLog = {
   info: () => {},
   warn: () => {},
   error: () => {},
+  notify: () => {},
   flush: () => Promise.resolve(),
 };
 

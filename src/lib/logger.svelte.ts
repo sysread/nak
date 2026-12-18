@@ -110,6 +110,10 @@ export interface LogEntry {
    *  `log.warn('poll failed', err, { attempt: 2 })`. The renderer
    *  hides these behind an expand caret when non-empty. */
   details: unknown[];
+  /** Notify marker (edge wire: SerializableLogEntry.notify) - set by
+   *  the EMIT site. Ingest fires the OS-notification surface for it
+   *  and the cap rotation below never evicts it. */
+  notify?: true;
 }
 
 export interface Logger {
@@ -118,6 +122,13 @@ export interface Logger {
   info(message: string, ...details: unknown[]): void;
   warn(message: string, ...details: unknown[]): void;
   error(message: string, ...details: unknown[]): void;
+  /** Emit at info with the notify marker: the ingest fires the OS
+   *  notification surface for this entry (gated on the notify
+   *  preference inside the surface) and the entry is exempt from
+   *  the ring buffer's cap rotation. Call only from a terminal-event
+   *  handler or emit site that has DECIDED the event is worth the
+   *  user's attention - never as a side effect of ordinary logging. */
+  notify(message: string, ...details: unknown[]): void;
 }
 
 // Drawer wire format, shared with the edge logger via
@@ -163,8 +174,50 @@ const drawerState = $state<DrawerState>({ open: false });
 
 let nextId = 1;
 
-function pushEntry(partial: Omit<LogEntry, 'id'>): void {
+/**
+ * Which buffer entry the cap rotation drops next: the OLDEST entry
+ * that is NOT notify-flagged. A notify-flagged entry is exempt - a
+ * lossy diagnostic channel must not eat notifications (and the
+ * notification itself already fired at ingest; this protects the
+ * drawer's record). Returns null when every entry is flagged: the
+ * buffer then holds over cap rather than dropping one.
+ * Exported for the cap-invariant tests (edge-log-ingress.test.ts).
+ */
+export function evictionIndex(
+  entries: { notify?: true }[],
+): number | null {
+  const idx = entries.findIndex((e) => !e.notify);
+  return idx === -1 ? null : idx;
+}
+
+// The notify-ingest hook: set by the Chat screen's subscription
+// effect (it owns the route context: the active thread + navigation).
+// The logger calls it SYNCHRONOUSLY at ingest for notify-flagged
+// entries - the notification fires the moment the entry arrives,
+// never deferred to the drawer's render cycle. The routing decision
+// itself lives in $lib/ui/notify-route.ts (pure, unit-tested).
+type NotifyIngestHandler = (entry: LogEntry) => void;
+let notifyIngestHandler: NotifyIngestHandler | null = null;
+
+export function onNotifyIngest(handler: NotifyIngestHandler | null): void {
+  notifyIngestHandler = handler;
+}
+
+/**
+ * THE one ingest path: every entry - local emit, worker relay, edge
+ * broadcast, notify emit - lands here. Builds the buffer row, feeds
+ * the ring buffer, and fires the notify-ingest handler at INGEST for
+ * notify-flagged entries.
+ */
+function ingest(partial: Omit<LogEntry, 'id'>): void {
   const entry: LogEntry = { ...partial, id: nextId++ };
+  pushEntry(entry);
+  if (entry.notify && notifyIngestHandler) {
+    notifyIngestHandler(entry);
+  }
+}
+
+function pushEntry(entry: LogEntry): void {
   // Logging must be inert with respect to the reactive graph. A log
   // call can land synchronously inside an $effect body - the
   // offline-cache session-live effect logs on mount, for one - and the
@@ -178,10 +231,14 @@ function pushEntry(partial: Omit<LogEntry, 'id'>): void {
   // pin), but no ambient effect gets subscribed to the buffer.
   untrack(() => {
     state.entries.push(entry);
-    if (state.entries.length > MAX_ENTRIES) {
-      // Drop the oldest N rather than clearing the whole array - the
-      // drawer's scroll position stays meaningful across a long burst.
-      state.entries.splice(0, state.entries.length - MAX_ENTRIES);
+    while (state.entries.length > MAX_ENTRIES) {
+      // Drop the oldest non-notify entry (the notify exemption is
+      // evictionIndex's contract) rather than clearing the whole
+      // array - the drawer's scroll position stays meaningful across
+      // a long burst.
+      const drop = evictionIndex(state.entries);
+      if (drop === null) break;
+      state.entries.splice(drop, 1);
     }
   });
 }
@@ -238,7 +295,7 @@ function emit(
   details: unknown[]
 ): void {
   writeConsole(level, source, message, details);
-  pushEntry({ timestamp: Date.now(), level, source, message, details });
+  ingest({ timestamp: Date.now(), level, source, message, details });
 }
 
 /**
@@ -257,6 +314,15 @@ export function createLogger(source: string): Logger {
     info: (msg, ...rest) => emit('info', source, msg, rest),
     warn: (msg, ...rest) => emit('warn', source, msg, rest),
     error: (msg, ...rest) => emit('error', source, msg, rest),
+    notify: (msg, ...rest) =>
+      ingest({
+        timestamp: Date.now(),
+        level: 'info',
+        source,
+        message: msg,
+        details: rest,
+        notify: true,
+      }),
   };
 }
 
@@ -266,12 +332,13 @@ export function createLogger(source: string): Logger {
 // the origin already logged to its own console, and re-emitting would
 // double-print.
 function appendSerialized(entry: SerializableLogEntry): void {
-  pushEntry({
+  ingest({
     timestamp: entry.timestamp,
     level: entry.level,
     source: entry.source,
     message: entry.message,
     details: entry.details.map(fromSerializableDetail),
+    ...(entry.notify ? { notify: true } : {}),
   });
 }
 

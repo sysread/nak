@@ -63,6 +63,19 @@ closed), it tells you plainly instead of leaving reports to sit.
 When the desk IS working a report, the report shows it (claimed,
 with an expiry - a dead desk's claim expires on its own).
 
+## Notifications
+
+If you have [reply
+notifications](./chat.md#reply-notifications) enabled in Settings
+(and this device has permission), Nak nudges you when a report
+moves without you: when its status changes (the desk picks it up,
+marks it done), and when the desk replies on its thread. Replies
+you witnessed yourself - Nak answering in your own conversation,
+or a note you typed in the Feedback screen - don't notify; neither
+does the moment a report is filed. Every feedback update also
+lands in the log drawer, tagged `feedback`, whether or not the
+popup fired.
+
 ## The Feedback screen
 
 The drawer's Feedback tab is the administrator's window on the
