@@ -15,15 +15,14 @@ it wakes a session when the queue has news. Watch this command
     bash -lc 'cd <main-checkout> && direnv exec . mise run feedback poll'
 
 `poll` exits 0 when a new open/in_progress report OR any new reply
-exists since the watermark (exits 1 otherwise). The one-shot
-watcher cannot go up while news is pending - poll would fire
-immediately on the stale news. `mise run feedback arm` is the one
-verb for that dance: it acks (stamps the watermark), confirms the
-poll now reads quiet, and prints the queue state; register the
-watcher right after. On the notification, run the desk loop below
-and finish with `arm` again (or `ack`) to stamp the watermark. One
-watcher at a time; the queue state lives in .gitignored
-.nak/feedback-poll.json.
+exists since the watermark (exits 1 otherwise, 3 on error).
+Register with `repeat: true` (thatch 0.5.x): the watcher fires on
+EVERY watched exit - news wakes the desk, and the exit-3 terminal
+failures fire too, so a dead poll screams instead of sitting
+silent. The watermark still advances (`arm`, or `ack` after the
+loop) so repeat-fires only carry genuinely unseen news; cancel the
+watcher when the desk closes for the day. The queue state lives
+in .gitignored .nak/feedback-poll.json.
 
 ## The loop
 
