@@ -18949,13 +18949,16 @@ create index if not exists feedback_report_replies_report_created_idx
 alter table public.feedback_report_replies enable row level security;
 
 -- The three-author vocabulary (the messages_role_check pattern):
--- backfill the v1 name ('assistant' -> 'nak' - same writer, renamed
--- when the UI joined), then swap the constraint. Both statements are
--- idempotent (the update matches zero rows on re-runs; the drop +
--- re-add converges).
-update public.feedback_report_replies set author = 'nak' where author = 'assistant';
+-- drop the OLD check FIRST (it forbids 'nak', so the backfill under
+-- it dies with 23514 and rolls back the whole schema apply - the
+-- 2026-12-18 deploy failure), then backfill the v1 name
+-- ('assistant' -> 'nak' - same writer, renamed when the UI joined),
+-- then attach the new check. All three statements are idempotent
+-- (the update matches zero rows on re-runs; the drop + re-add
+-- converges).
 alter table public.feedback_report_replies
   drop constraint if exists feedback_report_replies_author_check;
+update public.feedback_report_replies set author = 'nak' where author = 'assistant';
 alter table public.feedback_report_replies
   add constraint feedback_report_replies_author_check
   check (author in ('human', 'nak', 'desk'));
