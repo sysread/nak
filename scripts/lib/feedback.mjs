@@ -433,6 +433,40 @@ export function isNewerThanWatermark(latestIso, watermarkIso) {
   return latest > seen;
 }
 
+/** The desk's READ receipt stamp (the read-receipt feature): one
+ * watermark per report, advanced to now() by every desk-side read of
+ * that report. The UI derives per-message "Seen by desk" markers
+ * from it (message created_at <= desk_seen_at), so ONE write per
+ * read covers the whole thread - and a message filed after the stamp
+ * correctly shows nothing until the desk reads again. The touch
+ * trigger bumps updated_at on this write: the desk did touch the
+ * row. */
+export function buildDeskSeenSql(id) {
+  if (!validateUuid(id)) throw new Error(`not a valid report id: ${id}`);
+  return (
+    `update public.feedback_reports ` +
+    `set desk_seen_at = now() ` +
+    `where id = '${escapeSqlString(id)}';`
+  );
+}
+
+/** The ack/arm stamp: the desk asserts it has seen the queue's news,
+ * so every report whose latest activity - its own created_at, its
+ * replies', or its transitions' - is newer than its watermark gets
+ * stamped. Rows already read past stay untouched, so updated_at is
+ * not churned across the whole queue on every ack. */
+export function buildDeskSeenNewsSql() {
+  return (
+    `update public.feedback_reports r ` +
+    `set desk_seen_at = now() ` +
+    `where greatest(` +
+    `r.created_at, ` +
+    `(select coalesce(max(cr.created_at), '-infinity'::timestamptz) from public.feedback_report_replies cr where cr.report_id = r.id), ` +
+    `(select coalesce(max(tr.created_at), '-infinity'::timestamptz) from public.feedback_status_transitions tr where tr.report_id = r.id)` +
+    `) > coalesce(r.desk_seen_at, '-infinity'::timestamptz);`
+  );
+}
+
 /** Split one shell-rendered word list back into words. mise hands a
  * variadic positional over as a SINGLE env var whose value is the
  * words joined with spaces, quoting any word that needs it and

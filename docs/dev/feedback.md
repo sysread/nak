@@ -89,13 +89,16 @@ and read; the family accounts get the tool declared on the wire
   (unseeded allowlist -> "run admin-grant"; non-member ->
   administrator-only).
 - **`mise run feedback`** - the desk: `list [--all]`, `next` (the
-  oldest open report with its full reply thread), `get <id>`,
-  `search <phrase>`, `reply <id> <text>`, `set <id> <status>
-  [--note] [--expected]`, `poll` / `ack` (the thatch-watcher
-  condition pair: poll exits 0 on news since the watermark; ack
-  stamps it), and `arm` (ack + confirm quiet in one verb - the
-  watermark stamps, the poll condition is verified to read quiet,
-  and the queue state prints; register the watcher right after).
+  oldest open report with its full reply thread), `get <id>` (one
+  report - body AND reply thread), `search <phrase>`, `reply <id>
+  <text>`, `set <id> <status> [--note] [--expected]`, `poll` /
+  `ack` (the thatch-watcher condition pair: poll exits 0 on news
+  since the watermark; ack stamps it), and `arm` (ack + confirm
+  quiet in one verb - the watermark stamps, the poll condition is
+  verified to read quiet, and the queue state prints; register the
+  watcher right after). The desk's reads stamp the report's
+  `desk_seen_at` receipt (get/next per report; ack/arm for every
+  report with unseen activity) - the UI's "Seen by desk" markers.
   Ids accept the full uuid or a hex PREFIX (the short id list
   prints): exactly one match proceeds, several list and bail, none
   bails not-found. `--help` renders the task's usage spec (through
@@ -122,12 +125,38 @@ and read; the family accounts get the tool declared on the wire
   nak - the writer identity), the desk-claim pair
   (`desk_claim_holder` text null, `desk_claim_expires`
   timestamptz null - the claim-RPC pattern's columns and TTL
-  without the RPC), timestamps. Indexes:
+  without the RPC), `desk_seen_at` (timestamptz null - the desk's
+  read-receipt watermark, below), timestamps. Indexes:
   `(status, created_at desc)` partial where status in
   (open, in_progress) - the desk poll, no user_id (the desk sees
   the whole queue); `(user_id, created_at desc)` - the tool's
   list; `(desk_claim_holder)` partial where non-null - the claim
   lookup.
+- **`desk_seen_at` - the read-receipt watermark** (feature
+  4dc3ef40). ONE nullable timestamptz on the report, advanced to
+  now() by every desk-side read; the UI derives per-message
+  "Seen by desk" markers from it (message `created_at <=
+  desk_seen_at`). Design (b) of the two shapes the feature brief
+  outlined - chosen over (a), a per-reply `read_at` column stamped
+  in bulk at desk-read time: a bulk stamp writes N reply rows to
+  encode one fact (all stamps in one pass are identical), needs a
+  column on the replies table, and its information is fully
+  derivable from one watermark. One column, one write per read,
+  idempotent, monotone (reads only move it forward), and the
+  derived rendering means a message filed after the stamp shows no
+  marker until the desk reads again - the honest state.
+  **Authority: the stamp is a DESK-side write** - the CLI's
+  get/next (per-report) and ack/arm (every report with unseen
+  activity), plus the ops module's get op; the browser's /feedback
+  route opts out (`stampDeskSeen: false`) because the panel's own
+  detail loads and quiet refetches are the reporter reading, and
+  stamping them would forge receipts. The browser renders the
+  marker (`deskSeenMarker` in src/lib/ui/feedback.ts) and never
+  writes the column - the authority line stays intact. The stamp
+  update rides the touch trigger, so a desk read refreshes
+  `updated_at` too; `updated_at` means "last write OR desk read",
+  and the desk stamp creates no poll news (the news expression
+  reads created_at columns only).
 - **`feedback_report_replies`**: `id`, `report_id` (FK
   feedback_reports on delete cascade), `user_id` (the report
   owner's, selected from the report row so a foreign insert lands
@@ -181,6 +210,13 @@ and read; the family accounts get the tool declared on the wire
   death); a live foreign claim blocks the desk's write; the
   reporter's account is never claim-blocked; the read paths show
   claimed-by + expiry.
+- **The read receipt**: a desk-side read of a report advances its
+  `desk_seen_at` watermark (see Data model), and the UI renders
+  "Seen by desk" on thread messages at or before it. The CLI's
+  `get` prints the reply thread for the same reason it stamps: the
+  desk otherwise had no CLI path to a CLOSED report's thread at
+  all (next only reads the oldest open report) - the exact thread
+  a read receipt on Jeff's closed-thread reply asks about.
 - **The never-gate-the-wire application**: the tool is declared
   for every account; the refusal is dispatch-time with an honest
   error result. Withholding the tool for non-admins would trade a

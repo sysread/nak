@@ -50,6 +50,7 @@
   import {
     actorLabel,
     authorLabel,
+    deskSeenMarker,
     feedbackActionNotice,
     feedbackAttachmentFileError,
     feedbackFileFormError,
@@ -554,6 +555,7 @@
       {@const r = feedbackStore.detail.report}
       {@const replies = feedbackStore.detail.replies}
       {@const transitions = feedbackStore.detail.transitions}
+      {@const reportSeen = deskSeenMarker(r.created_at, r.desk_seen_at)}
       <article class="feedback-card" data-feedback-id={r.id}>
         <div class="feedback-detail-top">
           <!-- Mobile-only (the sidebar covers desktop): the route-driven
@@ -573,6 +575,9 @@
             >{statusChipLabel(r.status)}</span>
           {/if}
           <span class="subtle">filed {filedDateLabel(r.created_at)}</span>
+          {#if reportSeen}
+            <span class="subtle feedback-seen">{reportSeen}</span>
+          {/if}
           {#if r.tool_name}
             <span class="subtle">about {r.tool_name}</span>
           {/if}
@@ -707,10 +712,14 @@
           <p class="subtle">No replies yet.</p>
         {:else}
           {#each replies as reply, i (reply.id)}
+            {@const seen = deskSeenMarker(reply.created_at, r.desk_seen_at)}
             <div class="feedback-reply" data-reply-id={reply.id}>
               <div class="feedback-reply-meta">
                 <span class="feedback-reply-author">{authorLabel(reply.author)}</span>
                 <span class="subtle">{threadStampLabel(replies, i)}</span>
+                {#if seen}
+                  <span class="subtle feedback-seen">{seen}</span>
+                {/if}
               </div>
               <div class="feedback-reply-body">
               <Markdown content={reply.body} />
@@ -894,6 +903,11 @@
     display: flex;
     gap: 0.5rem;
     align-items: baseline;
+  }
+  /* The desk's read receipt: same tabular numerals as the other
+     stamps so the columns align when a meta line wraps. */
+  .feedback-seen {
+    font-variant-numeric: tabular-nums;
   }
   .feedback-reply-author {
     font-weight: 600;

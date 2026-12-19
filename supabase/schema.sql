@@ -19386,6 +19386,21 @@ create index if not exists feedback_reports_claimed_idx
 alter table public.feedback_reports
   add column if not exists attachment_path text;
 
+-- The desk's READ receipt (the read-receipt watermark, feature
+-- 4dc3ef40): ONE timestamptz per report, advanced to now() by every
+-- desk-side read - the CLI's get/next/ack/arm and the ops module's
+-- get op (the /feedback REST route opts out: the browser only READS
+-- the receipt, since the panel's own loads and quiet refetches are
+-- the reporter reading, and stamping them would forge the desk's
+-- receipt). The UI derives per-message "Seen by desk" markers from
+-- it (message created_at <= desk_seen_at), so one write per read
+-- serves every message on the thread - the per-reply read_at
+-- alternative would bulk-stamp N reply rows to encode the same
+-- single fact. Nullable on purpose: no desk read yet = no marker
+-- (honest absence, the feedback_desk_last_seen posture).
+alter table public.feedback_reports
+  add column if not exists desk_seen_at timestamptz;
+
 -- The attachment GC's anti-join probes this column per bucket object;
 -- keep it index-probable (the wiki_record_files_storage_path_idx
 -- rationale).

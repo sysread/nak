@@ -33,6 +33,7 @@ function report(id: string, overrides: Record<string, unknown> = {}) {
     thread_id: null,
     status: 'open',
     status_note: null,
+    desk_seen_at: null,
     created_at: '2026-12-17T00:00:00Z',
     updated_at: '2026-12-17T00:00:00Z',
     ...overrides,
@@ -164,6 +165,32 @@ describe('loadFeedbackReport', () => {
     await loadFeedbackReport(supabase, 'a');
     expect(feedbackStore.detailState).toBe('error');
     expect(feedbackStore.detailError).toContain('boom');
+  });
+
+  it('carries the desk_seen_at watermark through to the detail row', async () => {
+    // The store is a passthrough (whole-row upserts, no field
+    // picking) - the receipt rides the coercion into the detail the
+    // panel renders markers from. Absence coerces to null.
+    const supabase = fakeSupabase(() => ({
+      found: true,
+      report: report('a', { desk_seen_at: '2026-12-17T10:05:00Z' }),
+      replies: [],
+      transitions: [],
+    }));
+    await loadFeedbackReport(supabase, 'a');
+    expect(
+      feedbackStore.detail?.found && feedbackStore.detail.report.desk_seen_at
+    ).toBe('2026-12-17T10:05:00Z');
+    const bare = fakeSupabase(() => ({
+      found: true,
+      report: report('b'),
+      replies: [],
+      transitions: [],
+    }));
+    await loadFeedbackReport(bare, 'b');
+    expect(
+      feedbackStore.detail?.found && feedbackStore.detail.report.desk_seen_at
+    ).toBeNull();
   });
 });
 

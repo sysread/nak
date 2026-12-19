@@ -14,7 +14,10 @@
  * `tool_name` / `thread_id` are nullable provenance: which tool the
  * report is about, which chat thread filed it. `attachment_path` is
  * the screenshot pointer into the private `feedback` bucket (null =
- * none); the UI mints its signed URL on demand.
+ * none); the UI mints its signed URL on demand. `desk_seen_at` is
+ * the desk's read-receipt watermark (null = never read): stamped by
+ * the desk-side reads only, read by the browser to derive the
+ * per-message "Seen by desk" markers.
  */
 export interface FeedbackReport {
   id: string;
@@ -26,6 +29,7 @@ export interface FeedbackReport {
   thread_id: string | null;
   status: string;
   status_note: string | null;
+  desk_seen_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -109,6 +113,7 @@ export function coerceFeedbackReport(
     thread_id: asNullableString(raw.thread_id),
     status: asString(raw.status),
     status_note: asNullableString(raw.status_note),
+    desk_seen_at: asNullableString(raw.desk_seen_at),
     created_at: asString(raw.created_at),
     updated_at: asString(raw.updated_at),
   };

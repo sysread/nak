@@ -89,10 +89,13 @@ import {
 
 // Reports are read back whole (title, body, and the desk-owned
 // status fields): the read-back path is the point of the feature.
+// desk_seen_at is the read-receipt watermark the UI derives markers
+// from - it is read on every surface but stamped only per the
+// option contract below.
 const REPORT_FULL_SELECT =
   'id, kind, title, body, tool_name, attachment_path, thread_id, status, ' +
-  'status_note, desk_claim_holder, desk_claim_expires, filed_by, ' +
-  'created_at, updated_at';
+  'status_note, desk_seen_at, desk_claim_holder, desk_claim_expires, ' +
+  'filed_by, created_at, updated_at';
 
 export const VALID_OPS = [
   'report',
@@ -115,6 +118,7 @@ export interface ReportRow {
   thread_id: string | null;
   status: string;
   status_note: string | null;
+  desk_seen_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -408,7 +412,8 @@ export async function listOp(
 
 export async function getOp(
   args: Record<string, unknown>,
-  ctx: ToolContext
+  ctx: ToolContext,
+  options?: FeedbackOpOptions
 ): Promise<unknown> {
   const id = strArg(args.id);
   const errs = new ArgErrors();
@@ -447,6 +452,26 @@ export async function getOp(
     .order('created_at', { ascending: false });
   if (trErr) {
     throw new Error(`feedback transitions read failed: ${trErr.message}`);
+  }
+  // The desk-seen receipt (the read-receipt watermark): the read
+  // landed whole, so the watermark advances to now() - every thread
+  // message up to this moment reads as "seen by desk". Best-effort:
+  // the reads already succeeded; a failed stamp re-reads (and
+  // re-stamps) on the next get. The UI route opts out - see the
+  // option's contract.
+  if (options?.stampDeskSeen !== false) {
+    try {
+      const { error: stampErr } = await ctx.adminClient
+        .from('feedback_reports')
+        .update({ desk_seen_at: new Date().toISOString() })
+        .eq('user_id', ctx.userId)
+        .eq('id', id);
+      if (stampErr) {
+        console.warn('feedback desk-seen stamp failed:', stampErr.message);
+      }
+    } catch (err) {
+      console.warn('feedback desk-seen stamp failed:', err);
+    }
   }
   return {
     found: true,
@@ -588,6 +613,18 @@ export interface FeedbackOpOptions {
    * tool leaves it false: the close already happened in the
    * conversation, in front of the reporter. */
   postReply?: boolean;
+  /**
+   * Whether op=get advances the desk-seen receipt (the read-receipt
+   * watermark on the report). Defaults to true - "a read is a read"
+   * for desk-side surfaces (the chat tool; any future dispatch
+   * through this module). The /feedback REST route opts OUT: the
+   * browser's detail loads and quiet refetches are the REPORTER
+   * reading their own thread, run automatically by the panel's
+   * machinery - stamping them would forge "Seen by desk" receipts
+   * the moment Jeff opens the panel, the exact confusion the
+   * receipt exists to remove.
+   */
+  stampDeskSeen?: boolean;
 }
 
 async function replyOp(
@@ -773,7 +810,7 @@ export async function dispatchFeedbackOp(
     case 'list':
       return listOp(args, ctx);
     case 'get':
-      return getOp(args, ctx);
+      return getOp(args, ctx, options);
     case 'search':
       return searchOp(args, ctx);
     case 'reply':

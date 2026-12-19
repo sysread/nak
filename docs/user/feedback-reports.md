@@ -45,6 +45,13 @@ replies when it reads reports back, so in a later conversation you
 can ask "did anything come of that idea I had?" and it can check
 the queue.
 
+Every desk read leaves a receipt: once the desk has read a report,
+its thread messages show a small **Seen by desk** stamp - the time
+of the desk's last read. A message you filed after the desk's last
+read shows no stamp until the desk reads the thread again. A
+missing stamp means exactly that - not read yet; it never means
+your message was lost.
+
 The full loop can run without leaving Nak: when the desk fixes a
 bug it tells you on the thread, and if you reply "have it merged,
 please" that reply IS the sign-off - the desk merges and posts the
@@ -89,6 +96,8 @@ carries a small accent dot on its row until you open it.
 Opening a report shows the full body, the
 reply thread, and the status history; on a phone, a "Back to
 reports" button at the top of the report returns to the list.
+Each thread message the desk has read carries its **Seen by desk**
+receipt.
 
 Report bodies and replies render as markdown (headings, lists,
 code blocks), and the page scrolls - the whole thread is reachable

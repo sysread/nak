@@ -964,6 +964,10 @@ async function handleFeedback(req: Request): Promise<Response> {
       // The thread is the reporter's status channel: a close/reopen
       // typed in the UI posts its note as a visible reply.
       postReply: true,
+      // The browser only READS the desk-seen receipt: the panel's
+      // detail loads and quiet refetches are the reporter reading,
+      // not desk reads - stamping them would forge the receipt.
+      stampDeskSeen: false,
     });
     return json(result);
   } catch (err) {

@@ -70,6 +70,9 @@ interface StubConfig {
   // Storage failure injection for the copy path.
   downloadError?: string | null;
   uploadError?: string | null;
+  // UPDATE failure injection: an update chain resolving this error
+  // drives the best-effort paths (the desk-seen receipt stamp).
+  updateError?: string | null;
 }
 
 interface Fake {
@@ -207,6 +210,12 @@ function fake(config: StubConfig = {}): Fake {
         // so the zero-row lost-race path is drivable); the guard and
         // get reads return guardRow/maybeRow.
         if (rec.updatePatch !== null) {
+          if (config.updateError) {
+            return Promise.resolve({
+              data: null,
+              error: { message: config.updateError },
+            });
+          }
           const v =
             'updateMaybeRow' in config
               ? config.updateMaybeRow
@@ -230,6 +239,14 @@ function fake(config: StubConfig = {}): Fake {
         res: (v: unknown) => unknown,
         rej?: (e: unknown) => unknown,
       ) => {
+        // An awaited update chain (the receipt stamp's terminator-less
+        // await) resolves error-first when the test injects a failure.
+        if (rec.updatePatch !== null && config.updateError) {
+          return Promise.resolve({
+            data: null,
+            error: { message: config.updateError },
+          }).then(res, rej);
+        }
         let data: unknown[];
         if (table === 'feedback_report_replies') {
           data = config.repliesRows ?? [];
@@ -719,6 +736,84 @@ Deno.test('get scopes by user and reports an honest miss', async () => {
     ['id', 'r-9'],
   ]);
   assertEquals(out.found, false);
+  // A miss reads nothing, so nothing is stamped: no receipt chain.
+  assertEquals(f.chains.filter((c) => c.updatePatch !== null).length, 0);
+});
+
+Deno.test('get stamps the desk-seen receipt after the full read lands', async () => {
+  const f = fake({
+    gateRow: ADMIN_ROW,
+    maybeRow: { id: 'r-1', user_id: 'u-1' },
+    repliesRows: [],
+    transitionsRows: [],
+  });
+  await dispatchFeedbackOp({ op: 'get', id: 'r-1' }, f.ctx);
+  // The stamp is the LAST chain (the watermark may only advance once
+  // the report, replies, and transitions have all read back), scoped
+  // b-strict, carrying only desk_seen_at.
+  const rec = f.chains[f.chains.length - 1];
+  assertEquals(rec.table, 'feedback_reports');
+  assertEquals(Object.keys(rec.updatePatch ?? {}), ['desk_seen_at']);
+  assert(
+    typeof rec.updatePatch?.desk_seen_at === 'string' &&
+      !Number.isNaN(Date.parse(rec.updatePatch.desk_seen_at as string)),
+    'desk_seen_at must be a parseable timestamp',
+  );
+  assertEquals(rec.eqFilters, [
+    ['user_id', 'u-1'],
+    ['id', 'r-1'],
+  ]);
+});
+
+Deno.test('re-get re-stamps: the watermark advances on every read', async () => {
+  // "A read is a read": each get moves the receipt forward so a
+  // message filed between two reads is covered by the later one.
+  const f = fake({
+    gateRow: ADMIN_ROW,
+    maybeRow: { id: 'r-1', user_id: 'u-1' },
+    repliesRows: [],
+    transitionsRows: [],
+  });
+  await dispatchFeedbackOp({ op: 'get', id: 'r-1' }, f.ctx);
+  await dispatchFeedbackOp({ op: 'get', id: 'r-1' }, f.ctx);
+  const stamps = f.chains.filter(
+    (c) => c.updatePatch !== null && c.updatePatch.desk_seen_at !== undefined,
+  );
+  assertEquals(stamps.length, 2);
+});
+
+Deno.test("the UI route's get does not stamp (the reporter reads their own thread)", async () => {
+  // The browser's detail loads and quiet refetches run this same op;
+  // stamping them would forge "Seen by desk" receipts the moment
+  // Jeff opens the panel. Only desk-side reads advance the receipt.
+  const f = fake({
+    gateRow: ADMIN_ROW,
+    maybeRow: { id: 'r-1', user_id: 'u-1' },
+    repliesRows: [],
+    transitionsRows: [],
+  });
+  await dispatchFeedbackOp({ op: 'get', id: 'r-1' }, f.ctx, {
+    author: 'human',
+    postReply: true,
+    stampDeskSeen: false,
+  });
+  assertEquals(f.chains.filter((c) => c.updatePatch !== null).length, 0);
+});
+
+Deno.test('a failed receipt stamp does not fail the read', async () => {
+  // Best-effort by contract: the read already landed; the next read
+  // re-stamps. The chat tool passes no options - it stamps.
+  const f = fake({
+    gateRow: ADMIN_ROW,
+    maybeRow: { id: 'r-1', user_id: 'u-1' },
+    repliesRows: [],
+    transitionsRows: [],
+    updateError: 'receipt write refused',
+  });
+  const out = (await dispatchFeedbackOp({ op: 'get', id: 'r-1' }, f.ctx)) as {
+    found: boolean;
+  };
+  assertEquals(out.found, true);
 });
 
 // --- search ---------------------------------------------------------
@@ -756,21 +851,30 @@ Deno.test('search uses the quoted logic tree and no status filter', async () => 
 
 // --- status governance (the r5 authority) ---------------------------
 
-Deno.test('only close/reopen reach update; nothing reaches delete', async () => {
+Deno.test('only close/reopen reach a status update; nothing reaches delete', async () => {
   // The v1 "no op updates" tripwire became a WHO tripwire: report/
-  // list/get/search/reply never touch update; close/reopen do.
+  // list/search/reply never touch update; close/reopen do; get's ONE
+  // update is the desk-seen receipt (never a status write).
   const f = fake({
     gateRow: ADMIN_ROW,
     guardRow: { id: 'r-1', status: 'open' },
+    maybeRow: { id: 'r-1', user_id: 'u-1' },
     listRows: [],
   });
   await feedbackTool.execute({ op: 'report', kind: 'bug', title: 't', body: 'b' }, f.ctx);
   await feedbackTool.execute({ op: 'list' }, f.ctx);
-  await feedbackTool.execute({ op: 'get', id: 'r-1' }, f.ctx);
   await feedbackTool.execute({ op: 'search', query: 'q' }, f.ctx);
   await feedbackTool.execute({ op: 'reply', report_id: 'r-1', body: 'x' }, f.ctx);
   assertEquals(f.chains.filter((c) => c.updatePatch !== null).length, 0);
-  const updatesBefore = f.chains.filter((c) => c.updatePatch !== null).length;
+  await feedbackTool.execute({ op: 'get', id: 'r-1' }, f.ctx);
+  const receiptChains = f.chains.filter(
+    (c) => c.updatePatch !== null && c.updatePatch.desk_seen_at !== undefined,
+  );
+  assertEquals(receiptChains.length, 1);
+  // The receipt patch carries ONLY the watermark - never status.
+  assertEquals(Object.keys(receiptChains[0].updatePatch ?? {}), [
+    'desk_seen_at',
+  ]);
   await feedbackTool.execute(
     { op: 'close', report_id: 'r-1', resolution: 'done', note: 'shipped' },
     f.ctx,
@@ -781,7 +885,7 @@ Deno.test('only close/reopen reach update; nothing reaches delete', async () => 
   );
   assertEquals(
     f.chains.filter((c) => c.updatePatch !== null).length,
-    updatesBefore + 2,
+    receiptChains.length + 2,
   );
   for (const rec of f.chains) {
     assertEquals(rec.deleted, false);

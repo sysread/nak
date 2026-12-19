@@ -10,7 +10,7 @@
  *   mise run feedback                         list open + in_progress
  *   mise run feedback list --all              list every status
  *   mise run feedback next                    oldest open report + thread
- *   mise run feedback get <id>                one report, full body
+ *   mise run feedback get <id>                one report, body + thread
  *   mise run feedback search <phrase>         title/body ILIKE
  *   mise run feedback reply <id> <text>       desk-side thread reply
  *   mise run feedback set <id> <status> [--note "..."] [--expected <s>]
@@ -64,6 +64,8 @@ import { dirname, join } from 'node:path';
 import {
   ARM_COLUMNS,
   buildArmSql,
+  buildDeskSeenNewsSql,
+  buildDeskSeenSql,
   buildGetSql,
   buildHeartbeatSql,
   buildListSql,
@@ -250,6 +252,19 @@ function shortId(id) {
   return id.slice(0, 8);
 }
 
+/** The desk-seen receipt stamp (best-effort, the heartbeat's shape):
+ * a desk-side READ of a report is the receipt moment - the UI derives
+ * "Seen by desk" markers from the watermark, so a failed stamp must
+ * not fail the read; the next read re-stamps. */
+async function stampDeskSeen(sql, local) {
+  try {
+    if (local) await localQuery(sql);
+    else await runSql(await linkedRef(), sql);
+  } catch (err) {
+    warn(`desk-seen stamp skipped (best-effort): ${err?.message ?? err}`);
+  }
+}
+
 /** One line pair for a list row; a string so the ambiguous-prefix
  * bail can embed the same rendering. Rows Jeff filed from the web UI
  * carry a short [human] tag - the default (filed_by='nak', the chat
@@ -308,7 +323,10 @@ Usage: mise run feedback [op]
 Ops:
   list [--all]        List the queue (open + in_progress; --all adds done/wontfix)
   next                The oldest open report with its full reply thread
-  get <id>            One report, full body
+  get <id>            One report: body + reply thread. Every desk
+                      read (get/next/ack/arm) stamps the report's
+                      desk_seen_at receipt the UI renders as
+                      "Seen by desk"
   search <phrase>     Title/body search across ALL statuses (always search
                       before treating an idea as new)
   reply <id> <text>   Desk-side reply on the report's thread
@@ -509,8 +527,20 @@ async function main() {
     }
     step(1, 'Fetching report');
     const { id } = await resolveReportId(rawId, { local });
+    // get is the desk's full detail read: the report AND its reply
+    // thread (the model-side get returns replies too). The thread is
+    // load-bearing for the receipt: without it the desk had no CLI
+    // path to a CLOSED report's thread at all - the exact thread
+    // Jeff's read-receipts ask about - and a get-stamped receipt
+    // could claim a thread the desk never saw.
     if (local) {
-      console.log(await localQuery(buildGetSql(id)));
+      const out = await localQuery(buildGetSql(id));
+      console.log(out);
+      // The thread query needs the report id - the id is the report
+      // table's FIRST uuid column (select * order), same as next.
+      const m = out.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+      if (m) console.log(await localQuery(buildThreadSql(m[0])));
+      await stampDeskSeen(buildDeskSeenSql(id), local);
       return;
     }
     const rows = await linkedQuery(buildGetSql(id));
@@ -519,6 +549,8 @@ async function main() {
       bail(`No report with id ${id} - already deleted, or never existed.`);
     }
     printFull(row);
+    printThread(await linkedQuery(buildThreadSql(row.id)));
+    await stampDeskSeen(buildDeskSeenSql(id), local);
     return;
   }
 
@@ -572,6 +604,7 @@ async function main() {
       const m = out.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
       if (!m) return;
       console.log(await localQuery(buildThreadSql(m[0])));
+      await stampDeskSeen(buildDeskSeenSql(m[0]), local);
       return;
     }
     const rows = await linkedQuery(buildNextSql());
@@ -584,6 +617,7 @@ async function main() {
     }
     printFull(row);
     printThread(await linkedQuery(buildThreadSql(row.id)));
+    await stampDeskSeen(buildDeskSeenSql(row.id), local);
     return;
   }
 
@@ -676,6 +710,12 @@ async function main() {
       const latest = await queryNews(buildPollSql());
       await stampHeartbeat();
       await stampWatermark(latest);
+      // The receipt half of ack: the desk asserts it has seen the
+      // queue's news, so every report with unseen activity gets its
+      // desk_seen_at watermark advanced (the reads it skipped -
+      // e.g. news identified via list, which does not stamp - are
+      // covered by this assertion).
+      await stampDeskSeen(buildDeskSeenNewsSql(), local);
       ok(`Watermark stamped: ${latest ?? 'now'}.`);
       return;
     }
@@ -690,6 +730,8 @@ async function main() {
     const inProgress = Number(armRow?.in_progress_count ?? 0);
     await stampWatermark(latest);
     await stampHeartbeat();
+    // Same receipt half as ack: arming asserts the queue is handled.
+    await stampDeskSeen(buildDeskSeenNewsSql(), local);
     const confirmLatest = await queryNews(buildPollSql());
     if (isNewerThanWatermark(confirmLatest, latest ?? new Date().toISOString())) {
       warn(

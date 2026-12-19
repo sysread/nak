@@ -335,6 +335,34 @@ export function feedbackGovernFormError(
 }
 
 // ---------------------------------------------------------------
+// Desk read receipts (the desk_seen_at watermark)
+// ---------------------------------------------------------------
+
+/**
+ * The "Seen by desk" marker for one thread message, or null when the
+ * message does not qualify. The desk's read paths stamp ONE
+ * desk_seen_at watermark on the report (the schema's column comment
+ * has the design note); a message qualifies when its created_at is
+ * at or before that stamp. No stamp yet (the desk has never read the
+ * report - including every row filed before the column existed), an
+ * unparseable value, or a message newer than the stamp all render
+ * nothing: an absent receipt is the honest state, never a faked one.
+ * The stamp text reuses filedDateLabel's format so a marker reads
+ * like every other timestamp in the panel.
+ */
+export function deskSeenMarker(
+  messageCreatedAt: string,
+  deskSeenAt: string | null | undefined
+): string | null {
+  if (!deskSeenAt) return null;
+  const at = Date.parse(messageCreatedAt);
+  const seen = Date.parse(deskSeenAt);
+  if (Number.isNaN(at) || Number.isNaN(seen)) return null;
+  if (at > seen) return null;
+  return `Seen by desk ${filedDateLabel(deskSeenAt)}`;
+}
+
+// ---------------------------------------------------------------
 // Unseen-activity indicators (the log-relay nav dot)
 // ---------------------------------------------------------------
 

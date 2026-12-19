@@ -13,6 +13,7 @@ import {
   authorLabel,
   clearFeedbackUnseen,
   closeFeedbackPayload,
+  deskSeenMarker,
   feedbackActionNotice,
   feedbackAttachmentFileError,
   feedbackAttachmentPath,
@@ -468,6 +469,40 @@ describe('action notice', () => {
         DONE
       )
     ).toEqual({ className: 'error', text: 'Add a title first.' });
+  });
+});
+
+describe('desk read receipts', () => {
+  it('marks a message at or before the watermark, in filedDateLabel form', () => {
+    expect(
+      deskSeenMarker('2026-12-17T10:00:00Z', '2026-12-17T10:05:00Z')
+    ).toBe('Seen by desk 2026-12-17 10:05');
+    // Exactly at the stamp qualifies (created_at <= desk_seen_at): the
+    // desk's read landed in the same minute the message was written.
+    expect(
+      deskSeenMarker('2026-12-17T10:05:00Z', '2026-12-17T10:05:00Z')
+    ).toBe('Seen by desk 2026-12-17 10:05');
+  });
+
+  it('renders nothing without a stamp - the desk has never read', () => {
+    // Null/undefined/empty all mean no watermark yet (rows filed
+    // before the column existed read as null forever - honest).
+    expect(deskSeenMarker('2026-12-17T10:00:00Z', null)).toBeNull();
+    expect(deskSeenMarker('2026-12-17T10:00:00Z', undefined)).toBeNull();
+    expect(deskSeenMarker('2026-12-17T10:00:00Z', '')).toBeNull();
+  });
+
+  it('renders nothing for a message newer than the watermark', () => {
+    // The receipt's whole point: a reply filed AFTER the desk's last
+    // read shows no marker until the desk reads again.
+    expect(
+      deskSeenMarker('2026-12-17T11:00:00Z', '2026-12-17T10:05:00Z')
+    ).toBeNull();
+  });
+
+  it('renders nothing for an unparseable stamp on either side', () => {
+    expect(deskSeenMarker('2026-12-17T10:00:00Z', 'not a date')).toBeNull();
+    expect(deskSeenMarker('not a date', '2026-12-17T10:05:00Z')).toBeNull();
   });
 });
 

@@ -217,6 +217,40 @@ relay entries and refreshes quietly):
    on report B, `set` A's status. Only A's row updates; B's detail
    stays untouched (no error line, no loading state).
 
+### The read-receipt pass (feature 4dc3ef40)
+
+Run with the local stack up (the schema's `desk_seen_at` column is
+new - a stack started before it lacks the column; bring up fresh
+or apply the DDL). The desk CLI runs `NAK_TARGET=local`. This pass
+replays the original bug: a reply on a thread, and the human
+unable to tell whether the desk saw it.
+
+1. No receipt before a read: file a report via chat (step 1's
+   flow), open it in the Feedback tab. NO "Seen by desk" marker
+   appears anywhere (psql: `desk_seen_at` is null). `psql "select
+   desk_seen_at from feedback_reports;"` confirms.
+2. Desk read stamps: run `NAK_TARGET=local mise run feedback get
+   <id>` - the output now includes the reply thread (get is the
+   full detail read) - and the report's `desk_seen_at` in psql is
+   stamped. Re-open the report in the panel: the report card and
+   every thread message show "Seen by desk <YYYY-MM-DD HH:MM>".
+3. Unseen reply: reply on the (closed) thread from chat (the
+   model's op=reply). Re-open the panel: the new reply shows NO
+   marker; the older messages keep theirs. (This is the bug's
+   shape: the human can now SEE the reply is unread instead of
+   assuming the desk ignored it.)
+4. The receipt appears on the desk's read: run the desk `get`
+   again, then re-open the panel. The previously-unseen reply now
+   carries "Seen by desk <new time>".
+5. The browser never stamps: with the panel open (its loads run
+   op=get through the /feedback route), psql shows `desk_seen_at`
+   UNCHANGED from the desk's stamp - the reporter's own reads
+   never forge a receipt.
+6. Ack/arm fold the queue's news: run `arm` after new activity on
+   another report; psql shows that report's `desk_seen_at`
+   advanced too (rows with unseen activity are stamped; rows
+   already read past are untouched).
+
 ## Expected
 
 - The report lands in `feedback_reports` with `user_id` = dev user,
@@ -243,6 +277,11 @@ relay entries and refreshes quietly):
 - The live-refresh pass: a desk set/reply lands on the open detail
   or the list row within seconds, no spinner; a non-open report's
   row carries the accent dot until opened.
+- The read-receipt pass: no marker before any desk read; the desk's
+  get/next/ack/arm advance the watermark and the markers appear on
+  the report card and every message at or before it; a reply filed
+  after the watermark shows no marker until the desk reads again;
+  the browser's own reads never move the watermark.
 
 ## Results log
 
@@ -257,3 +296,4 @@ relay entries and refreshes quietly):
 | 2026-12-18 | local stack + worktree Vite (:5173), Venice GLM 5.3 flash | feedback-chat-image (v2 chat-image attach, pre-squash) | Step 11 P, both halves, first real-model run. Attach: the model dedup-searched first (empty), stumbled once on the wire (forgot `op` - the validator's honest missing-param error), self-recovered, and re-sent the full payload WITH `attachment_filename: generated-1797569842598.webp` (its own image-tool output). Report fa0c28b6 landed: filed_by=nak, thread_id stamped, attachment_path = the COPY at `<dev-user>/c8262b2e-.../generated-1797569842598.webp` in the `feedback` bucket (a fresh uuid - not the source attachment's `36fb5905` key); the source `message_attachments` row and its attachments-bucket object both still live (copy, not move); the Feedback detail rendered the copy from a `/storage/v1/object/sign/feedback/...` URL (naturalWidth 1024, complete=true); the tool-call panel's labeled args showed `Attachment: generated-1797569842598.webp` next to `About tool: image`. Refusal half: the ask naming `missing-screenshot.png` was refused with the honest miss, NOTHING was filed, and the model narrated the failure and offered to file without (it chose to ask first rather than auto-file - within the step's intent). Announce-in-reply present ("Filed. Report fa0c28b6 ..."). Cleanup: QA rows deleted (1, cascade n/a), the copied bucket object removed via the Storage API (0 remaining). Teardown VERIFIED by process/port checks: zero supabase containers, ports 54321/54322/5173 silent, edge `functions serve` + Vite pids killed and confirmed dead, no Playwright chrome left. Protocol note: the window claim/release could not be broadcast over thatch chat - subagent registration is forbidden (the shared-stack protocol's own rule 3); ports were verified silent before hosting, and the only live same-project sessions (the coordinator that dispatched this QA and the intake desk, which works the linked project) were read off the roster first. |
 | 2026-12-18 | local stack + worktree Vite (:5173), Venice GLM 5.3 flash | feedback-notifications (10f7b4de, refined notify design) | Notifications pass, all P, against the local stack (admin granted, recorder-class Notification + document.hidden getters driven at runtime). (1) Creation silent: chat-side filing (idea daa092ad, filed_by=nak) with the tab hidden fired ZERO feedback notifications during the turn. (2) Status change notifies: FIRST ATTEMPT EXPOSED A BUG - the local stack's realtime.send signature is (payload, event, topic, private), payload FIRST; the builder's topic-first call matched no overload and the DO block swallowed the mismatch silently (no drawer line, no notification). Fixed buildNotifySql + pinned the payload-first order in the desk-lib test; after the fix the notification ("Feedback report updated / Status: ...", tag feedback:<id>) fired on both a raw-SQL probe and the full CLI set path. (3) Desk reply notifies: "Desk replied on your report" with the body text. (4) Self-reply skip: the model's in-conversation reply (author nak) produced NO feedback notification - only the turn completion; the drawer still shows the nak line. (5) Foreground quiet: visible tab + desk set -> notification count unchanged, drawer line landed. (6) Stream terminal events: hidden-tab completion fired "Nak replied to <thread>" from the flagged turn-complete entry; a bogus-venice-key turn fired "Nak hit a problem" (key restored from .envrc after, length-verified). Drawer pass-through: every feedback line visible in the Logs drawer, including the two drawer-only (self, foreground) ones. Transport proven END-TO-END locally (desk SQL -> realtime.send -> logs:<userId> broadcast -> browser ingest -> notify surface); OS banners observed via the in-page recorder (Playwright cannot see the OS banner itself). Cleanup: QA report deleted (cascade), key restored, teardown verified (ports, dev-local/functions/vite/playwright processes, nak containers all verified gone). |
 | 2026-12-18 | local stack + worktree Vite (:5173), desk-CLI-driven (no model turns) | feedback-live f7ecc2e7 (live re-render + unseen dot + full stamps) | Live-refresh pass, all 4 steps P. (1) Unseen dot + live row refresh: desk `set <A> in_progress` (write window 01:10:46.5-52.0Z) flipped row A's status word to "In progress" with the trailing accent dot, flip observed at 01:10:51.4Z (inside the write window, no manual refresh); a MutationObserver on the list saw ZERO "Loading reports" flashes and row B's row element was never replaced (single-row op=get upsert, not a list re-query). (2) Dot clears on open: clicking the dotted row removed the dot (URL deep-linked to the report). (3) Live detail refresh: desk `reply <A> "checked on the desk"` (write window 01:11:24.6-29.3Z) appeared in the open thread as "Desk 2026-12-19 01:11 / checked on the desk" - no spinner, and NO unseen dot (an open report's activity counts as seen). (4) Scope check: with the detail open on B, desk `set <A> done` updated only A's row (status "Done" + unseen dot, matching the not-open contract); B's detail DOM node was untouched (marker-preserved identity), no error line, no loading state. Timestamp-format verdict PASS: every probed stamp renders the full "YYYY-MM-DD HH:MM" (UTC) form - list meta "filed 2026-12-19 01:10", thread reply stamps (01:10, 01:11), status history "Desk - 2026-12-19 01:10"; a page-level regex sweep found only full stamps and ZERO month-day ("Dec 18"-style) stamps. Cleanup: both ZZQA reports deleted (replies/transitions cascade, verified 0). Teardown verified by observation (pgrep/lsof/docker, below). |
+| 2026-12-19 | local stack (fresh: desk_seen_at DDL applied at bring-up) + worktree Vite (:5173), Venice GLM 5.3 flash | feedback-receipts pre-squash (4dc3ef40 read receipts) | Thread steps 1-7, 9-10 P with a live model: filing (friction 99873114, thread_id + filed_by stamped; the model dedup-searched, corrected the scripted "20 cap" premise to the real 50, and announced the filing; one transient op-omission wire stumble, honest validator error, self-recovered); desk list/get/next P (get now prints the thread - the closed-thread gap closed); guarded set P (in_progress -> done; stale --expected write matched 0 rows); chat read-back P (full transition history narrated, actor+notes); reply thread P (nak 02:08 + desk 02:08:41, both read back); governance P (chat close wontfix, actor=account; audit trail: 2 desk + 2 account rows); idea filing P (06aaf59d); refusal P (empty allowlist -> the setup-gap wording, nothing filed, draft held; allowlist restored). READ-RECEIPT PASS all 6 steps P: (1) no marker before any desk read (desk_seen_at null); (2) desk get stamped 02:07:04 + printed the thread; markers "Seen by desk 2026-12-19 02:10" (arm stamp) on the report card + all 4 replies after the arm; (3) a chat reply at 02:12:42 on the closed thread rendered NO marker (the bug's shape - the human sees "unseen" honestly); (4) desk get re-stamped 02:13:16 and the marker appeared on re-open; (5) the browser's own detail loads (route op=get with stampDeskSeen:false) left desk_seen_at at 02:13:16.876 UNCHANGED - verified in psql after two loads; (6) arm's unseen-activity stamp advanced the report (02:10:01) as asserted. Cleanup: QA rows deleted (2, cascade verified 0). Teardown VERIFIED by process/port checks: dev-local SIGTERM'd directly (the first pkill hit only the mise wrapper - the doc's gotcha, observed), vite + functions serve dead, zero supabase containers, ports 54321/54322/5173 silent, Playwright browser closed. |

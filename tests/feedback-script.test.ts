@@ -10,7 +10,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import net from 'node:net';
 // @ts-expect-error - .mjs has no declarations, test behavior only
-import { buildAdminUnionUpsertSql, buildArmSql, buildGetSql, buildHeartbeatSql, buildListSql, buildNextSql, buildNotifySql, buildPollSql, buildReplySql, buildResolveSql, buildSearchSql, buildSetSql, buildThreadSql, deskId, escapeSqlString, feedbackLogMessage, isNewerThanWatermark, parseTuplesRows, rebuildArgv, resolvePrefix, splitShellWords, truncateNote, validateIdPrefix, validateUuid, ARM_COLUMNS, FEEDBACK_STATUSES, PREFIX_MATCH_LIST_CAP, RESOLVE_COLUMNS } from '../scripts/lib/feedback.mjs';
+import { buildAdminUnionUpsertSql, buildArmSql, buildDeskSeenNewsSql, buildDeskSeenSql, buildGetSql, buildHeartbeatSql, buildListSql, buildNextSql, buildNotifySql, buildPollSql, buildReplySql, buildResolveSql, buildSearchSql, buildSetSql, buildThreadSql, deskId, escapeSqlString, feedbackLogMessage, isNewerThanWatermark, parseTuplesRows, rebuildArgv, resolvePrefix, splitShellWords, truncateNote, validateIdPrefix, validateUuid, ARM_COLUMNS, FEEDBACK_STATUSES, PREFIX_MATCH_LIST_CAP, RESOLVE_COLUMNS } from '../scripts/lib/feedback.mjs';
 import { FEEDBACK_STATUSES as CANONICAL_STATUSES } from '../src/lib/feedback';
 import { MAX_FEEDBACK_STATUS_NOTE_CHARS as CANONICAL_NOTE_CHARS } from '../src/lib/feedback';
 
@@ -314,6 +314,30 @@ describe('feedback desk next + arm builders', () => {
       },
     ]);
     expect(parseTuplesRows('', RESOLVE_COLUMNS)).toEqual([]);
+  });
+});
+
+describe('desk read-receipt builders', () => {
+  it('stamps one report by id and refuses junk ids', () => {
+    expect(() => buildDeskSeenSql('junk')).toThrow();
+    const sql = buildDeskSeenSql(UUID);
+    // A plain now() stamp: monotone by wall clock, idempotent per
+    // read - the UI derives per-message markers from the one value.
+    expect(sql).toContain('update public.feedback_reports');
+    expect(sql).toContain('set desk_seen_at = now()');
+    expect(sql).toContain(`where id = '${UUID}'`);
+  });
+
+  it('the ack stamp covers only reports with unseen activity', () => {
+    const sql = buildDeskSeenNewsSql();
+    expect(sql).toContain('set desk_seen_at = now()');
+    // The unseen-activity predicate: the per-report greatest of the
+    // report's own created_at, its replies', and its transitions'.
+    expect(sql).toContain('feedback_report_replies');
+    expect(sql).toContain('feedback_status_transitions');
+    expect(sql).toContain("'-infinity'::timestamptz");
+    // No id filter: ack asserts the whole queue's news is seen.
+    expect(sql).toMatch(/^update public\.feedback_reports r /);
   });
 });
 
