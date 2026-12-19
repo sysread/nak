@@ -711,12 +711,12 @@
         {#if replies.length === 0}
           <p class="subtle">No replies yet.</p>
         {:else}
-          {#each replies as reply, i (reply.id)}
+          {#each replies as reply (reply.id)}
             {@const seen = deskSeenMarker(reply.created_at, r.desk_seen_at)}
             <div class="feedback-reply" data-reply-id={reply.id}>
               <div class="feedback-reply-meta">
                 <span class="feedback-reply-author">{authorLabel(reply.author)}</span>
-                <span class="subtle">{threadStampLabel(replies, i)}</span>
+                <span class="subtle">{threadStampLabel(reply.created_at)}</span>
                 {#if seen}
                   <span class="subtle feedback-seen">{seen}</span>
                 {/if}
@@ -733,13 +733,13 @@
         {#if transitions.length === 0}
           <p class="subtle">No status changes yet.</p>
         {:else}
-          {#each transitions as t, i (t.id)}
+          {#each transitions as t (t.id)}
             <div class="feedback-transition" data-transition-id={t.id}>
               <span class="feedback-transition-move">
                 {t.from_status} -&gt; {t.to_status}
               </span>
               <span class="subtle">
-                {actorLabel(t.actor)} - {threadStampLabel(transitions, i)}
+                {actorLabel(t.actor)} - {threadStampLabel(t.created_at)}
               </span>
               {#if t.note}
                 <p class="feedback-transition-note">{t.note}</p>

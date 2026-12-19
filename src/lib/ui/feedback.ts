@@ -65,8 +65,8 @@ export function feedbackEmptyMessage(query: string): string {
 
 /**
  * Shared UTC stamp renderer behind filedDateLabel and
- * threadStampLabel - one formatting source so the minute form and
- * the seconds-widened form can never drift apart.
+ * threadStampLabel - one formatting source so the list's minute
+ * form and the thread's seconds form can never drift apart.
  */
 function utcStamp(iso: string, withSeconds: boolean): string {
   const at = Date.parse(iso);
@@ -81,43 +81,33 @@ function utcStamp(iso: string, withSeconds: boolean): string {
 }
 
 /**
- * "2026-12-17 10:00" stamp for list rows and thread stamps. Full
- * date + time so same-day replies are distinguishable (a month + day
- * label made every reply on filing day look same-timed). Locale
- * independent by construction (numeric parts, hand-padded) and
- * rendered in UTC so a pinning test can't flip between a UTC CI
- * runner and a local machine west of it (the followups-inspector
- * precedent). Empty string for an unparseable stamp - the caller
- * renders nothing rather than a misleading epoch.
+ * "2026-12-17 10:00" stamp for list rows and the report's filed
+ * line - the compact form; thread rows carry seconds instead (see
+ * threadStampLabel). Locale independent by construction (numeric
+ * parts, hand-padded) and rendered in UTC so a pinning test can't
+ * flip between a UTC CI runner and a local machine west of it (the
+ * followups-inspector precedent). Empty string for an unparseable
+ * stamp - the caller renders nothing rather than a misleading
+ * epoch.
  */
 export function filedDateLabel(iso: string): string {
   return utcStamp(iso, false);
 }
 
 /**
- * Stamp for one row of a rendered thread list, widened to seconds
- * ("2026-12-17 10:00:30") when an ADJACENT row - the neighbors at
- * index - 1 and index + 1 - shares its minute. The DB sorts
- * full-precision timestamps, so a desk reply landing seconds after
- * the user's renders above it under newest-first with an identical
- * minute stamp and the pair reads backwards; widening the colliding
- * pair keeps the order truthful. A boundary row (first or last)
- * compares against its single neighbor. An unparseable stamp never
- * widens - it renders nothing, so it cannot make a neighbor
- * ambiguous either.
+ * Stamp for one thread row, ALWAYS rendered with seconds
+ * ("2026-12-17 10:00:30"). The DB sorts full-precision timestamps,
+ * so a desk reply landing seconds after the user's renders above it
+ * under newest-first and a minute-precision stamp cannot tell the
+ * pair apart; every thread row carries seconds so the order always
+ * reads truthfully (report 20ac0d7e - Jeff's pick over conditional
+ * widening: simpler, and no mixed-precision display). Rendered in
+ * UTC (the followups-inspector precedent). Empty string for an
+ * unparseable stamp - the caller renders nothing rather than a
+ * misleading epoch.
  */
-export function threadStampLabel(
-  rows: ReadonlyArray<{ created_at: string }>,
-  index: number
-): string {
-  const mine = filedDateLabel(rows[index].created_at);
-  const before = rows[index - 1]?.created_at;
-  const after = rows[index + 1]?.created_at;
-  const collides = [before, after].some(
-    (neighbor) =>
-      neighbor !== undefined && mine !== '' && filedDateLabel(neighbor) === mine
-  );
-  return collides ? utcStamp(rows[index].created_at, true) : mine;
+export function threadStampLabel(iso: string): string {
+  return utcStamp(iso, true);
 }
 
 // ---------------------------------------------------------------
