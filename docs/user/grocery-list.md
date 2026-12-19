@@ -83,6 +83,9 @@ Two things to know:
 
 The **Add to list** input at the top of the main panel searches
 your staples - items you've added by hand before - as you type.
+The input stays pinned at the top of the panel while you scroll
+(except during a shopping trip, when it scrolls away to give the
+list the full screen).
 Pick a suggestion to put that item back on the list; it keeps its
 section, note, and photo from last time. If you keep variants of
 the same thing (say, canned and fresh corn as separate items with

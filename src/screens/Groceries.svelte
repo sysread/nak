@@ -672,7 +672,11 @@
 
 <div class="groceries-panel">
 <div class="groceries-panel-inner">
-  <div class="grocery-controls">
+  <!-- pinned gates the sticky add bar: normal mode pins it to the top
+       of the panel scroll with a gradient fade-tail under it; shopping
+       mode drops the pin on purpose (the trip surface keeps maximum
+       rows, so the bar scrolls away with the list). -->
+  <div class="grocery-controls" class:pinned={!shoppingActive}>
     <input
       type="search"
       name="grocery-add"
@@ -1208,6 +1212,34 @@
     gap: 0.35rem;
     padding: 0.4rem 0.6rem;
     margin-bottom: 0.5rem;
+  }
+  /* Pinned add bar (normal mode; shopping drops the class). position:
+     sticky inside .groceries-panel's scroll port keeps the bar
+     visible while the cards scroll under it. The opaque --bg fill
+     hides the rows passing behind, and its last --grocery-fade-tail
+     fades to transparent - that tail IS the fade: a row approaching
+     the bar dissolves into the panel background instead of vanishing
+     at a hard edge. At rest the tail overlays nothing (the next
+     element in flow starts below it, on the same --bg), so it reads
+     only as a little extra spacing. Kept as the bar's own padding +
+     background rather than an overlay element: no second stacking
+     surface, and it travels with the bar when the suggestion
+     dropdown resizes it. z-index lifts the bar above the scrolling
+     cards but stays under a lifted row's (5), so a row being
+     drag-filed remains visible over the bar. --bg is opaque hex in
+     all four theme arms (dark / light / both terminal styles), so
+     the fill and fade hold everywhere without per-theme rules. */
+  .grocery-controls.pinned {
+    --grocery-fade-tail: 1.25rem;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding-bottom: calc(0.4rem + var(--grocery-fade-tail));
+    background: linear-gradient(
+      to bottom,
+      var(--bg) calc(100% - var(--grocery-fade-tail)),
+      transparent
+    );
   }
   .grocery-controls .sidebar-search-input {
     width: 100%;

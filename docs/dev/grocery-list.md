@@ -699,3 +699,15 @@ Deployed via its own line in `deploy.yml`.
   row is the drag surface and the In-cart / history cards render
   rows too; an `onList`-only lookup would silently no-op every
   lift from an acquired row.
+- **The pinned add bar is flow sticky, not fixed.** In normal mode
+  `.grocery-controls` is `position: sticky` in the panel's scroll
+  port with an opaque `--bg` fill whose last `--grocery-fade-tail`
+  fades to transparent - that tail is the row fade, and at rest it
+  overlays nothing (it reads as extra spacing). Shopping mode
+  drops the class on purpose: the trip surface keeps maximum rows.
+  Two consequences: a card scrolled under the pinned bar cannot
+  receive a drop there (the dragover lands on the bar - scroll the
+  target card below it to file), and any `overflow` added to an
+  element between the bar and `.groceries-panel` would silently
+  kill the stickiness (sticky only escapes to the nearest
+  scrolling ancestor).
