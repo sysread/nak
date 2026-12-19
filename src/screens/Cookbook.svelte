@@ -3383,9 +3383,21 @@
      becomes a spinner: appearance:none clears the native checkbox
      paint so the element is a bare square we can restyle as an
      accent-topped ring. The input is disabled for the duration (a
-     toggle would race the background save), hence the wait cursor. */
+     toggle would race the background save), hence the wait cursor.
+
+     The ring must stay inside the resting box's outer 1.05rem: any
+     growth changes the row height, and the two-column ingredient list
+     rebalances mid-check (items hop columns). appearance:none
+     collapses the input's intrinsic size to zero, which exposes two
+     growers that the native widget hides: the generic input padding
+     (styles.css) becomes live, and the flex item's automatic minimum
+     floors the box at padding + border, outranking the declared
+     width. Zero both so the box stays exactly 1.05rem. */
   .cookbook-render :global(.cook-buy.cook-buy-busy) {
     appearance: none;
+    padding: 0;
+    min-width: 0;
+    min-height: 0;
     border: 2px solid var(--border);
     border-top-color: var(--accent);
     border-radius: 50%;
