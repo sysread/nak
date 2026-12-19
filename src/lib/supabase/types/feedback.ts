@@ -62,7 +62,7 @@ export interface FeedbackTransition {
  * The get op's result: an honest miss shape ({found: false}) so a
  * foreign/deleted id reads as "no such report" instead of a transport
  * error, or the report with its thread and transition history,
- * oldest-first.
+ * newest-first (the ops module's query order).
  */
 export type FeedbackDetail =
   | { found: false }

@@ -869,8 +869,9 @@
     border: 1px solid var(--border, rgba(128, 128, 128, 0.3));
     border-radius: 0.5rem;
   }
-  /* Thread: oldest-first replies, each with its author + date line.
-     The author label is the attribution display (You / Nak / Desk). */
+  /* Thread: newest-first replies (the ops query's order, rendered
+     as-is), each with its author + date line. The author label is
+     the attribution display (You / Nak / Desk). */
   .feedback-thread {
     display: flex;
     flex-direction: column;

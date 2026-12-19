@@ -55,6 +55,10 @@ interface FeedbackStore {
    * The report rows currently shown. Two regimes feed this list:
    * the browse list (empty query, op=list) and the search hits
    * (non-empty query, op=search) - both capped, both newest-first.
+   * ORDER CONVENTION (store-wide): every array this store holds is
+   * newest-first, exactly as the ops module's queries return them
+   * (created_at descending throughout). Components render the
+   * arrays as-is - no consumer re-sorts or reverses. See `detail`.
    */
   results: FeedbackReport[];
   loading: boolean;
@@ -67,7 +71,15 @@ interface FeedbackStore {
   note: string | null;
   /** Which report the detail fields describe (the last requested id). */
   detailId: string | null;
-  /** The open report's full fetch: report + replies + transitions. */
+  /**
+   * The open report's full fetch: report + replies + transitions.
+   * Newest-first per the store-wide ORDER CONVENTION (see
+   * `results`): the arrays carry the ops module's query order
+   * (created_at descending), and the components render as-is. The
+   * detail is whole-replaced on every fetch - the loud load and the
+   * quiet refreshes alike - so no append path exists that could
+   * drift the arrays out of query order.
+   */
   detail: FeedbackDetail | null;
   detailState: FeedbackOpenState;
   detailError: string | null;

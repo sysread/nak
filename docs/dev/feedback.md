@@ -497,3 +497,11 @@ and an errored open keeps it - nothing was seen.
   dev-sql` before QA on a running stack.
 - **status_note truncates at the script boundary** (500) - the DB
   check is the backstop, the builder is the first wall.
+- **Render order is query order, store-wide** - the sidebar list,
+  the detail thread, and the transition history are all created_at
+  descending straight from the ops module's queries, and every
+  consumer renders the arrays as-is: no component re-sorts or
+  reverses, and the store whole-replaces its arrays on every fetch
+  (never appends), so a quiet refresh cannot land rows out of
+  order. A new surface wanting a different order changes the
+  convention in the store, not one component.

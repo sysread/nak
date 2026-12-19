@@ -414,6 +414,73 @@ describe('handleFeedbackLogEvent (live refresh from the log relay)', () => {
     expect(feedbackStore.unseenReportIds).toEqual(['a']);
   });
 
+  it('lands a quiet refresh newest-first, whole-replaced (the ORDER CONVENTION)', async () => {
+    // The ops module returns replies newest-first (created_at
+    // descending); the store renders query order as-is and never
+    // appends. A desk reply arriving over the log relay must leave
+    // the open thread showing exactly the refreshed arrays - the
+    // new reply leading, the old one below it, no duplicated rows.
+    let deskReplied = false;
+    const supabase = fakeSupabase((payload) => {
+      if (payload.op === 'get' && deskReplied) {
+        return {
+          found: true,
+          report: report('a', { status: 'in_progress' }),
+          replies: [
+            {
+              id: 'r-new',
+              report_id: 'a',
+              author: 'desk',
+              body: 'confirmed fixed',
+              created_at: '2026-12-17T03:00:00Z',
+            },
+            {
+              id: 'r-old',
+              report_id: 'a',
+              author: 'human',
+              body: 'still broken',
+              created_at: '2026-12-17T01:00:00Z',
+            },
+          ],
+          transitions: [
+            {
+              id: 't-new',
+              report_id: 'a',
+              actor: 'desk',
+              from_status: 'open',
+              to_status: 'in_progress',
+              note: 'picked up',
+              created_at: '2026-12-17T02:00:00Z',
+            },
+          ],
+        };
+      }
+      return {
+        found: true,
+        report: report('a'),
+        replies: [
+          {
+            id: 'r-old',
+            report_id: 'a',
+            author: 'human',
+            body: 'still broken',
+            created_at: '2026-12-17T01:00:00Z',
+          },
+        ],
+        transitions: [],
+      };
+    });
+    await loadFeedbackReport(supabase, 'a');
+    deskReplied = true;
+    await handleFeedbackLogEvent(supabase, 'a');
+    const detail = feedbackStore.detail;
+    expect(detail?.found).toBe(true);
+    if (detail?.found) {
+      expect(detail.replies.map((r) => r.id)).toEqual(['r-new', 'r-old']);
+      expect(detail.transitions.map((t) => t.id)).toEqual(['t-new']);
+    }
+  });
+
   it('marks an unknown report unseen without fetching anything (the dot waits for a row)', async () => {
     const supabase = fakeSupabase(() => {
       throw new Error('no IO expected for a report with no surfaces');

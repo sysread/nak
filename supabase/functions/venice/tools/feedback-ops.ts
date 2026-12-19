@@ -427,23 +427,24 @@ export async function getOp(
     .maybeSingle();
   if (error) throw new Error(`feedback get failed: ${error.message}`);
   if (!data) return { found: false };
-  // The thread: replies oldest-first so the back-and-forth reads in
-  // conversation order. A reply-less report gets an empty array -
-  // the model reads "no replies yet" as an answer, not a query
-  // failure.
+  // The thread: replies newest-first (the natural read - the latest
+  // word leads; Jeff's ruling on report 4dc3ef40). A reply-less
+  // report gets an empty array - the model reads "no replies yet"
+  // as an answer, not a query failure.
   const { data: replies, error: repErr } = await ctx.adminClient
     .from('feedback_report_replies')
     .select('id, report_id, author, body, created_at')
     .eq('report_id', id)
-    .order('created_at', { ascending: true });
+    .order('created_at', { ascending: false });
   if (repErr) throw new Error(`feedback replies read failed: ${repErr.message}`);
-  // The governance trail: every status move with its actor, oldest
-  // first, so the read-back answers "who did what to this report".
+  // The governance trail: every status move with its actor, newest
+  // first - matching the thread's order, so both read-backs lead
+  // with the most recent event.
   const { data: transitions, error: trErr } = await ctx.adminClient
     .from('feedback_status_transitions')
     .select('id, report_id, actor, from_status, to_status, note, created_at')
     .eq('report_id', id)
-    .order('created_at', { ascending: true });
+    .order('created_at', { ascending: false });
   if (trErr) {
     throw new Error(`feedback transitions read failed: ${trErr.message}`);
   }

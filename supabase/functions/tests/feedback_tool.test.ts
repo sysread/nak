@@ -991,11 +991,12 @@ Deno.test('reply enforces the 2000-char body cap', async () => {
   );
 });
 
-Deno.test('get returns the report with its replies, oldest first', async () => {
+Deno.test('get returns the report with its replies and transitions, newest first', async () => {
   const f = fake({
     gateRow: ADMIN_ROW,
     maybeRow: { id: 'r-1', status: 'open' },
     repliesRows: [{ id: 'p-1' }],
+    transitionsRows: [{ id: 't-1' }],
   });
   const out = (await feedbackTool.execute(
     { op: 'get', id: 'r-1' },
@@ -1005,7 +1006,14 @@ Deno.test('get returns the report with its replies, oldest first', async () => {
   assertEquals(out.replies, [{ id: 'p-1' }]);
   const repliesChain = f.chains[2];
   assertEquals(repliesChain.eqFilters, [['report_id', 'r-1']]);
-  assertEquals(repliesChain.orderArgs, [['created_at', { ascending: true }]]);
+  assertEquals(repliesChain.orderArgs, [['created_at', { ascending: false }]]);
+  const transitionsChain = f.chains[3];
+  assertEquals(transitionsChain.table, 'feedback_status_transitions');
+  assertEquals(transitionsChain.eqFilters, [['report_id', 'r-1']]);
+  assertEquals(
+    transitionsChain.orderArgs,
+    [['created_at', { ascending: false }]],
+  );
 });
 // --- the wire budget -------------------------------------------------
 
