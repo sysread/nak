@@ -1,7 +1,8 @@
 /**
  * Coverage for the feedback UI's pure primitives (src/lib/ui/
  * feedback.ts): the author/actor label maps, status chip labels and
- * classes, list-row formatting, the op-payload builders, the form
+ * classes, list-row formatting, the thread stamp widening (sub-minute
+ * reply pairs), the op-payload builders, the form
  * validators, and the lost-race classifier the store's close/reopen
  * path keys on. Plain vitest, node env - no mount, no DOM.
  */
@@ -29,6 +30,7 @@ import {
   reopenFeedbackPayload,
   statusChipClass,
   statusChipLabel,
+  threadStampLabel,
   titleSnippet,
 } from '../src/lib/ui/feedback';
 import {
@@ -127,6 +129,61 @@ describe('list-row formatting', () => {
     expect(filedDateLabel('2026-12-17T10:00:00Z')).toBe('2026-12-17 10:00');
     expect(filedDateLabel('2027-01-05T08:07:00Z')).toBe('2027-01-05 08:07');
     expect(filedDateLabel('not a date')).toBe('');
+  });
+});
+
+describe('thread stamp widening (the sub-minute reply pair)', () => {
+  it('widens colliding adjacent rows to seconds so the newest-first pair reads truthfully', () => {
+    // The desk replied 25s after the human under the same minute:
+    // newest-first puts the desk reply on top, and identical minute
+    // stamps would read the pair backwards.
+    const thread = [
+      { created_at: '2026-12-18T10:00:30Z' },
+      { created_at: '2026-12-18T10:00:05Z' },
+    ];
+    expect(threadStampLabel(thread, 0)).toBe('2026-12-18 10:00:30');
+    expect(threadStampLabel(thread, 1)).toBe('2026-12-18 10:00:05');
+  });
+
+  it('keeps minute precision when no adjacent row shares the minute', () => {
+    const thread = [
+      { created_at: '2026-12-18T10:02:30Z' },
+      { created_at: '2026-12-18T10:00:05Z' },
+    ];
+    expect(threadStampLabel(thread, 0)).toBe('2026-12-18 10:02');
+    expect(threadStampLabel(thread, 1)).toBe('2026-12-18 10:00');
+  });
+
+  it('boundary rows compare against their single neighbor', () => {
+    const thread = [
+      { created_at: '2026-12-18T10:00:30Z' }, // first: neighbor below only
+      { created_at: '2026-12-18T10:00:59Z' }, // middle: both neighbors
+      { created_at: '2026-12-18T10:01:10Z' }, // last: neighbor above only
+    ];
+    // First widens against its only neighbor (same minute)...
+    expect(threadStampLabel(thread, 0)).toBe('2026-12-18 10:00:30');
+    // ...the middle widens against either neighbor...
+    expect(threadStampLabel(thread, 1)).toBe('2026-12-18 10:00:59');
+    // ...the last does not: its only neighbor sits in the prior
+    // minute, so its minute stamp is already unambiguous.
+    expect(threadStampLabel(thread, 2)).toBe('2026-12-18 10:01');
+  });
+
+  it('only adjacency widens: rows sharing a minute across a gap stay minute-precision', () => {
+    const thread = [
+      { created_at: '2026-12-18T10:00:30Z' },
+      { created_at: '2026-12-18T10:05:00Z' },
+      { created_at: '2026-12-18T10:00:05Z' },
+    ];
+    // Rows 0 and 2 share the 10:00 minute but are not neighbors.
+    expect(threadStampLabel(thread, 0)).toBe('2026-12-18 10:00');
+    expect(threadStampLabel(thread, 1)).toBe('2026-12-18 10:05');
+    expect(threadStampLabel(thread, 2)).toBe('2026-12-18 10:00');
+  });
+
+  it('a single-row thread never widens (no neighbor to collide with)', () => {
+    const thread = [{ created_at: '2026-12-18T10:00:30Z' }];
+    expect(threadStampLabel(thread, 0)).toBe('2026-12-18 10:00');
   });
 });
 

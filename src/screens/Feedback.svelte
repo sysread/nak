@@ -59,6 +59,7 @@
     filedDateLabel,
     statusChipClass,
     statusChipLabel,
+    threadStampLabel,
     type FeedbackAction,
     type FeedbackActionState,
     type FeedbackPanelSurface,
@@ -678,23 +679,11 @@
           Thread ({replies.length}
           {replies.length === 1 ? 'reply' : 'replies'})
         </h3>
-        {#if replies.length === 0}
-          <p class="subtle">No replies yet.</p>
-        {:else}
-          {#each replies as reply (reply.id)}
-            <div class="feedback-reply" data-reply-id={reply.id}>
-              <div class="feedback-reply-meta">
-                <span class="feedback-reply-author">{authorLabel(reply.author)}</span>
-                <span class="subtle">{filedDateLabel(reply.created_at)}</span>
-              </div>
-              <div class="feedback-reply-body">
-              <Markdown content={reply.body} />
-            </div>
-            </div>
-          {/each}
-        {/if}
-        <!-- The reply box: the UI stamps author='human' (the route
-             owns the writer identity; it is never a wire argument). -->
+        <!-- The reply box sits ABOVE the thread: replies render
+             newest-first, so the composer sits next to the newest
+             end and a fresh reply lands directly below it. The UI
+             stamps author='human' (the route owns the writer
+             identity; it is never a wire argument). -->
         <div class="feedback-reply-compose">
           <textarea
             class="feedback-form-textarea"
@@ -714,19 +703,34 @@
             </span>
           </div>
         </div>
+        {#if replies.length === 0}
+          <p class="subtle">No replies yet.</p>
+        {:else}
+          {#each replies as reply, i (reply.id)}
+            <div class="feedback-reply" data-reply-id={reply.id}>
+              <div class="feedback-reply-meta">
+                <span class="feedback-reply-author">{authorLabel(reply.author)}</span>
+                <span class="subtle">{threadStampLabel(replies, i)}</span>
+              </div>
+              <div class="feedback-reply-body">
+              <Markdown content={reply.body} />
+            </div>
+            </div>
+          {/each}
+        {/if}
       </div>
       <div class="feedback-history">
         <h3 class="feedback-card-heading">Status history</h3>
         {#if transitions.length === 0}
           <p class="subtle">No status changes yet.</p>
         {:else}
-          {#each transitions as t (t.id)}
+          {#each transitions as t, i (t.id)}
             <div class="feedback-transition" data-transition-id={t.id}>
               <span class="feedback-transition-move">
                 {t.from_status} -&gt; {t.to_status}
               </span>
               <span class="subtle">
-                {actorLabel(t.actor)} - {filedDateLabel(t.created_at)}
+                {actorLabel(t.actor)} - {threadStampLabel(transitions, i)}
               </span>
               {#if t.note}
                 <p class="feedback-transition-note">{t.note}</p>
@@ -869,9 +873,10 @@
     border: 1px solid var(--border, rgba(128, 128, 128, 0.3));
     border-radius: 0.5rem;
   }
-  /* Thread: newest-first replies (the ops query's order, rendered
-     as-is), each with its author + date line. The author label is
-     the attribution display (You / Nak / Desk). */
+  /* Thread: the composer sits above newest-first replies (the ops
+     query's order, rendered as-is), each with its author + date
+     line. The author label is the attribution display (You / Nak /
+     Desk). */
   .feedback-thread {
     display: flex;
     flex-direction: column;
@@ -905,7 +910,8 @@
   .feedback-reply-actions {
     align-items: center;
   }
-  /* Status history: one row per transition, oldest-first. */
+  /* Status history: one row per transition, newest-first (matching
+     the thread's order). */
   .feedback-history {
     display: flex;
     flex-direction: column;

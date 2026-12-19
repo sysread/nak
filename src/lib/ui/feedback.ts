@@ -64,6 +64,23 @@ export function feedbackEmptyMessage(query: string): string {
 }
 
 /**
+ * Shared UTC stamp renderer behind filedDateLabel and
+ * threadStampLabel - one formatting source so the minute form and
+ * the seconds-widened form can never drift apart.
+ */
+function utcStamp(iso: string, withSeconds: boolean): string {
+  const at = Date.parse(iso);
+  if (Number.isNaN(at)) return '';
+  const d = new Date(at);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const seconds = withSeconds ? `:${pad(d.getUTCSeconds())}` : '';
+  return (
+    `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}` +
+    ` ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}${seconds}`
+  );
+}
+
+/**
  * "2026-12-17 10:00" stamp for list rows and thread stamps. Full
  * date + time so same-day replies are distinguishable (a month + day
  * label made every reply on filing day look same-timed). Locale
@@ -74,14 +91,33 @@ export function feedbackEmptyMessage(query: string): string {
  * renders nothing rather than a misleading epoch.
  */
 export function filedDateLabel(iso: string): string {
-  const at = Date.parse(iso);
-  if (Number.isNaN(at)) return '';
-  const d = new Date(at);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return (
-    `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}` +
-    ` ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`
+  return utcStamp(iso, false);
+}
+
+/**
+ * Stamp for one row of a rendered thread list, widened to seconds
+ * ("2026-12-17 10:00:30") when an ADJACENT row - the neighbors at
+ * index - 1 and index + 1 - shares its minute. The DB sorts
+ * full-precision timestamps, so a desk reply landing seconds after
+ * the user's renders above it under newest-first with an identical
+ * minute stamp and the pair reads backwards; widening the colliding
+ * pair keeps the order truthful. A boundary row (first or last)
+ * compares against its single neighbor. An unparseable stamp never
+ * widens - it renders nothing, so it cannot make a neighbor
+ * ambiguous either.
+ */
+export function threadStampLabel(
+  rows: ReadonlyArray<{ created_at: string }>,
+  index: number
+): string {
+  const mine = filedDateLabel(rows[index].created_at);
+  const before = rows[index - 1]?.created_at;
+  const after = rows[index + 1]?.created_at;
+  const collides = [before, after].some(
+    (neighbor) =>
+      neighbor !== undefined && mine !== '' && filedDateLabel(neighbor) === mine
   );
+  return collides ? utcStamp(rows[index].created_at, true) : mine;
 }
 
 // ---------------------------------------------------------------
