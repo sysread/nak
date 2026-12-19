@@ -388,15 +388,18 @@ Assistant message body - everything inside an `.msg.assistant`
 bubble EXCEPT the in-progress streaming branch (which lives in
 `Chat.svelte` because it wires live state). Renders the
 markdown content, the reasoning panel above and the citations
-panel below, and the action bar (copy, citations toggle,
-context ring, regenerate).
+panel below, and the action bar (copy, read-aloud toggle,
+citations toggle, context ring, regenerate).
 
 The action bar renders when there is content OR a regenerate
 target (`showMessageActions`): a turn aborted mid-tool-call
 persists an assistant row with `tool_calls` but an empty body,
 and that row still needs its regenerate escape hatch.
-Content-dependent controls (copy, citations) gate on content
-individually.
+Content-dependent controls (copy, citations, read-aloud) gate
+on content individually, and the read-aloud toggle additionally
+gates on the Web Speech API existing (`isSpeechSupported()` in
+`src/lib/ui/speech.ts` - the mechanism module for the whole
+feature; see [speech](./speech.md)).
 
 Decision logic (the `^N^` citation-ref detector, the
 orphan-refs `citationsUnavailable` predicate, the

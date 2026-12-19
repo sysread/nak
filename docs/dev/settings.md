@@ -69,7 +69,11 @@ landing tab move together.
   notifications (an opt-in
   completion notification persisted on
   `profiles.settings.notifyOnComplete`; enabling prompts for the
-  browser's Notification permission), the **About you** profile
+  browser's Notification permission), the **read-aloud voice**
+  picker (`profiles.settings.speechVoiceUri` - the OS voice the
+  assistant-message speaker button uses; the picker renders only
+  where the Web Speech API exists and the voice list is non-empty;
+  see [speech](./speech.md)), the **About you** profile
   fields (`userName` / `userLocation`, free-form strings injected
   into the per-turn appendix's "User profile" block - opt-in; if
   both are blank the block is skipped), and the **Working intentions** opt-in
@@ -515,6 +519,12 @@ every update) so it's covered here rather than in its own file.
   - `userName`: free-form string (1..200 chars). Absent / empty =
     "not set" - chat-loop omits the User profile block, and the
     journal agent's "About the user" block is suppressed too.
+  - `speechVoiceUri`: string - the SpeechSynthesisVoice.voiceURI of
+    the OS voice the read-aloud button uses. Absent = browser
+    default; a value the current device can't resolve also reads as
+    default at speak time. Validated by `coerceSettings` (non-empty,
+    capped by `SPEECH_VOICE_URI_MAX`); the voice list itself is
+    per-device. See [speech](./speech.md).
   - `userLocation`: free-form string (1..200 chars). Same opt-in
     semantics as `userName`. Both fields are passed verbatim into
     the per-turn appendix; the 200-char ceiling lives in
@@ -631,6 +641,12 @@ every update) so it's covered here rather than in its own file.
   `updateActiveSessions` in `supabase/settings.ts` for the
   read-modify-write every session-map writer must use. Rides the
   same coercer + merge-RPC contract as every other field.
+- **Speech** (`./speech.md`) - the AI pane's "Read replies aloud"
+  subsection writes `speechVoiceUri` through the standard auto-apply
+  contract (`persistSpeechVoiceUri`); the assistant-message speaker
+  button reads it back off `app.speechVoiceUri`. The picker gates on
+  the Web Speech API and the OS voice list (async-populated via
+  `voiceschanged`).
 - **Build & deploy** - the About pane surfaces the commit SHA +
   build time that `vite.config.ts` inlines via `define`, and
   drives the same `applyUpdate()` that UpdateBanner calls. See

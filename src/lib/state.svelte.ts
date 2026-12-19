@@ -38,6 +38,7 @@ export {
   persistWikiLibrarianEnabled,
   persistMemoryLibrarianEnabled,
   persistDisplayTimezone,
+  persistSpeechVoiceUri,
   persistTheme,
   persistSystemPrompts,
   applyServerSettings,

@@ -46,9 +46,11 @@
     hasCitationRefsInBody,
     isCitationsUnavailable,
     parseCitationRefHref,
+    readAloudTitle,
     showCitationsControls,
     showMessageActions,
   } from '$lib/ui/assistant-body';
+  import { cancelSpeech, isSpeechSupported, onSpeechInterrupted, speakText } from '$lib/ui/speech';
   import { coerceSecondThoughts, isDoubt } from '$lib/ui/second-thoughts';
   import { webCitationToDisplay } from '$lib/ui/citations';
   import { formatMessageStamp } from '$lib/ui/message-timestamp';
@@ -232,6 +234,51 @@
     secondThoughtsVerdict !== null && isDoubt(secondThoughtsVerdict.disposition)
   );
 
+  // --- Read aloud (Web Speech API) ---
+  // All the mechanics live in $lib/ui/speech; this is the wire-up:
+  // the toggle state, the click handler, and two lifecycle effects.
+
+  const speechSupported = $derived(isSpeechSupported());
+
+  /**
+   * True while THIS row's utterance is in flight. Reset by the
+   * utterance's own end/error events, and by the interrupted signal
+   * when another row's read (or a stop click) preempts this one - the
+   * spec fires no end event for a canceled utterance, so the
+   * preempted button would otherwise stick on "stop".
+   */
+  let speaking = $state(false);
+
+  function onReadAloudClick(): void {
+    if (speaking) {
+      speaking = false;
+      cancelSpeech();
+      return;
+    }
+    // False when this browser can't speak the content (no engine, or
+    // the markdown strips to nothing) - the button just doesn't engage.
+    speaking = speakText(content, app.speechVoiceUri, {
+      onDone: () => {
+        speaking = false;
+      },
+      onError: () => {
+        speaking = false;
+      },
+    });
+  }
+
+  // Reading is tied to the visible card: when the row unmounts
+  // (thread switch, regenerate replacement) the read stops with it,
+  // so a voice is never left speaking with no visible stop control.
+  // No reactive reads in the body - the teardown runs on unmount only.
+  $effect(() => {
+    return () => cancelSpeech();
+  });
+
+  // Drop the toggle when a newer read preempts this row's utterance.
+  // The returned unsubscribe is the effect's own cleanup.
+  $effect(() => onSpeechInterrupted(() => (speaking = false)));
+
   /**
    * Click delegation for `^N^` citation links inside the markdown
    * render. The citation extension (src/lib/markdown.ts) emits
@@ -317,6 +364,59 @@
     {/if}
     {#if content}
       <CopyButton text={content} ariaLabel="Copy message" {disabled} />
+      {#if speechSupported}
+        <!-- Read-aloud toggle. The speaking state turns it into a stop
+             control (same pressed treatment as the citations toggle).
+             Hidden on browsers without the Web Speech API - the
+             feature degrades to nothing rather than a dead button.
+             The voice comes from the account setting (app.speechVoiceUri,
+             chosen in Settings -> AI); unset = engine default. -->
+        <button
+          type="button"
+          class="copy-btn read-aloud-btn"
+          class:active={speaking}
+          {disabled}
+          onclick={onReadAloudClick}
+          title={readAloudTitle(speaking)}
+          aria-label={readAloudTitle(speaking)}
+          aria-pressed={speaking}
+        >
+          {#if speaking}
+            <!-- Feather "square": the universal stop glyph, in the
+                 action row's 14px / 2px-stroke outline language. -->
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="5" y="5" width="14" height="14" rx="2" ry="2" />
+            </svg>
+          {:else}
+            <!-- Feather "volume-2": speaker with sound waves - the
+                 "this reads aloud" shorthand. -->
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07" />
+            </svg>
+          {/if}
+        </button>
+      {/if}
     {/if}
     {#if controlsVisible}
       <!-- Citations toggle — numbered badge doubles as count AND the
@@ -504,6 +604,15 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+  }
+
+  /* Speaking state on the read-aloud toggle mirrors the citations
+     toggle's pressed treatment so the actively-read message's button
+     reads as "on". */
+  .read-aloud-btn.active {
+    color: var(--text);
+    background: var(--surface);
+    border-color: var(--text);
   }
 
   /* Orphan-refs state: the button is present because the message

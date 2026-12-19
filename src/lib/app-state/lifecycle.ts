@@ -60,6 +60,7 @@ function seedProfileDefaults(): void {
   app.memoryLibrarianEnabled = true;
   app.displayTimezone = detectTimezone();
   app.displayTimezonePersisted = false;
+  app.speechVoiceUri = undefined;
   app.userName = '';
   app.userLocation = '';
   // MCP integrations + cached tool catalog are per-account; seed

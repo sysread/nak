@@ -25,6 +25,14 @@ import { isLogLevel, type LogLevel } from '../../logger.svelte';
 export const USER_PROFILE_FIELD_MAX = 200;
 
 /**
+ * Length ceiling for the stored read-aloud voice URI
+ * (`speechVoiceUri`) - see ui/speech.ts, which owns the feature.
+ * Same defensive posture as USER_PROFILE_FIELD_MAX: a corrupt blob
+ * can't balloon the settings JSONB.
+ */
+export const SPEECH_VOICE_URI_MAX = 200;
+
+/**
  * A named system prompt. `enabledByDefault` is the "ride along on every new
  * conversation" flag; per-thread enablement lives in component state (it
  * isn't persisted — see the note on Chat.svelte). Ids are client-generated
@@ -212,6 +220,17 @@ export interface UserSettings {
    * supabase/functions/venice/agents/{rem,deep_sleep}.ts.
    */
   memoryLibrarianEnabled?: boolean;
+  /**
+   * URI of the OS voice (SpeechSynthesisVoice.voiceURI) the read-aloud
+   * button uses for assistant replies. Absent means "browser default".
+   * A value that doesn't resolve on the current device (picked on
+   * another machine, or the OS dropped it) reads as browser default at
+   * speak time via pickVoice in ui/speech.ts - the picker surfaces the
+   * mismatch with a placeholder option rather than silently dropping
+   * it. Validated by coerceSettings (non-empty string, length-capped
+   * by SPEECH_VOICE_URI_MAX); the voice list itself is per-device.
+   */
+  speechVoiceUri?: string;
   /**
    * Free-form display name the user wants the model to address them
    * by. Optional - absent / empty string means "no name supplied,
@@ -420,6 +439,16 @@ export function coerceSettings(raw: unknown): UserSettings {
     // the zone list client-side. The 128-char ceiling is a defensive
     // cap so a malformed blob can't balloon.
     out.displayTimezone = tzCandidate;
+  }
+  // Read-aloud voice URI: a non-empty string sets the OS voice;
+  // anything else (empty, over-long, mistyped) reads as absent and
+  // the engine falls back to its default voice.
+  if (
+    typeof r.speechVoiceUri === 'string' &&
+    r.speechVoiceUri.length > 0 &&
+    r.speechVoiceUri.length <= SPEECH_VOICE_URI_MAX
+  ) {
+    out.speechVoiceUri = r.speechVoiceUri;
   }
   // userName / userLocation: free-form opt-in profile strings. Empty
   // string is treated as absent so the prompt builder doesn't have to

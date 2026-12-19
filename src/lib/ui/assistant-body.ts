@@ -122,3 +122,14 @@ export function parseCitationRefHref(href: string): number | null {
   if (!Number.isFinite(idx)) return null;
   return idx;
 }
+
+/**
+ * Tooltip + accessible label for the read-aloud toggle (the Web
+ * Speech button in this action bar - mechanism lives in
+ * ui/speech.ts). The speaking state turns the button into a stop
+ * control, and the label must say so before the click: an unlabeled
+ * stop control reads as broken.
+ */
+export function readAloudTitle(speaking: boolean): string {
+  return speaking ? 'Stop reading aloud' : 'Read this reply aloud';
+}

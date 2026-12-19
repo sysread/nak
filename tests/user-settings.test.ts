@@ -99,6 +99,18 @@ describe('coerceSettings', () => {
     expect(coerceSettings({ editImageModel: 123 })).toEqual({});
   });
 
+  it('passes through a non-empty speechVoiceUri string and drops bad values', () => {
+    expect(coerceSettings({ speechVoiceUri: 'com.apple.speech.synthesis.voice.Fred' })).toEqual({
+      speechVoiceUri: 'com.apple.speech.synthesis.voice.Fred',
+    });
+    // Empty / non-string is "not set" - the engine uses its default voice.
+    expect(coerceSettings({ speechVoiceUri: '' })).toEqual({});
+    expect(coerceSettings({ speechVoiceUri: 42 })).toEqual({});
+    // Over-long values are dropped (SPEECH_VOICE_URI_MAX) so a corrupt
+    // blob can't balloon the settings JSONB.
+    expect(coerceSettings({ speechVoiceUri: 'v'.repeat(201) })).toEqual({});
+  });
+
   it('tolerates an empty object', () => {
     expect(coerceSettings({})).toEqual({});
   });

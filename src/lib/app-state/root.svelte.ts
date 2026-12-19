@@ -240,6 +240,16 @@ interface AppState {
    */
   displayTimezonePersisted: boolean;
   /**
+   * URI of the OS voice (SpeechSynthesisVoice.voiceURI) the
+   * read-aloud button on assistant messages uses. Undefined = browser
+   * default. Persisted as `profiles.settings.speechVoiceUri`; a value
+   * that doesn't resolve on this device reads as browser default at
+   * speak time (ui/speech.ts pickVoice). The voice LIST is per-device
+   * even though the choice follows the account. Seeded undefined;
+   * overwritten from Supabase on unlock.
+   */
+  speechVoiceUri: string | undefined;
+  /**
    * Free-form display name the user entered in Settings -> AI ->
    * About you. Empty string means "not set"; chat-loop reads both
    * profile fields per-turn and only emits the User profile block
@@ -311,6 +321,7 @@ export const app = $state<AppState>({
   memoryLibrarianEnabled: true,
   displayTimezone: detectTimezone(),
   displayTimezonePersisted: false,
+  speechVoiceUri: undefined,
   userName: '',
   userLocation: '',
   mcpIntegrations: [],

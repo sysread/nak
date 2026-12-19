@@ -203,6 +203,9 @@ changing a contract that other features depend on.
   implements.
 - [Settings](./settings.md) - the settings modal +
   `profiles.settings` JSONB + theme.
+- [Speech](./speech.md) - the read-aloud button on assistant
+  messages + the voice-selection setting (client-side Web Speech
+  API; no backend surface).
 - [Help](./help.md) - in-app rendering of `docs/user/`.
 - [Logging](./logging.md) - the `createLogger` surface, the
   in-app log drawer, and the edge-to-main log relay.

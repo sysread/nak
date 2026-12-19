@@ -267,11 +267,33 @@ received; click again (or press Escape) to close it.
 
 Every message card carries the time it was created at the left edge of
 its action row, as a small `yyyy-mm-dd HH:mm` stamp (24-hour clock).
-Assistant replies show it alongside the copy, sources, and regenerate
+Assistant replies show it alongside the copy, read-aloud, sources, and
+regenerate
 buttons; your own messages show it on their own row even when there's
 nothing else there. The time is rendered in your display timezone,
 the same setting the context ring's detail row uses. Nak detects
 the timezone from your browser; you can override it in Settings.
+
+## Read a reply aloud
+
+Every settled assistant reply carries a speaker button in its
+action row. Click it and your browser reads the message out loud
+using one of the voices your device already has. While the reading
+runs, the button turns into a stop control, so you can cancel at
+any point. Leaving the conversation (or regenerating the reply)
+stops the reading too.
+
+The reading happens entirely in your browser - nothing is sent
+anywhere - and it reads the words, not the formatting: code blocks
+drop, links reduce to their visible text, and citation markers
+disappear.
+
+Pick the voice in **Settings > AI > Read replies aloud**. The list
+is the voices your operating system or browser provides, so it
+differs per device even though the choice follows your account.
+Leaving it on **Browser default** uses the system's own pick. On a
+browser without speech support the button and the setting don't
+appear at all.
 
 ## Copying, editing, and deleting messages
 

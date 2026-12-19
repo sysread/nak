@@ -86,7 +86,10 @@ scan-aid toggle, the **Intuition** toggle (on by default; see
 [Intuition](./intuition.md) - turning it off skips the pre-game pass
 and hides the brain pill, on this device), and **reply notifications**
 (an optional desktop/mobile ping
-when a reply lands while you're looking elsewhere). Chat models live
+when a reply lands while you're looking elsewhere), plus the
+**read-aloud voice** picker (the voice the speaker button on
+assistant replies uses; see [Chat](./chat.md#read-a-reply-aloud)).
+Chat models live
 on the **Model profiles** pane; the named system prompts have their
 own **Custom prompts** pane.
 

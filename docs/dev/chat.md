@@ -639,6 +639,10 @@ A chat turn goes:
   it. System prompts configured as `enabledByDefault`
   seed the per-thread active set; per-thread toggles aren't
   persisted. See `./settings.md`.
+- **Speech** - the read-aloud toggle in AssistantBody's action bar
+  (client-side Web Speech API, no chat-loop involvement). The
+  component reads the voice choice off `app.speechVoiceUri`, which
+  Settings writes. See `./speech.md`.
 - **Auth-session** - the screen renders only after `activate()`
   instantiates `app.supabase` + `app.venice`. A separate
   in-screen gate (`{:else if !session} <Auth />`) handles the

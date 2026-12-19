@@ -35,3 +35,16 @@ describe('applyServerSettings boolean hydration defaults', () => {
     expect(app.wikiRecordExtractionEnabled).toBe(true);
   });
 });
+
+describe('applyServerSettings speechVoiceUri hydration', () => {
+  it('resolves an absent speechVoiceUri to undefined (browser default)', () => {
+    applyServerSettings({ speechVoiceUri: 'voice.fred' });
+    applyServerSettings({});
+    expect(app.speechVoiceUri).toBeUndefined();
+  });
+
+  it('keeps a saved uri', () => {
+    applyServerSettings({ speechVoiceUri: 'voice.fred' });
+    expect(app.speechVoiceUri).toBe('voice.fred');
+  });
+});

@@ -73,6 +73,7 @@
     persistClearWritingEnabled,
     persistIntuitionEnabled,
     persistNotifyOnComplete,
+    persistSpeechVoiceUri,
     persistWikiAutomaticEnabled,
     persistIntentsEnabled,
     persistRulesEnabled,
@@ -89,6 +90,14 @@
   import { detectTimezone, normalizeTimezone } from '$lib/timezone';
   import { resetAllWikiData } from '$lib/wiki-store.svelte';
   import { isSupported as notificationsSupported, requestPermission } from '$lib/notifications.svelte';
+  import {
+    isSpeechSupported,
+    listVoices,
+    pickerOptionsWithFallback,
+    subscribeVoicesChanged,
+    voiceOptionLabel,
+    type SpeechVoiceOption,
+  } from '$lib/ui/speech';
   import { LOG_LEVELS, LOG_LEVEL_LABELS, type LogLevel } from '$lib/logger.svelte';
   import {
     THINKING_LEVELS,
@@ -309,6 +318,38 @@
   let userLocation = $state<string>(app.userLocation);
   let modelError = $state<string | null>(null);
   let modelInfo = $state<string | null>(null);
+
+  // --- Read aloud (Web Speech API) ---
+  // The voice picker renders only where the browser exposes
+  // speechSynthesis (same optional-surface gate as Notification
+  // above). The option list re-reads when the engine fires
+  // voiceschanged: Chromium and Safari populate the OS voice list
+  // asynchronously, so the list captured at open time can be empty
+  // and fill in a beat later. The picker additionally stays hidden
+  // while the list is empty - a browser with the API but zero voices
+  // gets nothing rather than a dead control.
+  const speechSupported = isSpeechSupported();
+  let speechVoices = $state<readonly SpeechVoiceOption[]>(speechSupported ? listVoices() : []);
+  const speechPickerOptions = $derived(
+    pickerOptionsWithFallback(speechVoices, app.speechVoiceUri)
+  );
+
+  $effect(() => {
+    if (!speechSupported) return;
+    return subscribeVoicesChanged(() => {
+      speechVoices = listVoices();
+    });
+  });
+
+  async function onPickSpeechVoice(uri: string): Promise<void> {
+    if (uri === (app.speechVoiceUri ?? '')) return;
+    modelError = null;
+    try {
+      await persistSpeechVoiceUri(uri === '' ? undefined : uri);
+    } catch (err) {
+      modelError = err instanceof Error ? err.message : String(err);
+    }
+  }
 
   // Display timezone. Lives in the AI -> About you section because
   // the model uses it to reason about "what time is it for the user"
@@ -2138,6 +2179,38 @@
             <button type="button" onclick={onEnableNotifyPermission}>
               Enable notifications for this browser
             </button>
+          </div>
+        {/if}
+
+        {#if speechSupported && speechVoices.length > 0}
+          <!-- Read-aloud voice picker. Gated twice: on the Web Speech
+               API existing, and on the OS voice list being non-empty
+               (the async-population quirk above - the section appears
+               once the list lands). -->
+          <h3 class="pane-section">Read replies aloud</h3>
+          <p class="subtle">
+            Assistant replies carry a speaker button that reads the
+            message out loud. The reading happens entirely in your
+            browser - nothing is sent anywhere. Pick a voice below;
+            the voice list is this device's, even though the choice
+            follows your account across devices. A saved voice that
+            this device doesn't have reads in the browser's default
+            voice instead.
+          </p>
+          <div class="form-row">
+            <select
+              name="speech-voice"
+              aria-label="Read-aloud voice"
+              value={app.speechVoiceUri ?? ''}
+              onchange={(e) => {
+                void onPickSpeechVoice((e.currentTarget as HTMLSelectElement).value);
+              }}
+            >
+              <option value="">Browser default</option>
+              {#each speechPickerOptions as v (v.uri)}
+                <option value={v.uri}>{voiceOptionLabel(v)}</option>
+              {/each}
+            </select>
           </div>
         {/if}
 

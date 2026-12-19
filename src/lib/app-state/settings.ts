@@ -157,6 +157,15 @@ function setDisplayTimezone(tz: string): void {
 }
 
 /**
+ * Apply the read-aloud voice URI in memory. Empty string / undefined
+ * is "browser default". Does NOT persist; user-driven changes route
+ * through `persistSpeechVoiceUri`.
+ */
+function setSpeechVoiceUri(uri: string | undefined): void {
+  app.speechVoiceUri = uri && uri.length > 0 ? uri : undefined;
+}
+
+/**
  * Flip the in-memory "automatic wiki updates" flag. The live switch
  * is the persisted setting: the server-side wiki sweep's claim
  * predicate reads profiles.settings.wikiAutomaticEnabled per
@@ -517,6 +526,25 @@ export async function persistDisplayTimezone(tz: string): Promise<void> {
   }
 }
 
+/**
+ * Save the read-aloud voice URI (SpeechSynthesisVoice.voiceURI).
+ * Undefined clears the pick - the engine falls back to its default
+ * voice. No server-side validation beyond the settings coercer: the
+ * voice list is per-device, so a stale uri is a routine state (the
+ * speak path reads it as browser default).
+ */
+export async function persistSpeechVoiceUri(uri: string | undefined): Promise<void> {
+  if (!app.supabase) throw new Error(NOT_CONNECTED);
+  const prev = app.speechVoiceUri;
+  setSpeechVoiceUri(uri);
+  try {
+    await app.supabase.updateSettings({ speechVoiceUri: uri });
+  } catch (err) {
+    setSpeechVoiceUri(prev);
+    throw err;
+  }
+}
+
 export async function persistTheme(mode: ColorMode, accent: Accent, style: UiStyle): Promise<void> {
   if (!app.supabase) throw new Error(NOT_CONNECTED);
   const prevMode = app.colorMode;
@@ -601,6 +629,9 @@ export function applyServerSettings(s: UserSettings): void {
   // activate()-seeded browser default), so Settings can distinguish saved
   // from suggested and the server day-gates' UTC fallback is visible.
   app.displayTimezonePersisted = !!s.displayTimezone;
+  // Read-aloud voice: always assign so a pick cleared on another tab
+  // drops it here too.
+  setSpeechVoiceUri(s.speechVoiceUri);
   // Profile: empty string is the "not set" sentinel; always
   // assign so explicit absence in the blob clears any value
   // carried over from a prior unlock or another tab.

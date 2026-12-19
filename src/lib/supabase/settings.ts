@@ -193,6 +193,19 @@ export async function updateSettings(
       toRemove.push('editImageModel');
     }
   }
+  if ('speechVoiceUri' in patch) {
+    // Same contract as imageModel: a non-empty string sets the OS
+    // voice; undefined / empty clears it so the engine falls back to
+    // its default voice at speak time.
+    if (
+      typeof patch.speechVoiceUri === 'string' &&
+      patch.speechVoiceUri.length > 0
+    ) {
+      toSet.speechVoiceUri = patch.speechVoiceUri;
+    } else {
+      toRemove.push('speechVoiceUri');
+    }
+  }
   if ('activeSessions' in patch) {
     if (patch.activeSessions === undefined) {
       toRemove.push('activeSessions');

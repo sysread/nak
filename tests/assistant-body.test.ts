@@ -13,6 +13,7 @@ import {
   hasCitationRefsInBody,
   isCitationsUnavailable,
   parseCitationRefHref,
+  readAloudTitle,
   showCitationsControls,
   showMessageActions,
 } from '../src/lib/ui/assistant-body';
@@ -40,6 +41,16 @@ describe('hasCitationRefsInBody', () => {
 
   it('is false for a single bare caret', () => {
     expect(hasCitationRefsInBody('^^^')).toBe(false);
+  });
+});
+
+describe('readAloudTitle', () => {
+  it('offers the read action when idle', () => {
+    expect(readAloudTitle(false)).toBe('Read this reply aloud');
+  });
+
+  it('offers the stop action while speaking', () => {
+    expect(readAloudTitle(true)).toBe('Stop reading aloud');
   });
 });
 

@@ -265,6 +265,10 @@ One file per use-case under [`use-cases/`](./use-cases/), named
   the dedicated generated-image card resolving by filename and
   rendering without a reload (the per-round attach never echoes over
   realtime).
+- [chat-read-aloud](./use-cases/chat-read-aloud.md) - the speaker
+  toggle on assistant replies (browser-side text-to-speech, stop
+  control, unmount-cancel) and the voice picker in Settings -> AI,
+  including the no-voices degradation arm.
 - [settings-image-model-picker](./use-cases/settings-image-model-picker.md) -
   the Settings image-model dropdown, the imageModel settings round-trip,
   and the image tool (op=generate) resolving the configured model (with default
