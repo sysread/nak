@@ -242,7 +242,9 @@ The UI panel's readability fixes, decided 2026-12-18:
   the shell's `onDeselect` auto-opens the drawer on mobile (the
   cookbook panel's deselect flow). The sidebar rows read as an
   issues list: leading status dot + title on line one, status
-  word / kind / filed date as the meta line.
+  word / kind / filed date as the meta line. A trailing accent dot
+  marks a report with unseen activity (the live-refresh consumer
+  below); opening the report clears it.
 
 ## Attachments (the filing form's screenshot + the chat-image copy)
 
@@ -413,6 +415,21 @@ never filters visibility.
    (`turn_complete` / `turn_error` routes) and by the QA use case's
    stream-completion step.
 
+**The live-refresh consumer (the Feedback screen's realtime)**: the
+same ingest also drives the UI. Chat.svelte's notify-ingest handler,
+on a feedback-surface route, calls the feedback store's
+`handleFeedbackLogEvent(supabase, report_id)`, which quietly
+refetches the affected surfaces (no spinner): the open detail when
+the named report is the one on screen, otherwise just that report's
+sidebar row (a single op=get, whole-row upsert - never a full list
+re-query, which would flash the loading state and fight the capped
+list's ordering). The refresh rides the ROUTE decision, not the
+OS-notification delivery, so it works with notifications disabled.
+A report that is not on screen gets an unseen mark
+(`unseenReportIds`, session-local) that the sidebar renders as an
+accent dot; opening the report (loadFeedbackReport) clears the mark,
+and an errored open keeps it - nothing was seen.
+
 ## Interactions with other features
 
 - **Tools** - the third combo tool in the registry; the toolbox
@@ -431,8 +448,12 @@ never filters visibility.
 - **Logging** - feedback state changes (edge tool close/reopen/
   reply, desk set/reply) publish structured events on the
   `logs:<userId>` relay channel under the `feedback` source; the
-  browser classifies them into OS notifications (see "Notifications
-  on feedback events" above). See `logging.md`.
+  browser classifies them into OS notifications AND drives the
+  Feedback screen's live refresh from the same route decision (the
+  feedback store's `handleFeedbackLogEvent` quietly refetches the
+  open detail or the named list row, and marks unseen activity for
+  the sidebar's dot). See `logging.md` and "Notifications on
+  feedback events" above.
 
 ## Gotchas
 

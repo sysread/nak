@@ -21,9 +21,10 @@
    * All IO rides the /feedback route through the facade proxy (D1:
    * the browser never touches the zero-policy tables); the store owns
    * the fetch/mutation discipline, including the close/reopen
-   * lost-race refetch. There is no realtime: the desk's moves land
-   * here on the next load or the top-bar Refresh action (D1's
-   * poll-on-open posture).
+   * lost-race refetch. The desk's moves land live: feedback events
+   * on the log relay (logs:<userId>) drive the store's quiet refresh
+   * (handleFeedbackLogEvent, wired through Chat.svelte's notify-ingest
+   * handler), and the top-bar Refresh stays as the manual fallback.
    */
   import { app } from '$lib/state.svelte';
   import { route, navigate } from '$lib/routing.svelte';

@@ -10,6 +10,7 @@ import {
   ROW_SNIPPET_CHARS,
   actorLabel,
   authorLabel,
+  clearFeedbackUnseen,
   closeFeedbackPayload,
   feedbackActionNotice,
   feedbackAttachmentFileError,
@@ -20,7 +21,9 @@ import {
   feedbackPanelSurface,
   feedbackReplyFormError,
   filedDateLabel,
+  hasUnseenFeedbackActivity,
   isFeedbackLostRaceError,
+  markFeedbackUnseen,
   reportFeedbackPayload,
   replyFeedbackPayload,
   reopenFeedbackPayload,
@@ -120,8 +123,9 @@ describe('list-row formatting', () => {
     expect(feedbackEmptyMessage('caps')).toBe('No matches.');
   });
 
-  it('formats a short filed date, empty for an unparseable stamp', () => {
-    expect(filedDateLabel('2026-12-17T10:00:00Z')).toBe('Dec 17');
+  it('formats a full date-time stamp, empty for an unparseable stamp', () => {
+    expect(filedDateLabel('2026-12-17T10:00:00Z')).toBe('2026-12-17 10:00');
+    expect(filedDateLabel('2027-01-05T08:07:00Z')).toBe('2027-01-05 08:07');
     expect(filedDateLabel('not a date')).toBe('');
   });
 });
@@ -407,5 +411,26 @@ describe('action notice', () => {
         DONE
       )
     ).toEqual({ className: 'error', text: 'Add a title first.' });
+  });
+});
+
+describe('unseen-activity indicators (the log-relay nav dot)', () => {
+  it('marks a report unseen once, preserving order', () => {
+    expect(markFeedbackUnseen([], 'b')).toEqual(['b']);
+    expect(markFeedbackUnseen(['a'], 'b')).toEqual(['a', 'b']);
+    // A repeat event for the same report must not duplicate the mark.
+    expect(markFeedbackUnseen(['a', 'b'], 'b')).toEqual(['a', 'b']);
+  });
+
+  it('clears a mark and tolerates an absent id', () => {
+    expect(clearFeedbackUnseen(['a', 'b'], 'a')).toEqual(['b']);
+    expect(clearFeedbackUnseen(['b'], 'a')).toEqual(['b']);
+    expect(clearFeedbackUnseen([], 'a')).toEqual([]);
+  });
+
+  it('the row dot shows only for marked ids', () => {
+    expect(hasUnseenFeedbackActivity('a', ['a', 'b'])).toBe(true);
+    expect(hasUnseenFeedbackActivity('c', ['a', 'b'])).toBe(false);
+    expect(hasUnseenFeedbackActivity('a', [])).toBe(false);
   });
 });

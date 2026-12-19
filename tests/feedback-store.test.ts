@@ -16,6 +16,7 @@ import {
   replyToFeedbackReport,
   closeFeedbackReport,
   reopenFeedbackReport,
+  handleFeedbackLogEvent,
   patchReportRow,
   upsertReportRow,
 } from '../src/lib/feedback-store.svelte';
@@ -50,6 +51,7 @@ function resetStore(): void {
   feedbackStore.detail = null;
   feedbackStore.detailState = 'idle';
   feedbackStore.detailError = null;
+  feedbackStore.unseenReportIds = [];
 }
 
 // A manually-resolved promise so a test can hold one flight open,
@@ -360,5 +362,139 @@ describe('list row helpers', () => {
     expect(feedbackStore.results.map((r) => r.status)).toEqual(['done']);
     upsertReportRow(report('b'));
     expect(feedbackStore.results.map((r) => r.id)).toEqual(['b', 'a']);
+  });
+});
+
+describe('handleFeedbackLogEvent (live refresh from the log relay)', () => {
+  it('quietly refetches the open detail and the list row when the event names the viewed report, without marking unseen', async () => {
+    const ops: Array<Record<string, unknown>> = [];
+    const supabase = fakeSupabase((payload) => {
+      ops.push(payload);
+      return {
+        found: true,
+        report: report('a', { status: 'in_progress' }),
+        replies: [],
+        transitions: [],
+      };
+    });
+    feedbackStore.results = [report('a')];
+    await loadFeedbackReport(supabase, 'a');
+    await handleFeedbackLogEvent(supabase, 'a');
+    // The event's refetch is the second get; the detail lands without
+    // a loading state change (quiet), and the sidebar row catches up.
+    expect(ops.map((p) => p.op)).toEqual(['get', 'get']);
+    expect(feedbackStore.detailState).toBe('ok');
+    expect(
+      feedbackStore.detail?.found ? feedbackStore.detail.report.status : null
+    ).toBe('in_progress');
+    expect(feedbackStore.results[0].status).toBe('in_progress');
+    // The report is open on screen - the activity is seen by definition.
+    expect(feedbackStore.unseenReportIds).toEqual([]);
+  });
+
+  it('refreshes only the named list row for a non-viewed report and marks it unseen', async () => {
+    const ops: Array<Record<string, unknown>> = [];
+    const supabase = fakeSupabase((payload) => {
+      ops.push(payload);
+      const id = payload.id as string;
+      return {
+        found: true,
+        report: report(id, { status: 'in_progress' }),
+        replies: [],
+        transitions: [],
+      };
+    });
+    feedbackStore.results = [report('a'), report('b')];
+    await handleFeedbackLogEvent(supabase, 'a');
+    expect(ops.map((p) => p.op)).toEqual(['get']);
+    expect(ops[0].id).toBe('a');
+    expect(feedbackStore.results[0].status).toBe('in_progress');
+    expect(feedbackStore.results[1].status).toBe('open');
+    expect(feedbackStore.detailId).toBeNull();
+    expect(feedbackStore.unseenReportIds).toEqual(['a']);
+  });
+
+  it('marks an unknown report unseen without fetching anything (the dot waits for a row)', async () => {
+    const supabase = fakeSupabase(() => {
+      throw new Error('no IO expected for a report with no surfaces');
+    });
+    await handleFeedbackLogEvent(supabase, 'ghost');
+    expect(feedbackStore.unseenReportIds).toEqual(['ghost']);
+  });
+
+  it('an event for a list row never disturbs the open detail of another report', async () => {
+    const ops: Array<Record<string, unknown>> = [];
+    const supabase = fakeSupabase((payload) => {
+      ops.push(payload);
+      const id = payload.id as string;
+      return {
+        found: true,
+        report: report(id, { status: 'in_progress' }),
+        replies: [],
+        transitions: [],
+      };
+    });
+    feedbackStore.results = [report('a'), report('b')];
+    await loadFeedbackReport(supabase, 'b');
+    ops.length = 0;
+    await handleFeedbackLogEvent(supabase, 'a');
+    expect(ops.map((p) => p.id)).toEqual(['a']);
+    expect(feedbackStore.detailId).toBe('b');
+    expect(feedbackStore.detailState).toBe('ok');
+    expect(feedbackStore.unseenReportIds).toEqual(['a']);
+  });
+
+  it('marks the same report once and refetches again for a repeat event', async () => {
+    const supabase = fakeSupabase(() => ({
+      found: true,
+      report: report('a', { status: 'in_progress' }),
+      replies: [],
+      transitions: [],
+    }));
+    feedbackStore.results = [report('a')];
+    await handleFeedbackLogEvent(supabase, 'a');
+    await handleFeedbackLogEvent(supabase, 'a');
+    expect(feedbackStore.unseenReportIds).toEqual(['a']);
+    expect(feedbackStore.results[0].status).toBe('in_progress');
+  });
+
+  it('swallows a failed row refetch but still marks the activity unseen', async () => {
+    const supabase = fakeSupabase(() => {
+      throw new Error('feedback get failed: boom');
+    });
+    feedbackStore.results = [report('a')];
+    await expect(handleFeedbackLogEvent(supabase, 'a')).resolves.toBeUndefined();
+    expect(feedbackStore.error).toBeNull();
+    expect(feedbackStore.unseenReportIds).toEqual(['a']);
+  });
+
+  it('clears the unseen flag when the report is opened (both load shapes)', async () => {
+    const supabase = fakeSupabase((payload) => {
+      if (payload.id === 'ghost') return { found: false };
+      return {
+        found: true,
+        report: report(payload.id as string),
+        replies: [],
+        transitions: [],
+      };
+    });
+    feedbackStore.results = [report('a'), report('ghost')];
+    await handleFeedbackLogEvent(supabase, 'a');
+    await handleFeedbackLogEvent(supabase, 'ghost');
+    expect(feedbackStore.unseenReportIds).toEqual(['a', 'ghost']);
+    await loadFeedbackReport(supabase, 'a');
+    expect(feedbackStore.unseenReportIds).toEqual(['ghost']);
+    await loadFeedbackReport(supabase, 'ghost');
+    expect(feedbackStore.unseenReportIds).toEqual([]);
+  });
+
+  it('keeps the unseen flag when the open fetch errors (nothing was seen)', async () => {
+    const supabase = fakeSupabase(() => {
+      throw new Error('feedback get failed: boom');
+    });
+    await handleFeedbackLogEvent(supabase, 'a');
+    await loadFeedbackReport(supabase, 'a');
+    expect(feedbackStore.detailState).toBe('error');
+    expect(feedbackStore.unseenReportIds).toEqual(['a']);
   });
 });

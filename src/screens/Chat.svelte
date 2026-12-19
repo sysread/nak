@@ -204,6 +204,7 @@
     feedbackStore,
     runFeedbackSearch,
     loadFeedbackReport,
+    handleFeedbackLogEvent,
   } from '$lib/feedback-store.svelte';
   import {
     skillsStore,
@@ -2330,8 +2331,14 @@
   // the user's attention - feedback events, the stream's terminal
   // events). The router maps each flagged entry to the ONE notify
   // surface; the drawer pass-through is unconditional either way.
+  // Feedback events double as the Feedback screen's live-refresh
+  // signal: the store refetches the affected surfaces quietly so the
+  // desk's moves land on screen without a manual refresh (the route
+  // decision, not the OS-notification delivery, drives it - live
+  // refresh works with notifications disabled).
   $effect(() => {
     if (!app.supabase || !sessionUserId) return;
+    const supabase = app.supabase;
     onNotifyIngest((entry) => {
       const route = routeNotifyEntry(entry, {
         activeThreadId,
@@ -2339,7 +2346,11 @@
           void selectThread(id);
         },
       });
-      if (route) deliverNotifyRoute(route);
+      if (!route) return;
+      deliverNotifyRoute(route);
+      if (route.surface === 'feedback') {
+        void handleFeedbackLogEvent(supabase, route.args.reportId);
+      }
     });
     const unsubscribe = app.supabase.subscribeToUserLogs(
       sessionUserId,
@@ -8615,10 +8626,10 @@
           </div>
         {:else if drawerTab === 'feedback'}
           <!-- Feedback top-bar (administrator only). Refresh: the
-               queue has no realtime (D1) - the desk's moves land on
-               the next load or this poll; the open report reloads
-               with it. File report: flips the $bindable trigger the
-               Feedback panel watches. -->
+               desk's moves land live over the log relay
+               (handleFeedbackLogEvent); this manual refresh stays as
+               the fallback for a missed event. File report: flips
+               the $bindable trigger the Feedback panel watches. -->
           {@const actions = [
             {
               id: 'refresh-reports',

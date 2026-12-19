@@ -64,9 +64,11 @@ export function feedbackEmptyMessage(query: string): string {
 }
 
 /**
- * "Dec 17" style short date for list rows and thread stamps.
- * Locale-stable (en-US) so output doesn't drift by machine locale,
- * and rendered in UTC so a pinning test can't flip between a UTC CI
+ * "2026-12-17 10:00" stamp for list rows and thread stamps. Full
+ * date + time so same-day replies are distinguishable (a month + day
+ * label made every reply on filing day look same-timed). Locale
+ * independent by construction (numeric parts, hand-padded) and
+ * rendered in UTC so a pinning test can't flip between a UTC CI
  * runner and a local machine west of it (the followups-inspector
  * precedent). Empty string for an unparseable stamp - the caller
  * renders nothing rather than a misleading epoch.
@@ -74,11 +76,12 @@ export function feedbackEmptyMessage(query: string): string {
 export function filedDateLabel(iso: string): string {
   const at = Date.parse(iso);
   if (Number.isNaN(at)) return '';
-  return new Date(at).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  });
+  const d = new Date(at);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return (
+    `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}` +
+    ` ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`
+  );
 }
 
 // ---------------------------------------------------------------
@@ -293,6 +296,44 @@ export function feedbackGovernFormError(
     return `Note must be ${MAX_FEEDBACK_STATUS_NOTE_CHARS} chars or fewer.`;
   }
   return null;
+}
+
+// ---------------------------------------------------------------
+// Unseen-activity indicators (the log-relay nav dot)
+// ---------------------------------------------------------------
+
+/**
+ * Mark a report as having activity the user hasn't seen (a desk
+ * reply or status change arrived over the log relay while the
+ * report wasn't open). Deduplicates: a repeat event for the same
+ * report must not stack the mark.
+ */
+export function markFeedbackUnseen(
+  unseen: string[],
+  reportId: string
+): string[] {
+  if (unseen.includes(reportId)) return unseen;
+  return [...unseen, reportId];
+}
+
+/**
+ * Clear a report's unseen mark - the user opened the report and the
+ * activity became visible. Removing an unmarked id is a no-op.
+ */
+export function clearFeedbackUnseen(
+  unseen: string[],
+  reportId: string
+): string[] {
+  return unseen.filter((id) => id !== reportId);
+}
+
+/** The sidebar row's dot decision: true when the report carries an
+ *  unseen mark (the dot renders; the component owns the styling). */
+export function hasUnseenFeedbackActivity(
+  reportId: string,
+  unseen: string[]
+): boolean {
+  return unseen.includes(reportId);
 }
 
 // ---------------------------------------------------------------

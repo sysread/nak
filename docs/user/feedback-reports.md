@@ -81,7 +81,12 @@ popup fired.
 The drawer's Feedback tab is the administrator's window on the
 queue. The list reads like an issues list: each row shows a status
 dot, the report's title, and (under it) the status, the kind, and
-the day it was filed. Opening a report shows the full body, the
+the day it was filed. The screen is live: when the desk replies or
+moves a report's status, the open report and its list row update
+on their own, and a report with activity you haven't opened yet
+carries a small accent dot on its row until you open it.
+
+Opening a report shows the full body, the
 reply thread, and the status history; on a phone, a "Back to
 reports" button at the top of the report returns to the list.
 

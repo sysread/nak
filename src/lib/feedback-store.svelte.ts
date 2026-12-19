@@ -21,6 +21,13 @@
  * an optimistic-append dance; a close/reopen whose guard reports a
  * lost race refetches BEFORE the error surfaces, so the panel shows
  * the truth the refusal describes (SF-6).
+ *
+ * The store also consumes the log relay: feedback events (the desk's
+ * replies and status changes) arrive through Chat.svelte's
+ * notify-ingest handler into handleFeedbackLogEvent, which refetches
+ * the affected surfaces quietly and marks unseen activity
+ * (unseenReportIds) for the sidebar's dot. Opening a report clears
+ * the mark.
  */
 import type {
   FeedbackDetail,
@@ -34,7 +41,9 @@ import {
 } from './supabase/types/feedback';
 import {
   closeFeedbackPayload,
+  clearFeedbackUnseen,
   isFeedbackLostRaceError,
+  markFeedbackUnseen,
   reopenFeedbackPayload,
   replyFeedbackPayload,
   reportFeedbackPayload,
@@ -62,6 +71,14 @@ interface FeedbackStore {
   detail: FeedbackDetail | null;
   detailState: FeedbackOpenState;
   detailError: string | null;
+  /**
+   * Reports with activity the user hasn't seen (a desk reply or
+   * status change that arrived over the log relay while the report
+   * was not the open detail). Session-local - the sidebar's dot
+   * reads it; opening the report clears the mark. See
+   * handleFeedbackLogEvent.
+   */
+  unseenReportIds: string[];
 }
 
 export const feedbackStore = $state<FeedbackStore>({
@@ -75,6 +92,7 @@ export const feedbackStore = $state<FeedbackStore>({
   detail: null,
   detailState: 'idle',
   detailError: null,
+  unseenReportIds: [],
 });
 
 // Monotonic flight tokens, one per surface: only the most recently
@@ -138,6 +156,13 @@ export async function loadFeedbackReport(
     const raw = await supabase.feedbackOp({ op: 'get', id });
     if (token !== detailToken) return;
     writeDetail(raw);
+    // The report is now on screen (ok or missing) - any unseen mark
+    // has done its job. An errored fetch clears nothing: nothing was
+    // seen.
+    feedbackStore.unseenReportIds = clearFeedbackUnseen(
+      feedbackStore.unseenReportIds,
+      id
+    );
   } catch (err) {
     if (token !== detailToken) return;
     feedbackStore.detail = null;
@@ -184,6 +209,59 @@ async function refreshDetailQuietly(
   } catch {
     // Intentional: see the docblock.
   }
+}
+
+/**
+ * Quietly refetch one report's row for the sidebar list (the
+ * log-relay ingest's list half). Writes the coerced whole row, so
+ * concurrent refetches converge and no supersede token is needed;
+ * shares none with the detail surface either - a row refresh must
+ * not invalidate an in-flight detail load. Best-effort: a failed
+ * refresh leaves the current row standing (the quiet-refresh
+ * posture).
+ */
+async function refreshReportRowQuietly(
+  supabase: SupabaseService,
+  id: string
+): Promise<void> {
+  try {
+    const raw = await supabase.feedbackOp({ op: 'get', id });
+    const detail = coerceFeedbackDetail(raw);
+    if (detail?.found) upsertReportRow(detail.report);
+  } catch {
+    // Intentional: the next event or manual refresh retries.
+  }
+}
+
+/**
+ * The log-relay ingest consumer (the Feedback screen's live half):
+ * the desk's replies and status changes arrive as feedback events on
+ * the logs channel, and this refetches the affected surfaces
+ * quietly - no spinner - so the open detail and the sidebar row
+ * track the desk's moves without a manual refresh. A report that is
+ * not the open detail gets the unseen mark the sidebar's dot
+ * renders; opening the report clears it (loadFeedbackReport).
+ *
+ * Driven by Chat.svelte's notify-ingest handler, which parsed the
+ * event payload's report_id out of the log entry.
+ */
+export async function handleFeedbackLogEvent(
+  supabase: SupabaseService,
+  reportId: string
+): Promise<void> {
+  if (feedbackStore.detailId === reportId) {
+    // Open on screen: the refresh lands the change in front of the
+    // user, so the activity counts as seen - no dot.
+    await refreshDetailQuietly(supabase, reportId);
+    return;
+  }
+  if (feedbackStore.results.some((r) => r.id === reportId)) {
+    await refreshReportRowQuietly(supabase, reportId);
+  }
+  feedbackStore.unseenReportIds = markFeedbackUnseen(
+    feedbackStore.unseenReportIds,
+    reportId
+  );
 }
 
 /** The args the filing form sends through the report op. */

@@ -26,6 +26,7 @@
     SEARCH_DEBOUNCE_MS,
     feedbackEmptyMessage,
     filedDateLabel,
+    hasUnseenFeedbackActivity,
     statusChipClass,
     statusChipLabel,
     titleSnippet,
@@ -112,6 +113,13 @@
               aria-hidden="true"
             ></span>
             <span class="feedback-list-title">{titleSnippet(r.title)}</span>
+            {#if hasUnseenFeedbackActivity(r.id, feedbackStore.unseenReportIds)}
+              <span
+                class="feedback-unseen-dot"
+                title="New activity"
+                aria-label="New activity"
+              ></span>
+            {/if}
           </span>
           <span class="feedback-issue-meta">
             <span class="feedback-issue-status {statusChipClass(r.status) ?? ''}">
@@ -186,6 +194,19 @@
     border-radius: var(--radius-pill);
     background: currentColor;
     opacity: 0.85;
+  }
+  /* The unseen-activity dot (live updates over the log relay): an
+     accent tick at the row's right edge - a report the desk touched
+     while it was not open carries one until it is opened again.
+     Deliberately its own color axis (accent, not the status tints):
+     status color is semantic, this one is attention. */
+  .feedback-unseen-dot {
+    flex: 0 0 auto;
+    margin-left: auto;
+    width: 0.45rem;
+    height: 0.45rem;
+    border-radius: var(--radius-round);
+    background: var(--accent);
   }
   .feedback-issue-meta {
     display: flex;

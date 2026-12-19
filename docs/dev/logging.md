@@ -296,8 +296,10 @@ only shapes the delivery. Never re-classify handler-side.
 - **Feedback reports** - the `feedback` source carries the
   subsystem's state-change events (edge tool + desk CLI),
   notify-flagged at the emit site; the ingest router delivers them
-  to the notify surface. See `feedback.md`, "Notifications on
-  feedback events".
+  to the notify surface, and the same route decision drives the
+  Feedback screen's live refresh (the feedback store refetches the
+  named report's surfaces quietly and marks unseen activity for the
+  nav dot). See `feedback.md`, "Notifications on feedback events".
 
 ## Gotchas
 
