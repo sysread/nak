@@ -10,7 +10,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import net from 'node:net';
 // @ts-expect-error - .mjs has no declarations, test behavior only
-import { buildAdminUnionUpsertSql, buildArmSql, buildDeskSeenNewsSql, buildDeskSeenSql, buildGetSql, buildHeartbeatSql, buildListSql, buildNextSql, buildNotifySql, buildPollSql, buildReplySql, buildResolveSql, buildSearchSql, buildSetSql, buildThreadSql, deskId, escapeSqlString, feedbackLogMessage, isNewerThanWatermark, parseTuplesRows, rebuildArgv, resolvePrefix, splitShellWords, truncateNote, validateIdPrefix, validateUuid, ARM_COLUMNS, FEEDBACK_STATUSES, PREFIX_MATCH_LIST_CAP, RESOLVE_COLUMNS } from '../scripts/lib/feedback.mjs';
+import { buildAdminUnionUpsertSql, buildArmSql, buildDeskSeenGateSql, buildDeskSeenNewsGateSql, buildDeskSeenNewsSql, buildDeskSeenSql, buildGetSql, buildHeartbeatSql, buildListSql, buildNextSql, buildNotifySql, buildPollSql, buildReplySql, buildResolveSql, buildSearchSql, buildSetSql, buildThreadSql, deskId, deskSeenEvent, DESK_SEEN_GATE_COLUMNS, escapeSqlString, feedbackLogMessage, isNewerThanWatermark, parseTuplesRows, rebuildArgv, resolvePrefix, splitShellWords, truncateNote, validateIdPrefix, validateUuid, ARM_COLUMNS, FEEDBACK_STATUSES, PREFIX_MATCH_LIST_CAP, RESOLVE_COLUMNS } from '../scripts/lib/feedback.mjs';
 import { FEEDBACK_STATUSES as CANONICAL_STATUSES } from '../src/lib/feedback';
 import { MAX_FEEDBACK_STATUS_NOTE_CHARS as CANONICAL_NOTE_CHARS } from '../src/lib/feedback';
 
@@ -339,6 +339,53 @@ describe('desk read-receipt builders', () => {
     // No id filter: ack asserts the whole queue's news is seen.
     expect(sql).toMatch(/^update public\.feedback_reports r /);
   });
+
+  it('the advance gate reads the gated reports before the stamp (the emit list)', () => {
+    // Single-report gate: the same unseen-activity predicate as the
+    // bulk stamp, scoped to the escaped id.
+    expect(() => buildDeskSeenGateSql('junk')).toThrow();
+    const gate = buildDeskSeenGateSql(UUID);
+    expect(gate).toMatch(/^select r\.id, r\.user_id from public\.feedback_reports r /);
+    expect(gate).toContain(`r.id = '${UUID}'`);
+    expect(gate).toContain('feedback_report_replies');
+    expect(gate).toContain('feedback_status_transitions');
+    // Gate and stamp cannot drift: the gate's where-clause carries
+    // the bulk stamp's predicate verbatim.
+    const stamp = buildDeskSeenNewsSql();
+    const stampWhere = stamp.slice(stamp.indexOf('where ') + 6, -1);
+    const bulkGate = buildDeskSeenNewsGateSql();
+    expect(bulkGate).toMatch(/^select r\.id, r\.user_id from public\.feedback_reports r /);
+    expect(bulkGate).toContain(stampWhere);
+    // No id filter on the bulk gate: one row per advanced report.
+    expect(bulkGate).not.toContain("r.id = '");
+    // The local tuples-parse contract: the gate select names its
+    // columns in exactly this order.
+    expect(DESK_SEEN_GATE_COLUMNS).toEqual(['id', 'user_id']);
+  });
+
+  it('the desk_seen event is a quiet, uuid-validated payload', () => {
+    expect(() => deskSeenEvent('junk')).toThrow();
+    expect(deskSeenEvent(UUID)).toEqual({
+      event: 'desk_seen',
+      report_id: UUID,
+    });
+  });
+
+  it('the seen emit renders notify OFF (a read never raises a banner)', () => {
+    // Default unchanged: the status/reply emits stay flagged.
+    const flagged = buildNotifySql(UUID, deskSeenEvent(UUID), 'desk read report 4dc3ef40');
+    expect(flagged).toContain("'notify', true");
+    const quiet = buildNotifySql(UUID, deskSeenEvent(UUID), 'desk read report 4dc3ef40', {
+      notify: false,
+    });
+    expect(quiet).toContain("'notify', false");
+  });
+
+  it('the drawer message reads the seen receipt as a desk read', () => {
+    expect(feedbackLogMessage(deskSeenEvent(UUID))).toBe(
+      `desk read report ${UUID.slice(0, 8)}`
+    );
+  });
 });
 
 describe('feedback desk arg plumbing (the mise usage-spec contract)', () => {
@@ -536,6 +583,12 @@ describe('drawer notify builder (report bc314e8f)', () => {
     const replyEvent = feedbackReplyEvent(UUID, 'desk', 'fixed');
     expect(feedbackLogMessage(statusEvent)).toBe(sharedMessage(statusEvent));
     expect(feedbackLogMessage(replyEvent)).toBe(sharedMessage(replyEvent));
+    // The desk_seen mirror rides the same parity pin: one shape, two
+    // runtimes, one drawer line.
+    const { feedbackDeskSeenEvent } = await import('$shared/feedback-log');
+    const seenEvent = deskSeenEvent(UUID);
+    expect(seenEvent).toEqual(feedbackDeskSeenEvent(UUID));
+    expect(feedbackLogMessage(seenEvent)).toBe(sharedMessage(seenEvent));
   });
 });
 

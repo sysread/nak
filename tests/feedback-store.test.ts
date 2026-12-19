@@ -508,6 +508,42 @@ describe('handleFeedbackLogEvent (live refresh from the log relay)', () => {
     }
   });
 
+  it('a desk_seen event refreshes the open detail quietly and never marks unseen', async () => {
+    // The read receipt (report 20ac0d7e): the desk's read advances
+    // the watermark, so the open thread's Seen markers land live.
+    // The report is open on screen - the activity is already seen -
+    // and a desk READ adds nothing to catch up on anyway.
+    const ops: Array<Record<string, unknown>> = [];
+    const supabase = fakeSupabase((payload) => {
+      ops.push(payload);
+      return {
+        found: true,
+        report: report('a', { desk_seen_at: '2026-12-18T10:00:00Z' }),
+        replies: [],
+        transitions: [],
+      };
+    });
+    feedbackStore.results = [report('a')];
+    await loadFeedbackReport(supabase, 'a');
+    ops.length = 0;
+    await handleFeedbackLogEvent(supabase, 'a', 'desk_seen');
+    expect(ops.map((p) => p.op)).toEqual(['get']);
+    expect(feedbackStore.detailState).toBe('ok');
+    expect(feedbackStore.unseenReportIds).toEqual([]);
+  });
+
+  it('a desk_seen event for a non-open report does nothing (no fetch, no dot)', async () => {
+    // The sidebar row shows no Seen state, so there is no surface to
+    // refresh - and "the desk read my report" is not unseen activity.
+    // The markers arrive with the next open.
+    const supabase = fakeSupabase(() => {
+      throw new Error('no IO expected for a quiet desk read');
+    });
+    feedbackStore.results = [report('a')];
+    await handleFeedbackLogEvent(supabase, 'a', 'desk_seen');
+    expect(feedbackStore.unseenReportIds).toEqual([]);
+  });
+
   it('marks an unknown report unseen without fetching anything (the dot waits for a row)', async () => {
     const supabase = fakeSupabase(() => {
       throw new Error('no IO expected for a report with no surfaces');

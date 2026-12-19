@@ -14,6 +14,7 @@
  */
 
 import type { LogEntry } from '$lib/logger.svelte';
+import type { FeedbackLogEvent } from '$shared/feedback-log';
 import {
   feedbackNotificationFromEvent,
   type FeedbackNotification,
@@ -63,6 +64,34 @@ function eventPayload(entry: {
     ) {
       return value as Record<string, unknown>;
     }
+  }
+  return null;
+}
+
+/**
+ * The feedback event payload on a feedback-source log entry, flagged
+ * or not (report 20ac0d7e: the desk's quiet desk_seen receipt drives
+ * the live refresh without ever notifying, so the DATA event and the
+ * ATTENTION decision are separate extractions - this is the data
+ * half; routeNotifyEntry is the attention half). Null for a
+ * non-feedback entry, an unshapable payload, or an unknown event
+ * kind.
+ */
+export function feedbackEventFromEntry(
+  entry: Pick<LogEntry, 'details' | 'source'>,
+): FeedbackLogEvent | null {
+  if (entry.source !== 'feedback') return null;
+  const payload = eventPayload(entry);
+  if (!payload) return null;
+  const reportId =
+    typeof payload.report_id === 'string' ? payload.report_id : null;
+  if (!reportId) return null;
+  if (
+    payload.event === 'status_change' ||
+    payload.event === 'reply' ||
+    payload.event === 'desk_seen'
+  ) {
+    return { ...payload, report_id: reportId } as FeedbackLogEvent;
   }
   return null;
 }

@@ -40,7 +40,21 @@ export interface FeedbackReplyEvent {
   body: string;
 }
 
-export type FeedbackLogEvent = FeedbackStatusChangeEvent | FeedbackReplyEvent;
+/**
+ * The desk CLI's read receipt (report 20ac0d7e): the desk_seen_at
+ * stamp path advanced past previously-unseen messages. Quiet by
+ * design - the Seen markers are the signal, so the emit site never
+ * sets the notify flag and no OS banner fires.
+ */
+export interface FeedbackDeskSeenEvent {
+  event: 'desk_seen';
+  report_id: string;
+}
+
+export type FeedbackLogEvent =
+  | FeedbackStatusChangeEvent
+  | FeedbackReplyEvent
+  | FeedbackDeskSeenEvent;
 
 /** The drawer's short id convention (the desk CLI prints the same). */
 export function shortReportId(reportId: string): string {
@@ -72,12 +86,21 @@ export function feedbackReplyEvent(
   return { event: 'reply', report_id: reportId, author, body };
 }
 
+export function feedbackDeskSeenEvent(
+  reportId: string,
+): FeedbackDeskSeenEvent {
+  return { event: 'desk_seen', report_id: reportId };
+}
+
 /** The drawer line for the event (the message next to the source
  * tag). One compact sentence; the event object carries the details. */
 export function feedbackLogMessage(event: FeedbackLogEvent): string {
   const short = shortReportId(event.report_id);
   if (event.event === 'status_change') {
     return `report ${short}: ${event.from_status} -> ${event.to_status}`;
+  }
+  if (event.event === 'desk_seen') {
+    return `desk read report ${short}`;
   }
   return `${event.author} replied on report ${short}`;
 }
@@ -93,5 +116,6 @@ export function feedbackLogMessage(event: FeedbackLogEvent): string {
  */
 export function isNotifyWorthy(event: FeedbackLogEvent): boolean {
   if (event.event === 'status_change') return true;
+  if (event.event !== 'reply') return false;
   return event.author === 'desk';
 }

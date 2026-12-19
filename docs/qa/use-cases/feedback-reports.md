@@ -232,16 +232,19 @@ unable to tell whether the desk saw it.
 2. Desk read stamps: run `NAK_TARGET=local mise run feedback get
    <id>` - the output now includes the reply thread (get is the
    full detail read) - and the report's `desk_seen_at` in psql is
-   stamped. Re-open the report in the panel: the report card and
-   every thread message show "Seen by desk <YYYY-MM-DD HH:MM>".
+   stamped. With the report open in the panel, the report card and
+   every thread message show "Seen by desk <YYYY-MM-DD HH:MM:SS>"
+   LIVE (the advancing read emits the quiet desk-seen event; a
+   reopen shows the same markers if the tab missed it).
 3. Unseen reply: reply on the (closed) thread from chat (the
    model's op=reply). Re-open the panel: the new reply shows NO
    marker; the older messages keep theirs. (This is the bug's
    shape: the human can now SEE the reply is unread instead of
    assuming the desk ignored it.)
 4. The receipt appears on the desk's read: run the desk `get`
-   again, then re-open the panel. The previously-unseen reply now
-   carries "Seen by desk <new time>".
+   again. With the panel open on the report, the previously-unseen
+   reply picks up "Seen by desk <new time>" live, without a
+   reopen.
 5. The browser never stamps: with the panel open (its loads run
    op=get through the /feedback route), psql shows `desk_seen_at`
    UNCHANGED from the desk's stamp - the reporter's own reads

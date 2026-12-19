@@ -58,7 +58,7 @@
     markThreadRead,
   } from '$lib/notifications.svelte';
   import { onNotifyIngest } from '$lib/logger.svelte';
-  import { routeNotifyEntry } from '$lib/ui/notify-route';
+  import { feedbackEventFromEntry, routeNotifyEntry } from '$lib/ui/notify-route';
   import { deliverNotifyRoute } from '$lib/ui/notify-ingest';
   import { clearSessionThreadId, getSessionThreadId, setSessionThreadId } from '$lib/session';
   import { route, navigate, buildSearch } from '$lib/routing.svelte';
@@ -2332,14 +2332,25 @@
   // events). The router maps each flagged entry to the ONE notify
   // surface; the drawer pass-through is unconditional either way.
   // Feedback events double as the Feedback screen's live-refresh
-  // signal: the store refetches the affected surfaces quietly so the
-  // desk's moves land on screen without a manual refresh (the route
-  // decision, not the OS-notification delivery, drives it - live
-  // refresh works with notifications disabled).
+  // signal, FLAGGED OR NOT: the event payload (the data half) drives
+  // the store's quiet refetch, the notify flag (the attention
+  // decision) drives the OS banner - so the desk's quiet desk-seen
+  // receipt moves the Seen markers live without ever notifying. The
+  // store refetches the affected surfaces quietly so the desk's
+  // moves land on screen without a manual refresh (live refresh
+  // works with notifications disabled).
   $effect(() => {
     if (!app.supabase || !sessionUserId) return;
     const supabase = app.supabase;
     onNotifyIngest((entry) => {
+      const feedbackEvent = feedbackEventFromEntry(entry);
+      if (feedbackEvent) {
+        void handleFeedbackLogEvent(
+          supabase,
+          feedbackEvent.report_id,
+          feedbackEvent.event
+        );
+      }
       const route = routeNotifyEntry(entry, {
         activeThreadId,
         navigate: (id) => {
@@ -2348,9 +2359,6 @@
       });
       if (!route) return;
       deliverNotifyRoute(route);
-      if (route.surface === 'feedback') {
-        void handleFeedbackLogEvent(supabase, route.args.reportId);
-      }
     });
     const unsubscribe = app.supabase.subscribeToUserLogs(
       sessionUserId,

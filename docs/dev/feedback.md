@@ -98,7 +98,9 @@ and read; the family accounts get the tool declared on the wire
   verified to read quiet, and the queue state prints; register the
   watcher right after). The desk's reads stamp the report's
   `desk_seen_at` receipt (get/next per report; ack/arm for every
-  report with unseen activity) - the UI's "Seen by desk" markers.
+  report with unseen activity) - the UI's "Seen by desk" markers,
+  which land LIVE: an advancing read emits a quiet desk-seen event
+  on the log relay (never for a read that advances nothing).
   Ids accept the full uuid or a hex PREFIX (the short id list
   prints): exactly one match proceeds, several list and bail, none
   bails not-found. `--help` renders the task's usage spec (through
@@ -217,6 +219,17 @@ and read; the family accounts get the tool declared on the wire
   desk otherwise had no CLI path to a CLOSED report's thread at
   all (next only reads the oldest open report) - the exact thread
   a read receipt on Jeff's closed-thread reply asks about.
+  **The receipt is live**: every stamping path reads an advance
+  gate FIRST (the same unseen-activity predicate the bulk stamp
+  applies - the gate must run before the stamp, which destroys the
+  pre-watermark it compares against), then emits ONE quiet
+  `desk_seen` event per gated report on the logs relay
+  (`buildDeskSeenGateSql` / `buildDeskSeenNewsGateSql` +
+  `deskSeenEvent` in scripts/lib/feedback.mjs). A read that
+  advances nothing emits nothing; the ack/arm pass emits once per
+  advanced report, never per stamped message. The emit reuses the
+  notify DO block's transport with the notify flag OFF - the Seen
+  marker is the signal, never a banner (report 20ac0d7e).
 - **The never-gate-the-wire application**: the tool is declared
   for every account; the refusal is dispatch-time with an honest
   error result. Withholding the tool for non-admins would trade a
@@ -452,19 +465,24 @@ never filters visibility.
    stream-completion step.
 
 **The live-refresh consumer (the Feedback screen's realtime)**: the
-same ingest also drives the UI. Chat.svelte's notify-ingest handler,
-on a feedback-surface route, calls the feedback store's
-`handleFeedbackLogEvent(supabase, report_id)`, which quietly
-refetches the affected surfaces (no spinner): the open detail when
-the named report is the one on screen, otherwise just that report's
-sidebar row (a single op=get, whole-row upsert - never a full list
-re-query, which would flash the loading state and fight the capped
-list's ordering). The refresh rides the ROUTE decision, not the
-OS-notification delivery, so it works with notifications disabled.
-A report that is not on screen gets an unseen mark
+same ingest also drives the UI. Chat.svelte's notify-ingest handler
+extracts the feedback event payload from any feedback-source entry -
+FLAGGED OR NOT, the data event and the attention decision are separate
+extractions (`feedbackEventFromEntry`) - and calls the feedback
+store's `handleFeedbackLogEvent(supabase, report_id, event)`, which
+quietly refetches the affected surfaces (no spinner): the open detail
+when the named report is the one on screen, otherwise just that
+report's sidebar row (a single op=get, whole-row upsert - never a
+full list re-query, which would flash the loading state and fight
+the capped list's ordering). The refresh rides the event PAYLOAD,
+not the OS-notification delivery, so it works with notifications
+disabled. A report that is not on screen gets an unseen mark
 (`unseenReportIds`, session-local) that the sidebar renders as an
 accent dot; opening the report (loadFeedbackReport) clears the mark,
-and an errored open keeps it - nothing was seen.
+and an errored open keeps it - nothing was seen. The desk's
+`desk_seen` receipt is the one quiet event: it refreshes only the
+open detail (its Seen markers are the surface), never marks unseen -
+a desk read adds nothing Jeff hasn't seen.
 
 ## Interactions with other features
 
@@ -483,12 +501,17 @@ and an errored open keeps it - nothing was seen.
   file only from the main chat's dispatch.
 - **Logging** - feedback state changes (edge tool close/reopen/
   reply, desk set/reply) publish structured events on the
-  `logs:<userId>` relay channel under the `feedback` source; the
-  browser classifies them into OS notifications AND drives the
-  Feedback screen's live refresh from the same route decision (the
-  feedback store's `handleFeedbackLogEvent` quietly refetches the
-  open detail or the named list row, and marks unseen activity for
-  the sidebar's dot). See `logging.md` and "Notifications on
+  `logs:<userId>` relay channel under the `feedback` source, and the
+  desk CLI is an emitter in its own right for the read receipt: an
+  advancing `desk_seen_at` stamp emits ONE quiet `desk_seen` event
+  per advanced report (notify flag OFF - the Seen markers are the
+  signal, never a banner). The browser classifies the flagged
+  entries into OS notifications AND drives the Feedback screen's
+  live refresh from the event payload (the feedback store's
+  `handleFeedbackLogEvent` quietly refetches the open detail or the
+  named list row, and marks unseen activity for the sidebar's dot;
+  the desk_seen receipt refreshes the open detail only and never
+  marks unseen). See `logging.md` and "Notifications on
   feedback events" above.
 
 ## Gotchas

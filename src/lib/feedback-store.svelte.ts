@@ -254,13 +254,28 @@ async function refreshReportRowQuietly(
  * not the open detail gets the unseen mark the sidebar's dot
  * renders; opening the report clears it (loadFeedbackReport).
  *
- * Driven by Chat.svelte's notify-ingest handler, which parsed the
- * event payload's report_id out of the log entry.
+ * `kind` is the event's discriminant. A 'desk_seen' receipt (the
+ * desk's read watermark advanced, report 20ac0d7e) changes no
+ * content the sidebar shows and adds nothing Jeff hasn't seen: it
+ * refreshes the open detail only - the Seen markers are the
+ * surface - and never marks unseen, so a desk read never lights the
+ * nav dot.
+ *
+ * Driven by Chat.svelte's notify-ingest handler, which parses the
+ * event payload out of the log entry (every feedback event refreshes;
+ * only notify-flagged ones deliver a notification).
  */
 export async function handleFeedbackLogEvent(
   supabase: SupabaseService,
-  reportId: string
+  reportId: string,
+  kind?: 'status_change' | 'reply' | 'desk_seen'
 ): Promise<void> {
+  if (kind === 'desk_seen') {
+    if (feedbackStore.detailId === reportId) {
+      await refreshDetailQuietly(supabase, reportId);
+    }
+    return;
+  }
   if (feedbackStore.detailId === reportId) {
     // Open on screen: the refresh lands the change in front of the
     // user, so the activity counts as seen - no dot.

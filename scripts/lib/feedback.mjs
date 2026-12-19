@@ -280,6 +280,9 @@ export function feedbackLogMessage(event) {
   if (event.event === 'status_change') {
     return `report ${short}: ${event.from_status} -> ${event.to_status}`;
   }
+  if (event.event === 'desk_seen') {
+    return `desk read report ${short}`;
+  }
   return `${event.author} replied on report ${short}`;
 }
 
@@ -301,7 +304,7 @@ export function feedbackLogMessage(event) {
  * and the DO block would swallow the mismatch silently; the desk-lib
  * test pins the payload-first order for exactly that reason.
  */
-export function buildNotifySql(reportId, event, message) {
+export function buildNotifySql(reportId, event, message, { notify = true } = {}) {
   if (!validateUuid(reportId)) {
     throw new Error(`not a valid report id: ${reportId}`);
   }
@@ -318,7 +321,7 @@ export function buildNotifySql(reportId, event, message) {
     `      'level', 'info',\n` +
     `      'source', 'feedback',\n` +
     `      'message', '${safeMessage}',\n` +
-    `      'notify', true,\n` +
+    `      'notify', ${notify ? 'true' : 'false'},\n` +
     `      'details', jsonb_build_array(jsonb_build_object(` +
     `'kind', 'json', 'value', '${payload}'::jsonb))\n` +
     `    ),\n` +
@@ -450,6 +453,17 @@ export function buildDeskSeenSql(id) {
   );
 }
 
+/** The unseen-news predicate for one feedback_reports row (aliased
+ * `r`): the report's latest activity is newer than its watermark.
+ * Shared by the bulk stamp and both advance gates so the gate and
+ * the stamp can never drift apart. */
+const DESK_SEEN_NEWS_PREDICATE =
+  `greatest(` +
+  `r.created_at, ` +
+  `(select coalesce(max(cr.created_at), '-infinity'::timestamptz) from public.feedback_report_replies cr where cr.report_id = r.id), ` +
+  `(select coalesce(max(tr.created_at), '-infinity'::timestamptz) from public.feedback_status_transitions tr where tr.report_id = r.id)` +
+  `) > coalesce(r.desk_seen_at, '-infinity'::timestamptz)`;
+
 /** The ack/arm stamp: the desk asserts it has seen the queue's news,
  * so every report whose latest activity - its own created_at, its
  * replies', or its transitions' - is newer than its watermark gets
@@ -459,12 +473,47 @@ export function buildDeskSeenNewsSql() {
   return (
     `update public.feedback_reports r ` +
     `set desk_seen_at = now() ` +
-    `where greatest(` +
-    `r.created_at, ` +
-    `(select coalesce(max(cr.created_at), '-infinity'::timestamptz) from public.feedback_report_replies cr where cr.report_id = r.id), ` +
-    `(select coalesce(max(tr.created_at), '-infinity'::timestamptz) from public.feedback_status_transitions tr where tr.report_id = r.id)` +
-    `) > coalesce(r.desk_seen_at, '-infinity'::timestamptz);`
+    `where ${DESK_SEEN_NEWS_PREDICATE};`
   );
+}
+
+/** Column order for the desk-seen gate reads - keep the gate
+ * selects and this list in lockstep (the ARM_COLUMNS pattern). */
+export const DESK_SEEN_GATE_COLUMNS = ['id', 'user_id'];
+
+/** The advance GATE for the desk-seen receipt (report 20ac0d7e):
+ * the reports whose stamp is ABOUT to move - latest activity newer
+ * than the watermark, the same predicate buildDeskSeenNewsSql
+ * stamps on. The gate runs BEFORE the stamp (the stamp destroys the
+ * pre-watermark the predicate compares against); its rows are the
+ * emit list, so a read that advances nothing emits nothing. */
+export function buildDeskSeenGateSql(id) {
+  if (!validateUuid(id)) throw new Error(`not a valid report id: ${id}`);
+  return (
+    `select r.id, r.user_id from public.feedback_reports r ` +
+    `where r.id = '${escapeSqlString(id)}' and ${DESK_SEEN_NEWS_PREDICATE};`
+  );
+}
+
+/** The bulk gate for the ack/arm pass: one row per report with
+ * unseen activity - the pass emits once per gated report, never per
+ * stamped message and never twice in a pass. */
+export function buildDeskSeenNewsGateSql() {
+  return (
+    `select r.id, r.user_id from public.feedback_reports r ` +
+    `where ${DESK_SEEN_NEWS_PREDICATE};`
+  );
+}
+
+/** The .mjs mirror of _shared/feedback-log.ts's feedbackDeskSeenEvent
+ * (parity-pinned). A quiet event: the browser refreshes the Seen
+ * markers, never notifies - the emit site sends it notify-flagged
+ * OFF. */
+export function deskSeenEvent(reportId) {
+  if (!validateUuid(reportId)) {
+    throw new Error(`not a valid report id: ${reportId}`);
+  }
+  return { event: 'desk_seen', report_id: reportId };
 }
 
 /** Split one shell-rendered word list back into words. mise hands a

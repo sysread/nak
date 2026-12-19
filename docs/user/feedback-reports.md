@@ -97,7 +97,8 @@ Opening a report shows the full body, the
 reply thread, and the status history; on a phone, a "Back to
 reports" button at the top of the report returns to the list.
 Each thread message the desk has read carries its **Seen by desk**
-receipt.
+receipt, and the stamp appears live - no reopen needed when the desk
+reads while you have the report open.
 
 Report bodies and replies render as markdown (headings, lists,
 code blocks), and the page scrolls - the whole thread is reachable

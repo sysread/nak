@@ -14,6 +14,7 @@ import { feedbackTool } from '../venice/tools/feedback.ts';
 import { dispatchFeedbackOp } from '../venice/tools/feedback-ops.ts';
 import {
   FEEDBACK_LOG_SOURCE,
+  feedbackDeskSeenEvent,
   feedbackLogMessage,
   feedbackReplyEvent,
   feedbackStatusChangeEvent,
@@ -1061,6 +1062,19 @@ Deno.test('reply checks the report exists under the caller, then inserts author=
     author: 'nak',
     body: 'still broken after the cap raise',
   });
+});
+
+Deno.test('event builders: desk_seen shape and drawer message (the quiet receipt)', () => {
+  const event = feedbackDeskSeenEvent(
+    'a1b2c3d4-1111-2222-3333-444444444444',
+  );
+  assertEquals(event, {
+    event: 'desk_seen',
+    report_id: 'a1b2c3d4-1111-2222-3333-444444444444',
+  });
+  assertEquals(feedbackLogMessage(event), 'desk read report a1b2c3d4');
+  // A read is never notify-worthy: the Seen markers are the signal.
+  assertEquals(isNotifyWorthy(event), false);
 });
 
 Deno.test('reply refuses a foreign or missing report with no insert', async () => {

@@ -8,7 +8,10 @@
  * never dropped). Plain vitest, node env - pure functions, no mount.
  */
 import { describe, expect, it } from 'vitest';
-import { routeNotifyEntry } from '../src/lib/ui/notify-route';
+import {
+  feedbackEventFromEntry,
+  routeNotifyEntry,
+} from '../src/lib/ui/notify-route';
 import { feedbackNotificationFromEvent } from '../src/lib/ui/feedback-notifications';
 import { FEEDBACK_LOG_SOURCE } from '$shared/feedback-log';
 import type { SerializableLogEntry } from '$shared/log-wire';
@@ -178,5 +181,71 @@ describe('feedback shaper', () => {
     });
     expect(shaped?.body.length).toBeLessThanOrEqual(120);
     expect(shaped?.body.endsWith('...')).toBe(true);
+  });
+});
+
+describe('feedbackEventFromEntry: the data event, flagged or not', () => {
+  it('extracts the desk_seen event from an UNFLAGGED entry (the quiet receipt)', () => {
+    const seen = feedbackEventFromEntry(
+      entry([
+        {
+          kind: 'json',
+          value: { event: 'desk_seen', report_id: REPORT },
+        },
+      ]),
+    );
+    expect(seen).toEqual({ event: 'desk_seen', report_id: REPORT });
+  });
+
+  it('extracts a flagged status_change the same way (one extractor for both)', () => {
+    const seen = feedbackEventFromEntry(
+      entry(
+        [
+          {
+            kind: 'json',
+            value: {
+              event: 'status_change',
+              report_id: REPORT,
+              from_status: 'open',
+              to_status: 'done',
+              note: 'moot',
+              actor: 'desk',
+            },
+          },
+        ],
+        { notify: true },
+      ),
+    );
+    expect(seen?.event).toBe('status_change');
+    expect(seen?.report_id).toBe(REPORT);
+  });
+
+  it('reads the LOCAL notify() detail shape (the raw object, no tagged union)', () => {
+    const seen = feedbackEventFromEntry(
+      entry([{ event: 'desk_seen', report_id: REPORT } as never]),
+    );
+    expect(seen?.event).toBe('desk_seen');
+  });
+
+  it('returns null for a non-feedback source, an unknown kind, and a missing report_id', () => {
+    expect(
+      feedbackEventFromEntry(
+        entry([{ kind: 'json', value: { event: 'desk_seen', report_id: REPORT } }], {
+          source: 'stream',
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      feedbackEventFromEntry(
+        entry([
+          { kind: 'json', value: { event: 'created', report_id: REPORT } },
+        ]),
+      ),
+    ).toBeNull();
+    expect(
+      feedbackEventFromEntry(
+        entry([{ kind: 'json', value: { event: 'desk_seen' } }]),
+      ),
+    ).toBeNull();
   });
 });

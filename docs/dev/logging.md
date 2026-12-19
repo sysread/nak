@@ -146,9 +146,12 @@ Pick a short, stable source tag. Existing tags:
   nothing
 - `feedback` - the feedback subsystem's state changes (edge-side via
   createEdgeLogger: the tool's close/reopen/reply; desk-side via a
-  realtime.send DO block in the CLI's SQL). Each entry carries one
+  realtime.send DO block in the CLI's SQL - set/reply notify-worthy,
+  and the desk-seen read receipt emits QUIET (notify off) whenever
+  the desk_seen_at stamp advances past unseen messages, once per
+  advanced report). Each entry carries one
   structured json detail (the FeedbackLogEvent in
-  `_shared/feedback-log.ts`) and the emit site sets the notify flag
+  `_shared/feedback-log.ts`); the emit site sets the notify flag
   per `isNotifyWorthy` (status changes; non-self replies only) -
   see docs/dev/feedback.md, "Notifications on feedback events".
   Creation is deliberately not an event - the reporter is

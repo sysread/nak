@@ -64,6 +64,8 @@ import { dirname, join } from 'node:path';
 import {
   ARM_COLUMNS,
   buildArmSql,
+  buildDeskSeenGateSql,
+  buildDeskSeenNewsGateSql,
   buildDeskSeenNewsSql,
   buildDeskSeenSql,
   buildGetSql,
@@ -78,6 +80,8 @@ import {
   buildSetSql,
   buildThreadSql,
   deskId,
+  deskSeenEvent,
+  DESK_SEEN_GATE_COLUMNS,
   FEEDBACK_STATUSES,
   feedbackLogMessage,
   isNewerThanWatermark,
@@ -233,9 +237,11 @@ async function resolveReportId(raw, { local, always = false } = {}) {
  * drawer line. Never fails the command - the write is the record;
  * the SQL builder's DO block swallows its own errors, and this catch
  * covers transport failures (missing token, Management API down). */
-async function notifyDrawer(reportId, event, { local }) {
+async function notifyDrawer(reportId, event, { local, notify = true }) {
   try {
-    const sql = buildNotifySql(reportId, event, feedbackLogMessage(event));
+    const sql = buildNotifySql(reportId, event, feedbackLogMessage(event), {
+      notify,
+    });
     if (local) {
       await localQuery(sql);
       return;
@@ -262,6 +268,35 @@ async function stampDeskSeen(sql, local) {
     else await runSql(await linkedRef(), sql);
   } catch (err) {
     warn(`desk-seen stamp skipped (best-effort): ${err?.message ?? err}`);
+  }
+}
+
+/** The advance-gated desk-seen receipt (report 20ac0d7e): the gate
+ * read runs FIRST (the stamp destroys the pre-watermark the gate
+ * compares against), then the stamp lands unconditionally, then ONE
+ * quiet desk-seen event goes out per gated report - the browser's
+ * Seen markers land live, no reopen needed. A read that advances
+ * nothing emits nothing; the bulk pass emits once per gated report
+ * (never per stamped message). Best-effort end to end: a failed
+ * gate or emit never fails the read - the stamp is the record and
+ * the next read re-gates. */
+async function stampDeskSeenLive(gateSql, stampSql, { local }) {
+  let gate = [];
+  try {
+    gate = local
+      ? await localQueryRows(gateSql, DESK_SEEN_GATE_COLUMNS)
+      : (await linkedQuery(gateSql)) ?? [];
+  } catch (err) {
+    warn(`desk-seen gate skipped (best-effort): ${err?.message ?? err}`);
+  }
+  await stampDeskSeen(stampSql, local);
+  for (const row of Array.isArray(gate) ? gate : []) {
+    if (!row?.id) continue;
+    try {
+      await notifyDrawer(row.id, deskSeenEvent(row.id), { local, notify: false });
+    } catch (err) {
+      warn(`desk-seen notify skipped (best-effort): ${err?.message ?? err}`);
+    }
   }
 }
 
@@ -540,7 +575,7 @@ async function main() {
       // table's FIRST uuid column (select * order), same as next.
       const m = out.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
       if (m) console.log(await localQuery(buildThreadSql(m[0])));
-      await stampDeskSeen(buildDeskSeenSql(id), local);
+      await stampDeskSeenLive(buildDeskSeenGateSql(id), buildDeskSeenSql(id), { local: true });
       return;
     }
     const rows = await linkedQuery(buildGetSql(id));
@@ -550,7 +585,7 @@ async function main() {
     }
     printFull(row);
     printThread(await linkedQuery(buildThreadSql(row.id)));
-    await stampDeskSeen(buildDeskSeenSql(id), local);
+    await stampDeskSeenLive(buildDeskSeenGateSql(id), buildDeskSeenSql(id), { local: false });
     return;
   }
 
@@ -604,7 +639,7 @@ async function main() {
       const m = out.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
       if (!m) return;
       console.log(await localQuery(buildThreadSql(m[0])));
-      await stampDeskSeen(buildDeskSeenSql(m[0]), local);
+      await stampDeskSeenLive(buildDeskSeenGateSql(m[0]), buildDeskSeenSql(m[0]), { local: true });
       return;
     }
     const rows = await linkedQuery(buildNextSql());
@@ -617,7 +652,7 @@ async function main() {
     }
     printFull(row);
     printThread(await linkedQuery(buildThreadSql(row.id)));
-    await stampDeskSeen(buildDeskSeenSql(row.id), local);
+    await stampDeskSeenLive(buildDeskSeenGateSql(row.id), buildDeskSeenSql(row.id), { local: false });
     return;
   }
 
@@ -714,8 +749,13 @@ async function main() {
       // queue's news, so every report with unseen activity gets its
       // desk_seen_at watermark advanced (the reads it skipped -
       // e.g. news identified via list, which does not stamp - are
-      // covered by this assertion).
-      await stampDeskSeen(buildDeskSeenNewsSql(), local);
+      // covered by this assertion). The gate runs first; each
+      // advanced report emits one quiet desk-seen event.
+      await stampDeskSeenLive(
+        buildDeskSeenNewsGateSql(),
+        buildDeskSeenNewsSql(),
+        { local }
+      );
       ok(`Watermark stamped: ${latest ?? 'now'}.`);
       return;
     }
@@ -731,7 +771,11 @@ async function main() {
     await stampWatermark(latest);
     await stampHeartbeat();
     // Same receipt half as ack: arming asserts the queue is handled.
-    await stampDeskSeen(buildDeskSeenNewsSql(), local);
+    await stampDeskSeenLive(
+      buildDeskSeenNewsGateSql(),
+      buildDeskSeenNewsSql(),
+      { local }
+    );
     const confirmLatest = await queryNews(buildPollSql());
     if (isNewerThanWatermark(confirmLatest, latest ?? new Date().toISOString())) {
       warn(
