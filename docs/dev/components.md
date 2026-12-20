@@ -424,19 +424,26 @@ The collapsed wrapper for one tool round's machinery, rendered
 inside the tool-group bubble via AssistantBody's `children`
 snippet. Collapsed by default to ONE summary line: status glyph
 (aggregated across the round's calls - spinner while any call is
-in flight), a count phrase (tool names with repeat counts, or
-the total past three distinct names), a round-total duration
+in flight), a count phrase (a leading `thought` entry when the
+round thought - the same repeat-count rule as the tools, so a
+round's single trace elides the count - then tool names with
+repeat counts, or the total past three distinct names; the
+thought entry survives that fallback), a round-total duration
 pill, and a "N failed" note on error. While the round's calls
 are dispatching the summary stays live: the spinner plus the
 first still-pending call's activity sentence, advancing as calls
-complete.
+complete (the live sentence never lists the thought entry - it
+is a "happening now" sentence, not a list).
 
-Expanding (tap the summary) reveals the round's reasoning trace
-as a blockquote section, then one row per call: status glyph,
-tool name, duration or live-ticker pill. Clicking a row expands
-into a detail panel with the arguments and result. Clicking
-anywhere on the expanded body collapses the CARD again -
-guarded by `clickShouldCollapse` (`src/lib/ui/collapse-click.ts`)
+Expanding (tap the summary) reveals a collapsed-by-default
+"Reasoning" disclosure row at the top of the body (the card's
+per-call-row idiom: tap it to slide the reasoning block-quote
+open, tap the block-quote to collapse it back), then one row per
+call: status glyph, tool name, duration or live-ticker pill.
+Clicking a row expands into a detail panel with the arguments
+and result. Clicking anywhere on the expanded body collapses the
+CARD again - guarded by `clickShouldCollapse`
+(`src/lib/ui/collapse-click.ts`)
 so the per-row toggles, links, the view-mode toggle, and text
 drag-selections keep their own behavior. The summary button
 stays the accessible keyboard toggle; the body click is

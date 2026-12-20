@@ -194,6 +194,68 @@ describe('buildActivitySummary duration pill', () => {
   });
 });
 
+describe('buildActivitySummary thought entry', () => {
+  // The count rule is uniform across entries: a count of one elides
+  // the ×N suffix, so a single thought reads as a bare "thought" (a
+  // round carries at most one reasoning trace today - the ×N form
+  // exists for the tool entries that share the mechanism).
+  it('leads the done phrase, keeping the reasoning-first chronological position', () => {
+    // Reasoning happens BEFORE the calls in a round, so the thought
+    // entry heads the list - never appended at the end.
+    const calls = [
+      makeCall('c1', 'memory_search'),
+      makeCall('c2', 'wiki_search'),
+      makeCall('c3', 'memory_search'),
+    ];
+    const s = buildActivitySummary(calls, {}, {}, false, 0, 'let me think');
+    expect(s.phrase).toBe('thought, memory_search ×2, wiki_search');
+  });
+
+  it('elides the count for a single thought and for single-use tools', () => {
+    const calls = [makeCall('c1', 'wiki_search')];
+    const s = buildActivitySummary(calls, {}, {}, false, 0, 'hmm');
+    expect(s.phrase).toBe('thought, wiki_search');
+    expect(s.phrase).not.toContain('×1');
+  });
+
+  it('is absent without reasoning', () => {
+    const calls = [makeCall('c1', 'wiki_search')];
+    for (const reasoning of [null, undefined, '', '   ']) {
+      const s = buildActivitySummary(calls, {}, {}, false, 0, reasoning);
+      expect(s.phrase).not.toContain('thought');
+    }
+  });
+
+  it('survives the past-three-names collapse without counting as a tool', () => {
+    // The "N tools" fallback counts CALLS, not entries - the thought
+    // stays listed alongside it rather than erasing the thought.
+    const calls = [
+      makeCall('c1', 'a'),
+      makeCall('c2', 'b'),
+      makeCall('c3', 'c'),
+      makeCall('c4', 'd'),
+    ];
+    const s = buildActivitySummary(calls, {}, {}, false, 0, 'hmm');
+    expect(s.phrase).toBe('thought, 4 tools');
+  });
+
+  it('joins the done-error phrase too', () => {
+    const calls = [makeCall('c1')];
+    const results = { c1: { content: '{"error":"boom"}' } as Message };
+    const s = buildActivitySummary(calls, results, {}, false, 0, 'hmm');
+    expect(s.state).toBe('done-error');
+    expect(s.phrase).toBe('thought, memory_search');
+  });
+
+  it('does not disturb the live phrase (the activity sentence has no list)', () => {
+    const calls = [makeCall('c1')];
+    const timings: Record<string, CallTiming> = { c1: { startedAt: 0 } };
+    const s = buildActivitySummary(calls, {}, timings, true, 100, 'hmm');
+    expect(s.state).toBe('live');
+    expect(s.phrase).toBe('Searching your memories');
+  });
+});
+
 describe('buildActivitySummary failed note', () => {
   it('is null when nothing failed', () => {
     const calls = [makeCall('c1')];

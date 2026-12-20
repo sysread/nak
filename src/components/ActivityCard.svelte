@@ -21,10 +21,11 @@
    *
    * Per-call rows keep their own expand/collapse (arguments + result
    * detail panels), unchanged from the ToolCalls card this component
-   * replaces. The round's reasoning renders as a blockquote section
-   * at the top of the expanded body - the same treatment as
-   * ReasoningPanel's body, without a second header. Reasoning lives
-   * here only on tool rounds; plain assistant rows keep the
+   * replaces. The round's reasoning renders as its own
+   * collapsed-by-default disclosure row at the top of the expanded
+   * body - the same button + chevron idiom as the per-call rows,
+   * with ReasoningPanel's block-quote body treatment. Reasoning
+   * lives here only on tool rounds; plain assistant rows keep the
    * standalone ReasoningPanel.
    *
    * Status sources (per call, via statusFor):
@@ -61,7 +62,7 @@
     type CallTiming,
     type DetailView,
   } from '$lib/ui/tool-calls';
-  import { buildActivitySummary } from '$lib/ui/activity-summary';
+  import { buildActivitySummary, hasReasoning } from '$lib/ui/activity-summary';
 
   interface Props {
     /** The tool_calls array from the assistant message that invoked them. */
@@ -88,10 +89,11 @@
     sending: boolean;
     /**
      * The round's reasoning trace (assistant row's `reasoning`).
-     * Rendered as a blockquote section inside the expanded body.
-     * Absent on rounds that didn't think; the summary line never
-     * shows reasoning (its timing isn't persisted, so history
-     * renders couldn't keep the promise).
+     * Rendered inside the expanded body as a collapsed-by-default
+     * disclosure row (the card's per-call-row idiom). Absent on
+     * rounds that didn't think. The collapsed summary shows only
+     * the "thought" entry (a count, never the text), so history
+     * renders keep the promise too.
      */
     reasoning?: string | null;
   }
@@ -108,6 +110,11 @@
   // it: delivered cards start collapsed and only the user opens them.
   let open = $state(false);
 
+  // The reasoning disclosure inside the expanded body. Collapsed by
+  // default and sticky like the card itself: nothing opens or closes
+  // it after delivery - the user's taps are the only driver.
+  let reasoningOpen = $state(false);
+
   // Per-call detail expansion within the expanded body. Keyed by
   // call.id so a row's mode survives collapse/expand of the CARD
   // (Svelte destroys the {#if open} subtree; the state maps live on
@@ -116,7 +123,7 @@
   let viewMode = $state<Record<string, DetailView>>({});
 
   const summary = $derived(
-    buildActivitySummary(calls, resultsByCallId, timings, sending, nowMs)
+    buildActivitySummary(calls, resultsByCallId, timings, sending, nowMs, reasoning)
   );
 
   function toggle(callId: string): void {
@@ -186,8 +193,43 @@
         open = false;
       }}
     >
-      {#if reasoning}
-        <blockquote class="activity-reasoning">{reasoning}</blockquote>
+      {#if hasReasoning(reasoning)}
+        <!-- The round's reasoning as a collapsed-by-default disclosure
+             row: the card's per-call-row idiom (button + chevron +
+             {#if} body), NOT ReasoningPanel's auto-managed panel -
+             inside the card nothing drives it but the user's taps.
+             Same block-quote body treatment as ReasoningPanel's. -->
+        <button
+          type="button"
+          class="tool-call-row"
+          class:open={reasoningOpen}
+          onclick={() => (reasoningOpen = !reasoningOpen)}
+          aria-expanded={reasoningOpen}
+        >
+          <span class="tool-call-summary">
+            <span class="tool-name">Reasoning</span>
+            <span class="tool-chevron" aria-hidden="true">{reasoningOpen ? '▾' : '▸'}</span>
+          </span>
+        </button>
+        {#if reasoningOpen}
+          <!-- Same body-click contract as the tool-call detail panels:
+               a plain click collapses the row, and the event bubbles
+               to the card body's own guard, which collapses the card -
+               drag-selections are left alone (clickShouldCollapse). -->
+          <!-- svelte-ignore a11y_click_events_have_key_events -->
+          <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+          <blockquote
+            class="activity-reasoning"
+            title="Click to collapse"
+            onclick={(event) => {
+              if (clickShouldCollapse(event.target, window.getSelection())) {
+                reasoningOpen = false;
+              }
+            }}
+          >
+            {reasoning}
+          </blockquote>
+        {/if}
       {/if}
       {#each calls as call (call.id)}
         {@const status = statusFor(call.id, timings, resultsByCallId, sending)}

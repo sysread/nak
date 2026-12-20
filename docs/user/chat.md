@@ -129,12 +129,14 @@ snap the panel shut.
 Sometimes the model thinks, then calls a tool (a search, a memory
 lookup) before writing any answer. Those working steps collapse
 into a single quiet line - a status mark, what ran (for example
-`memory_search ×2, wiki_search`), and how long it took. While a
+`thought, memory_search ×2, wiki_search`, where `thought` means
+the model reasoned during that step), and how long it took. While a
 tool is running, the line shows what it is doing right now
 ("Searching your memories for notes about the dishwasher") with a
 small spinner, so a collapsed card still reads as alive. Tap the
-line to see the whole story: the model's thinking for that step,
-plus each tool call with its full details. Tap again (or click
+line to see the whole story: a "Reasoning" row holding the
+model's thinking for that step (tap it to read the thought), plus
+each tool call with its full details. Tap again (or click
 anywhere in the expanded body) to tuck it away.
 
 After the fact, every message that has saved reasoning shows a

@@ -70,7 +70,9 @@ A chat turn goes:
   is [frontend-organization.md](./frontend-organization.md).
 - `src/lib/ui/activity-summary.ts` - the collapsed summary line
   of the ActivityCard (one per tool-group block): state
-  precedence (pending > error > ok), the count phrase, the live
+  precedence (pending > error > ok), the count phrase (the
+  "thought" entry for the round's reasoning, then the tool
+  names), the live
   activity sentence, and the round-total duration pill. Pure
   builder; the state shapes it returns are pinned by the state
   matrix in `docs/dev/plans/activity-card-plan.md`.
@@ -1122,13 +1124,15 @@ A chat turn goes:
   mid-read of the live panel at the round boundary - a fix for the
   reasoning visibly vanishing at handoff. The ActivityCard replaces
   that surface: each tool round renders as ONE collapsed summary line
-  (state matrix in `docs/dev/plans/activity-card-plan.md`), the round's
-  reasoning folds INSIDE the card's expanded body, and no automation
-  opens the card after delivery. The trade-off, accepted in that plan:
-  a user mid-read of the live panel sees it close at the boundary and
-  re-opens it with one tap on the delivered card's summary. The old
-  vanish-bug cannot recur - the reasoning is never destroyed, only
-  tucked away.
+  (state matrix in `docs/dev/plans/activity-card-plan.md`), the
+  round's reasoning folds INSIDE the card's expanded body behind its
+  own collapsed-by-default "Reasoning" disclosure row (the card's
+  per-call-row idiom - one tap on the card summary, one more on the
+  row), and no automation opens either after delivery. The trade-off,
+  accepted in that plan: a user mid-read of the live panel sees it
+  close at the boundary and re-opens it with two taps on the
+  delivered card. The old vanish-bug cannot recur - the reasoning is
+  never destroyed, only tucked away.
 - **The queue drains from two turn-settled tails, not one.**
   `maybeDrainQueuedMessages(threadId)` is called after the
   try/catch/finally of BOTH `runExchange` and
