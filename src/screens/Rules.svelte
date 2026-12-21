@@ -96,6 +96,7 @@
   import type { Rule } from '$lib/supabase';
   import RulesChangelogPanel from '../components/RulesChangelogPanel.svelte';
   import RulesHealthPanel from '../components/RulesHealthPanel.svelte';
+  import ScreenShell from '../components/ScreenShell.svelte';
 
   interface Props {
     /**
@@ -148,7 +149,6 @@
       triggerCreateView = false;
     }
   });
-
   // --- Open-rule fetch ---------------------------------------------
 
   // The full row for the routed rule. The rules projection carries
@@ -835,7 +835,7 @@
   const actionNotice = $derived(ruleActionNotice(actionStatus));
 </script>
 
-<section class="rules-panel" aria-label="Rules">
+<ScreenShell label="Rules">
   <div class="rules-body">
     {#if notice}
       <p class="subtle rules-notice">{notice}</p>
@@ -1146,28 +1146,19 @@
       </div>
     {/if}
   </div>
-</section>
+</ScreenShell>
 
 <style>
-  /* The house tab-panel shell (the Feedback twin's shape): the panel
-     fills the tab column and .rules-body is the padded scroll wrapper,
-     so every surface - the changelog, the detail card, the edit form -
-     sits inside the standard inset instead of running edge-to-edge. */
-  .rules-panel {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-    min-height: 0;
-  }
+  /* The house tab-panel shell: the panel renders through ScreenShell
+     (root + padded scroll body), and .rules-body keeps only the
+     content stack rhythm inside it, so every surface - the
+     changelog, the detail card, the edit form - sits inside the
+     standard inset instead of running edge-to-edge. */
   .rules-body {
-    flex: 1;
-    min-width: 0;
-    overflow-y: auto;
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
-    padding: 1rem 1.25rem 2rem;
+    min-width: 0;
   }
   .rules-notice {
     margin: 0;

@@ -39,6 +39,7 @@
   } from '$lib/ui/samskara-browse';
   import type { SamskaraProvenanceRow, SamskaraVerdictCounts } from '$lib/supabase';
   import SamskaraHealthPanel from '../components/SamskaraHealthPanel.svelte';
+  import ScreenShell from '../components/ScreenShell.svelte';
 
   interface Props {
     /**
@@ -158,8 +159,7 @@
   });
 </script>
 
-<div class="samskara-panel">
-  <div class="samskara-panel-body">
+<ScreenShell tall>
     {#if subView === 'overview'}
       <!-- Overview surface: the default landing page. The compound
            summary block stacked above corpus-wide pipeline health, plus
@@ -258,22 +258,11 @@
         {/if}
       </article>
     {/if}
-  </div>
-</div>
+</ScreenShell>
 
 <style>
-  .samskara-panel {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    min-height: 0;
-  }
-  .samskara-panel-body {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    padding: 0.75rem 1rem;
-  }
+  /* Root + scroll body live in ScreenShell (tall: the root claimed
+     height: 100% pre-shell). */
   .samskara-empty {
     max-width: 32rem;
     line-height: 1.5;

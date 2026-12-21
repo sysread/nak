@@ -79,6 +79,7 @@
   } from '$lib/attachments';
   import Scanner from '../components/Scanner.svelte';
   import { onMount } from 'svelte';
+  import ScreenShell from '../components/ScreenShell.svelte';
 
   let addQuery = $state('');
   let suggestions = $state<GroceryProductView[]>([]);
@@ -670,12 +671,11 @@
   const suggesting = $derived(addQuery.trim().length > 0);
 </script>
 
-<div class="groceries-panel">
-<div class="groceries-panel-inner">
+<ScreenShell width="narrow" tall>
   <!-- pinned gates the sticky add bar: normal mode pins it to the top
-       of the panel scroll with a gradient fade-tail under it; shopping
-       mode drops the pin on purpose (the trip surface keeps maximum
-       rows, so the bar scrolls away with the list). -->
+       of the shell body's scrollport with a gradient fade-tail under
+       it; shopping mode drops the pin on purpose (the trip surface
+       keeps maximum rows, so the bar scrolls away with the list). -->
   <div class="grocery-controls" class:pinned={!shoppingActive}>
     <input
       type="search"
@@ -887,6 +887,151 @@
     </div>
   {/if}
 
+  {#if grocery.loading && !grocery.loaded}
+    <div class="search-status"><Scanner label="Loading grocery list" size={0.9} /></div>
+  {:else if grocery.error && !grocery.loaded}
+    <p class="error grocery-error">{grocery.error}</p>
+  {:else}
+    {#if grocery.onList.length === 0}
+      <p class="subtle grocery-empty">
+        Nothing on the list. Add items above, or check ingredients off
+        an upcoming or favorite recipe.
+      </p>
+    {/if}
+    <!-- One card per section: Other pinned FIRST (the intake tray -
+         fresh adds and recipe checkboxes land there until filed),
+         then the user's sections in their order. Empty cards are
+         hidden unless the "Show empty sections" toggle above opts
+         into the full store layout. -->
+    {#each listGroups as group (group.id ?? '__other')}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <!-- Drag-and-drop is a pointer shortcut; the keyboard path to
+           the same write is the item editor's section picker. -->
+      <section
+        class="grocery-section-card"
+        data-section-key={group.id ?? ''}
+        class:drop-target={dragItemId !== null && dragOverSection === group.id}
+        class:lifted={dragSectionId !== null && dragSectionId === group.id}
+        class:drop-before={sectionDropHint?.id === group.id && sectionDropHint.edge === 'top'}
+        class:drop-after={sectionDropHint?.id === group.id && sectionDropHint.edge === 'bottom'}
+        ondragover={(e) => {
+          if (dragItemId !== null) {
+            e.preventDefault();
+            dragOverSection = group.id;
+            return;
+          }
+          // Card-level section reorder: only real sections are
+          // targets (the Other card has no order slot).
+          if (dragSectionId !== null && group.id !== null) {
+            e.preventDefault();
+            const edge = sectionDropEdge(
+              grocery.sections.map((x) => x.id),
+              dragSectionId,
+              group.id
+            );
+            sectionDropHint = edge ? { id: group.id, edge } : null;
+          }
+        }}
+        ondragleave={() => {
+          if (dragOverSection === group.id) dragOverSection = undefined;
+          if (sectionDropHint?.id === group.id) sectionDropHint = null;
+        }}
+        ondrop={(e) => {
+          e.preventDefault();
+          if (dragItemId !== null) {
+            dropItemOnSection(group.id);
+          } else if (dragSectionId !== null && group.id !== null) {
+            sectionDropHint = null;
+            dropSection(group.id);
+          }
+        }}
+      >
+        <h3 class="grocery-section-card-title">
+          {#if showEmptySections && group.id !== null}
+            <!-- Whole-section reorder handle, shown only in the
+                 full-layout mode ("Show empty sections" on): with
+                 cards hidden, a drag past an invisible section would
+                 silently leapfrog it, so the two modes are coupled -
+                 the toggle IS the "arrange my store" mode. Same
+                 pointer + long-press pair as every other grip. -->
+            <span
+              class="grocery-drag-handle grocery-card-handle"
+              draggable="true"
+              role="button"
+              tabindex="-1"
+              aria-label={`Drag to reorder ${group.name}`}
+              ondragstart={(e) => {
+                dragSectionId = group.id;
+                if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+              }}
+              ondragend={() => {
+                dragSectionId = null;
+                sectionDropHint = null;
+              }}
+              ontouchstart={(e) => group.id !== null && onSectionTouchStart(group.id, e)}
+              ontouchmove={onSectionTouchMove}
+              ontouchend={onSectionTouchEnd}
+            >&#8942;&#8942;</span>
+          {/if}
+          {group.name}
+        </h3>
+        {#if group.items.length === 0}
+          <p class="subtle grocery-section-card-empty">No items</p>
+        {:else}
+          {#each group.items as item (item.id)}
+            {@render itemRow(item, true)}
+          {/each}
+        {/if}
+      </section>
+    {/each}
+
+    <!-- In-cart section: the current trip's checked-off items. Only
+         populated while a shopping trip is active - the trip-start
+         timestamp is what distinguishes "just put it in the cart"
+         from the years of acquired history below. Idle, it renders
+         the explainer instead. -->
+    <section class="grocery-section-card grocery-cart-section">
+      <h3 class="grocery-section-card-title">In cart</h3>
+      {#if !shoppingActive}
+        <p class="subtle grocery-section-card-empty">{CART_IDLE_MESSAGE}</p>
+      {:else if acquiredSplit.cart.length === 0}
+        <p class="subtle grocery-section-card-empty">
+          Nothing in the cart yet - items you mark off appear here.
+        </p>
+      {:else}
+        {#each acquiredSplit.cart as item (item.id)}
+          {@render itemRow(item, false)}
+        {/each}
+      {/if}
+    </section>
+
+    {#if acquiredSplit.history.length > 0}
+      <button
+        type="button"
+        class="grocery-acquired-toggle"
+        aria-expanded={acquiredOpen}
+        onclick={() => (acquiredOpen = !acquiredOpen)}
+      >
+        <span class="grocery-acquired-chevron" class:open={acquiredOpen} aria-hidden="true">&#9656;</span>
+        {acquiredHeaderLabel(acquiredSplit.history.length, grocery.acquiredHasMore)}
+      </button>
+      {#if acquiredOpen}
+        {#each acquiredSplit.history as item (item.id)}
+          {@render itemRow(item, false)}
+        {/each}
+        {#if grocery.acquiredHasMore}
+          <button
+            type="button"
+            class="grocery-small-btn grocery-show-more"
+            disabled={grocery.loadingMore}
+            onclick={() => app.supabase && loadMoreAcquired(app.supabase)}
+          >{grocery.loadingMore ? 'Loading...' : `Show ${ACQUIRED_PAGE_SIZE} more`}</button>
+        {/if}
+      {/if}
+    {/if}
+  {/if}
+</ScreenShell>
+
   {#snippet itemRow(item: GroceryProductView, onList: boolean)}
     <!-- The ROW is the toggle target: at the store the tap is a thumb
          on a phone, and anything smaller than the whole block is a
@@ -1038,170 +1183,14 @@
     {/if}
   {/snippet}
 
-  {#if grocery.loading && !grocery.loaded}
-    <div class="search-status"><Scanner label="Loading grocery list" size={0.9} /></div>
-  {:else if grocery.error && !grocery.loaded}
-    <p class="error grocery-error">{grocery.error}</p>
-  {:else}
-    {#if grocery.onList.length === 0}
-      <p class="subtle grocery-empty">
-        Nothing on the list. Add items above, or check ingredients off
-        an upcoming or favorite recipe.
-      </p>
-    {/if}
-    <!-- One card per section: Other pinned FIRST (the intake tray -
-         fresh adds and recipe checkboxes land there until filed),
-         then the user's sections in their order. Empty cards are
-         hidden unless the "Show empty sections" toggle above opts
-         into the full store layout. -->
-    {#each listGroups as group (group.id ?? '__other')}
-      <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <!-- Drag-and-drop is a pointer shortcut; the keyboard path to
-           the same write is the item editor's section picker. -->
-      <section
-        class="grocery-section-card"
-        data-section-key={group.id ?? ''}
-        class:drop-target={dragItemId !== null && dragOverSection === group.id}
-        class:lifted={dragSectionId !== null && dragSectionId === group.id}
-        class:drop-before={sectionDropHint?.id === group.id && sectionDropHint.edge === 'top'}
-        class:drop-after={sectionDropHint?.id === group.id && sectionDropHint.edge === 'bottom'}
-        ondragover={(e) => {
-          if (dragItemId !== null) {
-            e.preventDefault();
-            dragOverSection = group.id;
-            return;
-          }
-          // Card-level section reorder: only real sections are
-          // targets (the Other card has no order slot).
-          if (dragSectionId !== null && group.id !== null) {
-            e.preventDefault();
-            const edge = sectionDropEdge(
-              grocery.sections.map((x) => x.id),
-              dragSectionId,
-              group.id
-            );
-            sectionDropHint = edge ? { id: group.id, edge } : null;
-          }
-        }}
-        ondragleave={() => {
-          if (dragOverSection === group.id) dragOverSection = undefined;
-          if (sectionDropHint?.id === group.id) sectionDropHint = null;
-        }}
-        ondrop={(e) => {
-          e.preventDefault();
-          if (dragItemId !== null) {
-            dropItemOnSection(group.id);
-          } else if (dragSectionId !== null && group.id !== null) {
-            sectionDropHint = null;
-            dropSection(group.id);
-          }
-        }}
-      >
-        <h3 class="grocery-section-card-title">
-          {#if showEmptySections && group.id !== null}
-            <!-- Whole-section reorder handle, shown only in the
-                 full-layout mode ("Show empty sections" on): with
-                 cards hidden, a drag past an invisible section would
-                 silently leapfrog it, so the two modes are coupled -
-                 the toggle IS the "arrange my store" mode. Same
-                 pointer + long-press pair as every other grip. -->
-            <span
-              class="grocery-drag-handle grocery-card-handle"
-              draggable="true"
-              role="button"
-              tabindex="-1"
-              aria-label={`Drag to reorder ${group.name}`}
-              ondragstart={(e) => {
-                dragSectionId = group.id;
-                if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
-              }}
-              ondragend={() => {
-                dragSectionId = null;
-                sectionDropHint = null;
-              }}
-              ontouchstart={(e) => group.id !== null && onSectionTouchStart(group.id, e)}
-              ontouchmove={onSectionTouchMove}
-              ontouchend={onSectionTouchEnd}
-            >&#8942;&#8942;</span>
-          {/if}
-          {group.name}
-        </h3>
-        {#if group.items.length === 0}
-          <p class="subtle grocery-section-card-empty">No items</p>
-        {:else}
-          {#each group.items as item (item.id)}
-            {@render itemRow(item, true)}
-          {/each}
-        {/if}
-      </section>
-    {/each}
-
-    <!-- In-cart section: the current trip's checked-off items. Only
-         populated while a shopping trip is active - the trip-start
-         timestamp is what distinguishes "just put it in the cart"
-         from the years of acquired history below. Idle, it renders
-         the explainer instead. -->
-    <section class="grocery-section-card grocery-cart-section">
-      <h3 class="grocery-section-card-title">In cart</h3>
-      {#if !shoppingActive}
-        <p class="subtle grocery-section-card-empty">{CART_IDLE_MESSAGE}</p>
-      {:else if acquiredSplit.cart.length === 0}
-        <p class="subtle grocery-section-card-empty">
-          Nothing in the cart yet - items you mark off appear here.
-        </p>
-      {:else}
-        {#each acquiredSplit.cart as item (item.id)}
-          {@render itemRow(item, false)}
-        {/each}
-      {/if}
-    </section>
-
-    {#if acquiredSplit.history.length > 0}
-      <button
-        type="button"
-        class="grocery-acquired-toggle"
-        aria-expanded={acquiredOpen}
-        onclick={() => (acquiredOpen = !acquiredOpen)}
-      >
-        <span class="grocery-acquired-chevron" class:open={acquiredOpen} aria-hidden="true">&#9656;</span>
-        {acquiredHeaderLabel(acquiredSplit.history.length, grocery.acquiredHasMore)}
-      </button>
-      {#if acquiredOpen}
-        {#each acquiredSplit.history as item (item.id)}
-          {@render itemRow(item, false)}
-        {/each}
-        {#if grocery.acquiredHasMore}
-          <button
-            type="button"
-            class="grocery-small-btn grocery-show-more"
-            disabled={grocery.loadingMore}
-            onclick={() => app.supabase && loadMoreAcquired(app.supabase)}
-          >{grocery.loadingMore ? 'Loading...' : `Show ${ACQUIRED_PAGE_SIZE} more`}</button>
-        {/if}
-      {/if}
-    {/if}
-  {/if}
-</div>
-</div>
-
 <style>
-  /* Panel scroll container. The inner column is width-capped so the
-     list stays a readable single column on wide desktops; on a phone
-     it fills the viewport, which is the primary use. */
-  .groceries-panel {
-    flex: 1;
-    height: 100%;
-    overflow-y: auto;
-    min-height: 0;
-  }
-  .groceries-panel-inner {
-    max-width: 40rem;
-    margin: 0 auto;
-    padding: 0.75rem 0.5rem 2rem;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-  }
+  /* Root + scroll body live in ScreenShell (narrow: the 40rem
+     single-column cap; tall: the root claimed height: 100%
+     pre-shell). Pre-shell, the ROOT owned the scroll and a
+     non-scrolling inner owned the cap + padding - the inverse of
+     the house shape; the shell body owns both now, so the pinned
+     bar below re-anchored to the body's scrollport (same relative
+     position, verified live). */
   /* Stacked, not a single row: the add input is the panel's primary
      control and is used one-handed on a phone, where sharing a line
      with the Sections / shopping toggles squeezed it to a sliver. It
@@ -1214,7 +1203,7 @@
     margin-bottom: 0.5rem;
   }
   /* Pinned add bar (normal mode; shopping drops the class). position:
-     sticky inside .groceries-panel's scroll port keeps the bar
+     sticky inside the shell body's scrollport keeps the bar
      visible while the cards scroll under it. The opaque --bg fill
      hides the rows passing behind, and its last --grocery-fade-tail
      fades to transparent - that tail IS the fade: a row approaching

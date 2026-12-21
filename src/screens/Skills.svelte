@@ -79,6 +79,7 @@
   import type { Skill } from '$lib/supabase';
   import Markdown from '../components/Markdown.svelte';
   import Scanner from '../components/Scanner.svelte';
+  import ScreenShell from '../components/ScreenShell.svelte';
 
   // --- Open-skill fetch -------------------------------------------
 
@@ -471,8 +472,7 @@
   );
 </script>
 
-<section class="skills-panel" aria-label="Skills">
-  <div class="skills-body">
+<ScreenShell label="Skills">
     {#if notice}
       <p class="subtle skills-notice">{notice}</p>
     {/if}
@@ -653,25 +653,13 @@
         {/if}
       {/if}
     {/if}
-  </div>
-</section>
+</ScreenShell>
 
 <style>
-  .skills-panel {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-  }
-  .skills-body {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    padding: 1rem 1.25rem 2rem;
-  }
   /* Why the panel is showing the list instead of a detail (stale
      link, removed elsewhere, load failure). Sits above whatever
-     surface renders so it is seen once, not per row. */
+     surface renders so it is seen once, not per row. Root + scroll
+     body live in ScreenShell. */
   .skills-notice {
     margin: 0 0 0.75rem 0;
     padding: 0.5rem 0.75rem;

@@ -90,6 +90,7 @@
   } from '$lib/ui/memory-librarian';
   import { RUN_TAIL_LABEL, showsRunTail } from '$lib/ui/librarian-run-tail';
   import { onMemoryChange } from '$lib/memory-events';
+  import ScreenShell from '../components/ScreenShell.svelte';
 
   /**
    * $bindable trigger flags from the Chat shell's top-bar buttons.
@@ -880,8 +881,7 @@
   );
 </script>
 
-<section class="memories-panel" aria-label="Memories">
-  <div class="memories-body">
+<ScreenShell label="Memories" tall>
     {#if librarianConfirm !== null && librarianConfirmInfo}
       <!-- Confirmation strip - the "page" the top-bar launcher opens
            (the launcher is navigation, always enabled; the Run button
@@ -1376,28 +1376,13 @@
         </li>
       </ul>
     {/if}
-  </div>
-</section>
+</ScreenShell>
 
 <style>
   /* Inline panel - mounted in the chat shell's main column when the
-     Memories drawer tab is active. Mirrors the shape of Cookbook /
-     Journal panels: full-height scroll, padding-only chrome, no
-     header (the chat shell's top-bar owns the title slot). */
-  .memories-panel {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    min-height: 0;
-    overflow: hidden;
-  }
-
-  .memories-body {
-    padding: 1rem 1.25rem;
-    overflow-y: auto;
-    min-width: 0;
-    flex: 1;
-  }
+     Memories drawer tab is active. Root + scroll body live in
+     ScreenShell (tall: the root claimed height: 100% pre-shell);
+     no header - the chat shell's top-bar owns the title slot. */
 
   .memories-empty {
     margin: 1rem 0;

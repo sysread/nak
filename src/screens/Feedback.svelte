@@ -47,6 +47,7 @@
     FEEDBACK_KINDS,
   } from '$lib/feedback';
   import { formatBytes } from '$lib/attachments';
+  import ScreenShell from '../components/ScreenShell.svelte';
   import {
     actorLabel,
     authorLabel,
@@ -402,7 +403,7 @@
   }
 </script>
 
-<section class="feedback-panel" aria-label="Feedback">
+<ScreenShell label="Feedback">
   <div class="feedback-body">
     {#if feedbackStore.error}
       <p class="error">{feedbackStore.error}</p>
@@ -755,31 +756,20 @@
       <p class={actionNotice.className} aria-live="polite">{actionNotice.text}</p>
     {/if}
   </div>
-</section>
+</ScreenShell>
 
 <style>
-  /* The wiki panel's shape: the section fills main.chat's leftover
-     space and the body is the scroll container. overflow-y is
+  /* The house tab-panel shell: the panel renders through ScreenShell
+     (root + padded scroll body), and .feedback-body keeps only the
+     content stack rhythm inside it. The scrollable body is
      load-bearing for mobile - when the on-screen keyboard shrinks
      the layout viewport (Android resizes-content), the scrollable
      body is what lets the browser lift the focused textarea above
-     the keyboard; a non-scrollable panel butts the form against it.
-     The padding keeps report bodies off the drawer's edges. */
-  .feedback-panel {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-  }
+     the keyboard; a non-scrollable panel butts the form against it. */
   .feedback-body {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
-    padding: 1rem 1.25rem 2rem;
   }
   .feedback-landing-actions {
     display: flex;

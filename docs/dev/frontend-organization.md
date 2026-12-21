@@ -120,6 +120,25 @@ actually keys on (`activeThreadIsDraft`, `sessionUserId` in
 `src/screens/Chat.svelte`); the derived only notifies when the
 primitive changes.
 
+## Panel shells (ScreenShell)
+
+Every drawer-tab panel renders its content through
+`src/components/ScreenShell.svelte` - the shell owns the house
+shape (a flex root that fills the tab column + a padded scroll
+body with the one house inset, `1rem 1.25rem 2rem`), and panels
+own only their content CSS. Adding a nav section means: add the
+tab to `DRAWER_VALUES` (`src/lib/routing.svelte.ts` - the
+`DrawerTab` union derives from it), add the panel screen, render
+it through the shell. `tests/panel-shell.test.ts` fails CI if a
+panel bypasses the shell, so a new section physically cannot ship
+unpadded - the failure that produced Feedback's post-hoc mobile-QA
+fix and Rules' wrapper fix before the shell existed. The two
+transcript tabs (chats, artifacts) are loud opt-outs in the guard
+test, each carrying a mandatory reason string. Variation is by
+named prop only (`width`, `tall`, `surface`) - a new value is a
+diff to the shell, which is the reviewable event. Background and
+rulings: `docs/dev/plans/nav-wrapper-guard-plan.md`.
+
 ## When to extract
 
 Not every component needs a sibling in `src/lib/ui/`. One test

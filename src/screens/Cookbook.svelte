@@ -134,6 +134,7 @@
     validateFile,
   } from '$lib/attachments';
   import RecipeRating from '../components/RecipeRating.svelte';
+  import ScreenShell from '../components/ScreenShell.svelte';
 
   interface Props {
     // When Chat.svelte's top-bar "new recipe" button flips this to true,
@@ -1897,8 +1898,7 @@
 
 <svelte:window onkeydown={onWindowKey} />
 
-<div class="cookbook-panel">
-  <section class="cookbook-body">
+<ScreenShell surface>
       {#if pane === 'list'}
         <!-- Empty/unselected state. The sidebar RecipeList is the browse
              surface; clicking a recipe there selects it and switches this
@@ -2737,8 +2737,7 @@
           </div>
         </form>
       {/if}
-    </section>
-</div>
+</ScreenShell>
 
 <!-- Lightbox. Mounted only while open so the DOM stays clean.
      A 3-slide carousel - [prev | current | next] - whose track
@@ -2846,27 +2845,18 @@
 {/if}
 
 <style>
-  /* Inline recipe panel. Fills the main content area as a flex column;
-     the parent .chat already handles overall column layout. */
-  .cookbook-panel {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-height: 0;
-    min-width: 0;
-    background: var(--surface);
-  }
+  /* Cookbook panel. Fills the main content area as a flex column;
+     the parent .chat already handles overall column layout. Root +
+     scroll body live in ScreenShell (surface: the recipe-paper
+     treatment paints the shell with the surface token). The body's
+     overflow-y: auto computes overflow-x to auto as well, so wide
+     content keeps both-axis scrolling without extra rules. */
   /* Hint text shown when no recipe is selected. Sits inside the
-     scrollable .cookbook-body so it occupies the same slot the detail
+     scrollable shell body so it occupies the same slot the detail
      content would. */
   .cookbook-empty-hint {
     padding: 2rem 1.5rem;
     text-align: center;
-  }
-  .cookbook-body {
-    padding: 1.5rem 2rem;
-    overflow: auto;
-    flex: 1;
   }
 
   /* Two-column ingredient list on wide panels. CSS columns keeps the

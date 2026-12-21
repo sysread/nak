@@ -8,9 +8,10 @@
  * Sibling modules split the rules surfaces: `rules-list.ts` owns the
  * sidebar listing, `rules-health.ts` the diagnostics default surface,
  * `rules-changelog-panel.ts` the changelog. This module owns the
- * decisions specific to the panel:
- * which body surface renders (the skills-panel shape over the plan's
- * state matrix), the action-status vocabulary, form validation
+ * decisions specific to the panel: which body surface renders (the
+ * skills-panel shape - mutually exclusive surfaces chained as one
+ * if/:else-if ladder - over the plan's state matrix), the
+ * action-status vocabulary, form validation
  * against the canonical caps, the near-duplicate advisory, the
  * enable-toggle copy, and the display formatters.
  */
@@ -65,7 +66,9 @@ export type RulesPanelSurface =
  * landing (the Rules diagnostics page - the samskara tab's Overview
  * twin); `history` is the changelog, reached from the top bar. The
  * distinction is local panel state (Rules.svelte's `subView`), not
- * routed - same shape as the samskara tab's overview|corpus.
+ * routed - same shape as the samskara tab's overview|corpus. The
+ * panel-body ladder is the skills-panel shape: mutually exclusive
+ * surfaces chained as one if/:else-if ladder.
  */
 export type RulesPanelSubView = 'diagnostics' | 'history';
 

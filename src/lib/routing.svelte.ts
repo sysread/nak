@@ -61,18 +61,27 @@ export type Modal =
   | 'intents'
   | 'recall'
   | 'rules';
-export type DrawerTab =
-  | 'chats'
-  | 'groceries'
-  | 'recipes'
-  | 'memories'
-  | 'wiki'
-  | 'skills'
-  | 'library'
-  | 'artifacts'
-  | 'samskara'
-  | 'rules'
-  | 'feedback';
+export const DRAWER_VALUES = [
+  'chats',
+  'groceries',
+  'recipes',
+  'memories',
+  'wiki',
+  'skills',
+  'library',
+  'artifacts',
+  'samskara',
+  'rules',
+  'feedback',
+] as const;
+
+/**
+ * The sidebar drawer's tabs. Derived from DRAWER_VALUES so the type,
+ * the runtime list, and the panel-shell guard test
+ * (tests/panel-shell.test.ts) cannot drift apart - a new tab must be
+ * added to the array, and the guard reads the same array.
+ */
+export type DrawerTab = (typeof DRAWER_VALUES)[number];
 
 export interface Route {
   cid: string | null;
@@ -169,19 +178,6 @@ const MODAL_VALUES: readonly Modal[] = [
   'intents',
   'recall',
   'rules',
-];
-const DRAWER_VALUES: readonly DrawerTab[] = [
-  'chats',
-  'groceries',
-  'recipes',
-  'memories',
-  'wiki',
-  'skills',
-  'library',
-  'artifacts',
-  'samskara',
-  'rules',
-  'feedback',
 ];
 
 export const route = $state<Route>({

@@ -30,6 +30,7 @@
     MAX_DOCUMENT_DESCRIPTION_CHARS,
   } from '$lib/documents';
   import { formatBytes, statusLabel } from '$lib/ui/library-list';
+  import ScreenShell from '../components/ScreenShell.svelte';
 
   // Selected-document state, driven by route.document_id.
   let doc = $state<Document | null>(null);
@@ -193,7 +194,7 @@
   }
 </script>
 
-<div class="library-panel">
+<ScreenShell width="reading">
   {#if route.document_id}
     {#if loadingDoc}
       <p class="subtle">Loading document...</p>
@@ -322,15 +323,15 @@
       {#if uploadError}<p class="error">{uploadError}</p>{/if}
     </section>
   {/if}
-</div>
+</ScreenShell>
 
 <style>
-  .library-panel {
-    max-width: 52rem;
-    margin: 0 auto;
-    padding: 1rem 1.25rem 3rem;
-    width: 100%;
-  }
+  /* The panel renders through ScreenShell (reading: the 52rem
+     reading column). Pre-shell this was a plain padded div with NO
+     scroll container - long documents were clipped by the shell
+     above, unreachable. The shell body's scrollport is the fix;
+     flagged as an expected visual change in the nav-wrapper-guard
+     plan. */
   .library-doc-header h2 {
     margin: 0 0 0.35rem;
   }

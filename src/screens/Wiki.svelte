@@ -5,7 +5,7 @@
    * sidebar `WikiList` is the alphabetical browse surface, this panel
    * renders one article at a time keyed by `route.wiki_article_id`.
    *
-   * Pages (mutually exclusive surfaces inside .wiki-body, chained as
+   * Pages (mutually exclusive surfaces inside the ScreenShell body, chained as
    * one if/:else-if ladder in the template):
    *
    *   1. Librarian confirmation strip (librarianConfirmOpen)
@@ -144,6 +144,7 @@
   import WikiChangelogPanel from '../components/WikiChangelogPanel.svelte';
   import WikiSkippedPanel from '../components/WikiSkippedPanel.svelte';
   import WikiRecords from '../components/WikiRecords.svelte';
+  import ScreenShell from '../components/ScreenShell.svelte';
 
   interface Props {
     /**
@@ -1220,7 +1221,7 @@
    * ToC at the top of the panel or from any `[link](#heading)` the
    * agents might emit. Default browser behaviour would append the
    * fragment to the page URL and scroll the whole window; we want a
-   * smooth scroll WITHIN the .wiki-body scroll container instead, so
+   * smooth scroll WITHIN the ScreenShell scroll body instead, so
    * the surrounding chrome stays put.
    *
    * Without interception the browser does a full same-origin
@@ -1367,8 +1368,7 @@
   });
 </script>
 
-<section class="wiki-panel" aria-label="Wiki">
-  <div class="wiki-body">
+<ScreenShell label="Wiki">
     {#if wikiStore.error}
       <p class="error">{wikiStore.error}</p>
     {/if}
@@ -1919,7 +1919,7 @@
             <!--
               Table of contents. Rendered before the article body so the
               reader sees the outline first; clicking an entry scrolls
-              the corresponding heading into view within .wiki-body via
+              the corresponding heading into view within the ScreenShell scroll body via
               onArticleClick (which sits on the surrounding <article>
               and intercepts both `#anchor` and `?cid=` links).
               Headings nest by level via nestHeadings(); a flat-with-
@@ -2053,8 +2053,7 @@
         {/if}
       {/if}
     {/if}
-  </div>
-</section>
+</ScreenShell>
 
 <!--
   Recursive snippet for the ToC. Svelte 5 snippets carry their own
@@ -2078,18 +2077,6 @@
 {/snippet}
 
 <style>
-  .wiki-panel {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-  }
-  .wiki-body {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    padding: 1rem 1.25rem 2rem;
-  }
   .wiki-empty {
     padding: 2rem 0;
     text-align: center;

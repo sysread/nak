@@ -1018,6 +1018,44 @@ against.
 Consumers: `DiagnosticPills.svelte` (via the samskara pill's
 detail view).
 
+## `<ScreenShell>`
+
+The shared drawer-panel chrome: a flex-column root that fills the
+tab column plus a padded scroll body (`1rem 1.25rem 2rem` - the
+one house inset). Every drawer-tab panel renders through it, so
+the padding exists in one file instead of nine hand-rolled copies;
+the guard test (`tests/panel-shell.test.ts`) fails CI when a panel
+bypasses the shell. This is the failure-response component: new
+nav sections kept shipping without padding (Feedback, then Rules,
+each fixed post-hoc) until the shape became constructive.
+
+Props: `label` (the panel's accessible name, for the screens that
+rendered a labelled `<section>`), `width` (`'full'` default /
+`'narrow'` 40rem groceries / `'reading'` 52rem library - the cap
+rides the scroll body, so the scrollbar sits at the column edge),
+`tall` (root also claims `height: 100%` - groceries, memories,
+samskara), and `surface` (paint the shell with `var(--surface)` -
+cookbook's recipe-paper treatment).
+
+Gotchas:
+
+- **A `{#snippet}` declared as a direct child of the shell becomes
+  a prop of the shell.** Groceries' `itemRow` snippet is rendered
+  deep inside the panel but must be declared OUTSIDE
+  `</ScreenShell>` (top-level snippets are visible everywhere in
+  the component). Inside, svelte-check fails with
+  `'itemRow' does not exist in type 'Props'`.
+- **Sticky bars pin to the shell body's scrollport.** Groceries'
+  pinned add bar is `position: sticky; top: 0` - pre-shell it
+  pinned against the panel root; now the body is the scroll
+  container and nothing may sit overflow between the bar and the
+  body. Panels adding sticky headers pin against the body the same
+  way.
+- **Panels keep their own stack rhythm.** The shell body is a
+  plain block; rules/feedback keep a `.rules-body` /
+  `.feedback-body` inner wrapper carrying their flex-column +
+  gap layout inside the scroll body.
+
 ## Component-level conventions
 
 - **Runes everywhere.** `$props()` destructures at the top; bindable
