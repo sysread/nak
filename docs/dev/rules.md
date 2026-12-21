@@ -144,7 +144,9 @@ in `docs/user/rules.md`. The dev side has six moving parts:
   realtime handling uses.
 - `src/lib/rules-fired.svelte.ts` - the fired-rules rune: THIS
   turn's rendered rules, keyed to its thread. Single owner; the
-  pill + modal are pure readers; cleared on thread switch.
+  pill + modal are pure readers; cleared at exchange start (a
+  zero-fire turn publishes no event, so waiting for one would
+  leave the prior turn's set stale) and on thread switch.
 - `src/lib/ui/rules.ts` - pure panel primitives: the surface state
   machine (history default / create / detail / edit; delete
   reachable from detail AND edit), form validation, the D5
@@ -181,12 +183,13 @@ in `docs/user/rules.md`. The dev side has six moving parts:
   receives contradictory routing from the same prompt).
 - `src/lib/ui/diagnostic-pills.ts` + `src/components/DiagnosticPills.svelte`
   - the rules pill (present on an active thread; present-but-
-    disabled until this turn's `rules_fired` event; the
+    disabled until this turn's `rules_fired` event - or the turn's
+    end without one, the zero-fire clear; the
     `rulesEnabled: false` state reads "turned off in Settings").
 - `src/screens/Chat.svelte` - thin wiring: the drawer tab (union +
   nav + lazy loads + top-bar branch), the realtime relay effect,
   the `onRulesFired` handler (thread-guarded, replace-not-
-  accumulate), the thread-switch reset.
+  accumulate), the exchange-start clear, the thread-switch reset.
 - Settings plumbing: `settings` type + validated-patch allowlist,
   app-state default (`true`) + reset + apply-on-unlock, the
   Settings row, the pill-context field.

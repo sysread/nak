@@ -18,8 +18,9 @@
  *     recall-pill pattern).
  *
  * Chat.svelte writes: `set` on each new turn's event (replace, not
- * accumulate) and `reset` on a thread switch (threadId tracks the now-
- * open thread, rules cleared). Everything else is a passive observer.
+ * accumulate), `clearTurn` at exchange start (see below), and `reset`
+ * on a thread switch (threadId tracks the now-open thread, rules
+ * cleared). Everything else is a passive observer.
  *
  * Lives in its own .svelte.ts module rather than the pill registry
  * because the registry is deliberately rune-free (plain functions,
@@ -55,6 +56,22 @@ export const rulesFiredState = {
    */
   reset(threadId: string | null): void {
     _threadId = threadId;
+    _rules = null;
+  },
+  /**
+   * Exchange start on the active thread: drop the PREVIOUS turn's
+   * payload so the pill can only describe the turn now running. A
+   * turn that fires zero rules publishes no rules_fired event (the
+   * priming stage publishes only when it splices a block), so waiting
+   * for an event leaves the pill advertising rules that fired on some
+   * earlier turn. Nulling here instead makes "rules null" mean
+   * "nothing fired this turn yet" - the pill's own present-but-
+   * disabled slot (the recall-pill pattern) - which is exactly the
+   * end state a zero-fire turn wants. Clearing at exchange start (not
+   * on event presence) is the shape that cannot go stale: the payload
+   * is nulled before the server could publish anything for this turn.
+   */
+  clearTurn(): void {
     _rules = null;
   },
 };

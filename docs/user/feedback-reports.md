@@ -96,6 +96,8 @@ carries a small accent dot on its row until you open it.
 Opening a report shows the full body, the
 reply thread, and the status history; on a phone, a "Back to
 reports" button at the top of the report returns to the list.
+The report's filed stamp there keeps full precision (down to
+the second); the list rows stay compact.
 Each thread message the desk has read carries its **Seen by desk**
 receipt, and the stamp appears live - no reopen needed when the desk
 reads while you have the report open.

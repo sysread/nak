@@ -4747,6 +4747,18 @@
       }
     }
 
+    // Fired-rules pill: drop the prior turn's payload at exchange
+    // start, same active-thread scoping as the error-card clear. A
+    // turn that fires zero rules publishes no rules_fired event (the
+    // priming stage publishes only when it splices a block), so the
+    // pill cannot wait for one to stop describing the previous turn -
+    // clearing here makes the rune's null state mean "nothing fired
+    // this turn yet", which renders as the pill's present-but-
+    // disabled slot instead of the prior turn's stale count.
+    if (ctx.threadId === activeThreadId) {
+      rulesFiredState.clearTurn();
+    }
+
     // Rebuild at call time so a retry after mid-exchange persists
     // (assistant row + tool result from a prior round) sees them.
     // Same closure is invoked again on the in-loop auto-retry below

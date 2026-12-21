@@ -135,9 +135,12 @@ Mobile order is plain DOM order from the same registry loop.
   that seeds the mood when a thread opens.
 - **Rules** ([rules.md](./rules.md)) - the per-turn payload pill:
   present on an active thread, present-but-disabled until the
-  turn's `rules_fired` event arrives (no cache - "no event" means
-  nothing fired, never faked by a drifted payload, which the
-  decode coercer drops). The `rulesEnabled: false` state reads
+  turn's `rules_fired` event arrives or the turn ends without one
+  (no cache - every exchange start clears the prior turn's payload
+  via `rulesFiredState.clearTurn`, so "no event" means nothing
+  fired THIS turn, never last turn's set, and never faked by a
+  drifted payload, which the decode coercer drops). The
+  `rulesEnabled: false` state reads
   "turned off in Settings" in the tooltip. The single data owner
   is the `rulesFiredState` rune; this is a pure reader like the
   mood above.

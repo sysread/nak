@@ -96,4 +96,7 @@ where you browse and manage them:
 When a reply was shaped by rules, a small pill appears with
 the other diagnostic indicators (bottom-right on desktop; in
 the three-dot menu on mobile). It shows how many rules
-applied to that reply; click it to see which ones.
+applied to that reply; click it to see which ones. The pill
+describes the latest reply only: a reply no rule shaped
+leaves it grayed out rather than carrying an older reply's
+count.

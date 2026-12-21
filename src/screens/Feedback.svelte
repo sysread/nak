@@ -57,7 +57,6 @@
     feedbackGovernFormError,
     feedbackPanelSurface,
     feedbackReplyFormError,
-    filedDateLabel,
     statusChipClass,
     statusChipLabel,
     threadStampLabel,
@@ -574,7 +573,7 @@
               class="feedback-status-chip {statusChipClass(r.status)}"
             >{statusChipLabel(r.status)}</span>
           {/if}
-          <span class="subtle">filed {filedDateLabel(r.created_at)}</span>
+          <span class="subtle">filed {threadStampLabel(r.created_at)}</span>
           {#if reportSeen}
             <span class="subtle feedback-seen">{reportSeen}</span>
           {/if}

@@ -4,9 +4,12 @@
  * classes, list-row formatting, the thread stamp (seconds-always),
  * the op-payload builders, the form
  * validators, and the lost-race classifier the store's close/reopen
- * path keys on. Plain vitest, node env - no mount, no DOM.
+ * path keys on. Plain vitest, node env - no mount, no DOM. (The
+ * stamp-split wiring pin reads the two templates' sources - the
+ * ordering-guardrail pattern, still no DOM.)
  */
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import {
   ROW_SNIPPET_CHARS,
   actorLabel,
@@ -139,6 +142,45 @@ describe('thread stamp (seconds-always)', () => {
       '2026-12-18 10:00:30'
     );
     expect(threadStampLabel('not a date')).toBe('');
+  });
+});
+
+describe('stamp precision split (2026-12-21 ruling)', () => {
+  // The DETAIL page's filed line uses threadStampLabel (seconds); the
+  // sidebar rows keep filedDateLabel (minutes). The formatters are
+  // pinned individually above; here the split's essence is pinned -
+  // only the detail's form can tell two reports filed within the same
+  // minute apart.
+  it('the two forms diverge on a same-minute pair', () => {
+    const first = '2026-12-18T10:00:30Z';
+    const second = '2026-12-18T10:00:59Z';
+    expect(threadStampLabel(first)).not.toBe(threadStampLabel(second));
+    expect(filedDateLabel(first)).toBe(filedDateLabel(second));
+  });
+
+  it('the sidebar form is the detail form minus seconds', () => {
+    expect(filedDateLabel('2026-12-18T10:00:30Z')).toBe('2026-12-18 10:00');
+    expect(threadStampLabel('2026-12-18T10:00:30Z')).toBe(
+      '2026-12-18 10:00:30'
+    );
+  });
+
+  // Wiring pin (the ordering-guardrail pattern): the two surfaces'
+  // formatter choices live in templates, so the sources are read
+  // directly. The detail's filed line carries seconds; the sidebar
+  // rows stay minute-compact.
+  it('wires threadStampLabel into the detail and keeps filedDateLabel in the sidebar', () => {
+    const detail = readFileSync(
+      new URL('../src/screens/Feedback.svelte', import.meta.url),
+      'utf8'
+    );
+    const sidebar = readFileSync(
+      new URL('../src/components/FeedbackList.svelte', import.meta.url),
+      'utf8'
+    );
+    expect(detail).toContain('filed {threadStampLabel(');
+    expect(detail).not.toContain('filed {filedDateLabel(');
+    expect(sidebar).toContain('filed {filedDateLabel(');
   });
 });
 

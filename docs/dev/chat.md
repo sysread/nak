@@ -601,7 +601,10 @@ A chat turn goes:
   `emitRuleChange`, the skills wiring's twin). The chat loop's
   `onRulesFired` handler routes the priming stage's
   `rules_fired` event into the fired-rules rune the pill reads
-  (thread-guarded, replace-not-accumulate). See `./rules.md`.
+  (thread-guarded, replace-not-accumulate); the exchange-start
+  `clearTurn` keeps a zero-fire turn from inheriting the prior
+  turn's payload (the rune has no event to wait for on a
+  zero-fire turn). See `./rules.md`.
 - **Skills** - `Chat.svelte` owns the `skills` drawer tab (the
   `SkillList` sidebar + `Skills.svelte` panel pair, lazy-mounted
   off `drawerTab`, sharing `skillsStore`) and the realtime relay

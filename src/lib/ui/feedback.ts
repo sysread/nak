@@ -81,30 +81,31 @@ function utcStamp(iso: string, withSeconds: boolean): string {
 }
 
 /**
- * "2026-12-17 10:00" stamp for list rows and the report's filed
- * line - the compact form; thread rows carry seconds instead (see
- * threadStampLabel). Locale independent by construction (numeric
- * parts, hand-padded) and rendered in UTC so a pinning test can't
- * flip between a UTC CI runner and a local machine west of it (the
- * followups-inspector precedent). Empty string for an unparseable
- * stamp - the caller renders nothing rather than a misleading
- * epoch.
+ * "2026-12-17 10:00" stamp for the sidebar's list rows - the compact
+ * form; the detail page's filed line and every thread row carry
+ * seconds instead (see threadStampLabel). Locale independent by
+ * construction (numeric parts, hand-padded) and rendered in UTC so a
+ * pinning test can't flip between a UTC CI runner and a local machine
+ * west of it (the followups-inspector precedent). Empty string for an
+ * unparseable stamp - the caller renders nothing rather than a
+ * misleading epoch.
  */
 export function filedDateLabel(iso: string): string {
   return utcStamp(iso, false);
 }
 
 /**
- * Stamp for one thread row, ALWAYS rendered with seconds
- * ("2026-12-17 10:00:30"). The DB sorts full-precision timestamps,
- * so a desk reply landing seconds after the user's renders above it
- * under newest-first and a minute-precision stamp cannot tell the
- * pair apart; every thread row carries seconds so the order always
- * reads truthfully (report 20ac0d7e - Jeff's pick over conditional
- * widening: simpler, and no mixed-precision display). Rendered in
- * UTC (the followups-inspector precedent). Empty string for an
- * unparseable stamp - the caller renders nothing rather than a
- * misleading epoch.
+ * Stamp ALWAYS rendered with seconds ("2026-12-17 10:00:30"): one
+ * thread row, and the report detail's filed line (Jeff's 2026-12-21
+ * split - the detail keeps full precision, the sidebar rows stay
+ * minute-compact). The DB sorts full-precision timestamps, so a desk
+ * reply landing seconds after the user's renders above it under
+ * newest-first and a minute-precision stamp cannot tell the pair
+ * apart; seconds everywhere the order must read truthfully (report
+ * 20ac0d7e - Jeff's pick over conditional widening: simpler, and no
+ * mixed-precision display). Rendered in UTC (the followups-inspector
+ * precedent). Empty string for an unparseable stamp - the caller
+ * renders nothing rather than a misleading epoch.
  */
 export function threadStampLabel(iso: string): string {
   return utcStamp(iso, true);
