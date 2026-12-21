@@ -22,7 +22,9 @@
 // (e.g. a previous dev-start crashed without cleaning up) it is reused, then
 // stopped on this run's exit. `supabase stop` preserves the database between
 // sessions, so dev data survives a restart; only the containers go down.
-// `mise run dev-stop` is the manual cleanup for a crash that skipped teardown.
+// `mise run dev-stop` is the manual cleanup for a crash that skipped teardown:
+// it kills the native processes this script recorded in .nak-dev-pids.json
+// (scripts/lib/dev-pids.mjs) before stopping the containers.
 //
 // Single source of truth: the schema is applied straight from
 // supabase/schema.sql via psql, exactly as the cloud path applies the same
@@ -33,6 +35,7 @@ import { spawn } from 'node:child_process';
 import { writeFileSync, watch, existsSync, unlinkSync } from 'node:fs';
 import { resolve, dirname, basename } from 'node:path';
 import { runInherit, runCapture, which } from './lib/shell.mjs';
+import { PIDFILE_NAME, recordChildGroup, clearPidfile, killGroup } from './lib/dev-pids.mjs';
 import { banner, step, info, ok, warn, hint, bail, ask, style } from './lib/ui.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
@@ -397,7 +400,12 @@ async function serveFunctions() {
   const ls = await runCapture('bash', ['-c', 'ls supabase/functions/*/index.ts 2>/dev/null']);
   if (!(ls.code === 0 && ls.stdout.trim())) return;
   info('serving edge functions (supabase functions serve, hot-reload)');
-  funcsChild = spawn('supabase', ['functions', 'serve'], { stdio: 'inherit' });
+  funcsChild = spawn('supabase', ['functions', 'serve'], { stdio: 'inherit', detached: true });
+  recordChildGroup(REPO_ROOT, {
+    pgid: funcsChild.pid,
+    label: 'functions serve',
+    match: ['supabase', 'functions', 'serve'],
+  });
   funcsChild.on('error', (err) => warn(`could not start functions serve: ${err.message}`));
   // serve is a supporting service, not the lifecycle driver - Vite is. If it
   // dies on its own, warn but keep the session up (the frontend is unaffected);
@@ -427,6 +435,12 @@ function serveBackfillShim() {
   info('cron shim on (set NAK_DEV_BACKFILL=0 to disable) - ticking backfill + wiki sweeps on an interval');
   backfillChild = spawn('node', [resolve(REPO_ROOT, 'scripts/dev-backfill-cron.mjs')], {
     stdio: 'inherit',
+    detached: true,
+  });
+  recordChildGroup(REPO_ROOT, {
+    pgid: backfillChild.pid,
+    label: 'backfill shim',
+    match: ['dev-backfill-cron.mjs'],
   });
   backfillChild.on('error', (err) => warn(`could not start backfill shim: ${err.message}`));
   backfillChild.on('close', (code) => {
@@ -450,34 +464,49 @@ function printGettingStarted() {
 
 // ---------------------------------------------------------------------------
 // Foreground lifecycle. The supervised children (Vite always; edge-function
-// serve when functions exist) run with inherited stdio. Teardown (`supabase
-// stop`) must run on every exit path - a clean Ctrl-C, a child crash, or a
-// kill signal - so the stack never outlives the command. Ctrl-C reaches this
-// process and the children (shared process group), so the signal handler and
-// a child's `close` event can both fire; `shuttingDown` makes teardown run
-// exactly once.
+// serve + the backfill shim when functions exist) run with inherited stdio,
+// each in its OWN process group (spawn detached, pgid == child pid).
+// Teardown (`supabase stop` + the group kills) must run on every exit path -
+// a clean Ctrl-C, a child crash, or a kill signal - so the stack never
+// outlives the command. The signal handlers are installed before the first
+// child spawns: once any child exists, a signal has to tear the session
+// down, not strand it.
 // ---------------------------------------------------------------------------
 let viteChild = null;
 let funcsChild = null;
 let backfillChild = null;
 let shuttingDown = false;
 
-// Stop a child and wait for it to actually die before returning. Children are
-// grandchildren via their launchers (e.g. node -> pnpm -> vite); if this
-// process exits while one is still alive it reparents to init and keeps
-// holding its port, breaking the "setup goes down on exit" contract. The
-// timeout keeps a child that ignores SIGTERM from hanging teardown forever.
+// Stop a supervised child's whole process group and wait for it to
+// actually die. The port-holders are grandchildren via their
+// launchers (node -> pnpm -> vite; the supabase CLI keeps helpers
+// like `docker logs -f`), so signaling the launcher and hoping it
+// forwards is what leaked processes historically: a launcher that
+// dies without forwarding leaves the grandchild reparented to init,
+// still holding its port. The detached spawn makes each child a
+// process-group leader, so the group signal reaches every
+// descendant; SIGKILL follows if anything ignored the term signal.
+// This works even after the direct child has already exited (its
+// group lives while any member does), which is the straggler case
+// the old child-only kill missed.
 async function killChild(child) {
-  if (!child || child.exitCode !== null) return;
-  const closed = new Promise((res) => child.once('close', res));
-  child.kill('SIGTERM');
-  await Promise.race([closed, new Promise((res) => setTimeout(res, 5000))]);
+  if (!child || child.pid === undefined) return true;
+  return killGroup(child.pid);
 }
 
 async function shutdown(code) {
   if (shuttingDown) return;
   shuttingDown = true;
-  await Promise.all([killChild(viteChild), killChild(funcsChild), killChild(backfillChild)]);
+  const kills = await Promise.all([killChild(viteChild), killChild(funcsChild), killChild(backfillChild)]);
+  // The pidfile exists so `mise run dev-stop` can finish a teardown
+  // this process failed to complete. All groups dead: the record has
+  // served its purpose. Any survivor: keep it - dev-stop verifies the
+  // recorded identity before killing, so a stale file is harmless.
+  if (kills.every(Boolean)) {
+    clearPidfile(REPO_ROOT);
+  } else {
+    warn(`some dev processes survived teardown - leaving ${PIDFILE_NAME} for \`mise run dev-stop\` to finish the job.`);
+  }
   // Remove the auto-login seam we installed so it can't leak into a later
   // `dev-frontend` (cloud-pointed) session. Only touch a file we wrote.
   if (wroteEnvLocal) {
@@ -561,18 +590,31 @@ function watchBackendHealth(apiUrl) {
 }
 
 function runVite() {
-  process.on('SIGINT', () => void shutdown(0));
-  process.on('SIGTERM', () => void shutdown(0));
-  watchForOrphaning();
   console.log(`  ${style.green('Starting Vite.')} The dev server log follows; ${style.bold('Ctrl-C')} stops the server and the stack.\n`);
-  viteChild = spawn('pnpm', ['dev'], { stdio: 'inherit' });
-  viteChild.on('error', (err) => bail(`Failed to start Vite: ${err.message}`));
+  viteChild = spawn('pnpm', ['dev'], { stdio: 'inherit', detached: true });
+  recordChildGroup(REPO_ROOT, { pgid: viteChild.pid, label: 'vite (pnpm dev)', match: ['pnpm', 'dev'] });
+  // A failed vite spawn used to bail out of the process with the other
+  // supervised children already running - exactly the leak this file
+  // exists to prevent. Teardown instead: kill the survivors, stop the
+  // stack, exit nonzero.
+  viteChild.on('error', (err) => {
+    warn(`Failed to start Vite: ${err.message}`);
+    void shutdown(1);
+  });
   // Vite exiting on its own (crash, or the user quit it) tears the stack down
   // too, preserving the "setup does not outlive the command" contract.
   viteChild.on('close', (code) => void shutdown(code ?? 0));
 }
 
 async function main() {
+  // Signal handlers come before the first child spawn: once
+  // functions-serve or the shim exists, a signal must tear the
+  // session down instead of stranding the detached children. (They
+  // used to be installed in runVite - too late, since two children
+  // had already spawned by then.)
+  process.on('SIGINT', () => void shutdown(0));
+  process.on('SIGTERM', () => void shutdown(0));
+  watchForOrphaning();
   banner('Nak - isolated local dev');
   await preflight();
   const { apiUrl, dbUrl, appClientKey, secretKey } = await ensureStack();

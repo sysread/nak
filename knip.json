@@ -8,6 +8,7 @@
     "scripts/dev-backfill-cron.mjs",
     "scripts/dev-local.mjs",
     "scripts/dev-sql.mjs",
+    "scripts/dev-stop.mjs",
     "scripts/doctor.mjs",
     "scripts/feedback.mjs",
     "scripts/admin-grant.mjs",

@@ -31,6 +31,11 @@ playwright/.cache/
 # Venice key - never commit it.
 nak-local-config.json
 
+# Process record written by `mise run dev-start` (scripts/dev-local.mjs):
+# the supervised children's process groups, so `mise run dev-stop` can
+# kill what a crashed dev-start left behind. Contains no secrets.
+.nak-dev-pids.json
+
 # IDE / Editors
 .vscode/
 !.vscode/extensions.json

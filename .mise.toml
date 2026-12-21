@@ -237,8 +237,8 @@ run = "node scripts/dev-local.mjs"
 raw = true
 
 [tasks.dev-stop]
-description = "Stop the local Supabase stack. The crash-cleanup fallback for a dev-start that exited without tearing down. Data is preserved; add --no-backup to supabase stop for a clean wipe."
-run = "supabase stop"
+description = "Stop the local dev stack COMPLETELY: kill the native processes (Vite, functions serve, backfill shim) a crashed dev-start left behind, then stop the containers. Data is preserved; add --no-backup to supabase stop for a clean wipe."
+run = "node scripts/dev-stop.mjs"
 raw = true
 
 [tasks.dev-sql]
