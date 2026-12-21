@@ -251,6 +251,20 @@ alter table public.app_config alter column max_image_usd set not null;
 alter table public.app_config
   add column if not exists admin_user_ids uuid[] not null default '{}'::uuid[];
 
+-- The rules sweep's last-tick stamp: internal metrics for the Rules
+-- diagnostics page (the page's "did the :21 cron run" row). The venice
+-- function's /rules-capture-sweep route (agents/rules_capture.ts +
+-- agents/rules_judgment.ts, one cron entry, two work units) stamps the
+-- singleton after each run - tick_at is wall-clock "it fired", and
+-- summary carries that tick's capture + judgment counts so the page can
+-- show what the last sweep actually did. Readable by every authenticated
+-- member under this table's one policy (it is a health signal, not a
+-- secret); written only by the service role, like every app_config
+-- column - there is no in-app editor.
+alter table public.app_config
+  add column if not exists rules_last_sweep_tick_at timestamptz,
+  add column if not exists rules_last_sweep_summary jsonb;
+
 alter table public.app_config enable row level security;
 
 -- RLS diverges from the per-user sibling tables on purpose. Every other
@@ -19546,6 +19560,167 @@ grant execute on function public.rules_apply_judgment(uuid, text, int, int, int,
   to service_role;
 grant execute on function public.rules_reap_never_evidenced()
   to service_role;
+
+-- Rules diagnostics snapshot ---------------------------------------------
+--
+-- One-row live health snapshot for the Rules diagnostics page (the Rules
+-- drawer tab's default surface, src/components/RulesHealthPanel.svelte):
+-- population, the pending drain, the judging ledger, worker health, and
+-- fires. Security invoker + auth.uid() everywhere - the browser reads it
+-- under its own RLS scope, the samskara_health_snapshot pattern. No
+-- stored history; every read recomputes.
+--
+-- Every literal here mirrors the machinery's own constants and MUST
+-- stay in lockstep (tests/rules-health.test.ts pins the parity):
+--   48 hours  - MIN_AGE_HOURS, the claim RPC's age gate
+--   8         - ATTEMPT_BUDGET, the claim budget / pin floor
+--   30 days   - the never-evidenced reaper's grace
+--   'Auto-promoted:' / 'Auto-deleted:' / 'Never evidenced:' - the
+--               changelog message prefixes rules_apply_judgment and
+--               rules_reap_never_evidenced write
+-- The pending buckets are mutually exclusive and evaluated in the
+-- claim-RPC's order: human hold (the machine never disposes a row the
+-- human last wrote), in-flight claim, pinned (budget spent), embed
+-- lag, under the age gate, then claimable - the queue depth.
+drop function if exists public.rules_health_snapshot();
+create or replace function public.rules_health_snapshot()
+returns table (
+  active int,
+  pending int,
+  declined int,
+  pending_claimable int,
+  pending_in_flight int,
+  pending_waiting_age int,
+  pending_waiting_embed int,
+  pending_pinned int,
+  pending_human_hold int,
+  judged_attempts_sum int,
+  grounded_sum int,
+  contradicted_sum int,
+  auto_activations int,
+  auto_deletions int,
+  reaped int,
+  fires_total int,
+  fired_recent int,
+  last_rule_fired_at timestamptz,
+  avg_confidence real,
+  judgment_claims_stuck int,
+  capture_claims_in_flight int,
+  capture_claims_stuck int,
+  reap_due int,
+  last_sweep_tick_at timestamptz,
+  last_sweep_summary jsonb
+)
+language sql stable security invoker
+set search_path = public as $$
+  with pending as (
+    select r.judgment_claim_holder,
+           r.judgment_claim_expires,
+           r.judged_attempts,
+           r.embedding,
+           r.created_at,
+           r.last_author
+      from public.rules r
+     where r.user_id = auth.uid()
+       and r.status = 'pending'
+  )
+  select
+    -- Population: the three review states.
+    (select count(*) from public.rules r
+      where r.user_id = auth.uid() and r.status = 'active')::int,
+    (select count(*) from pending)::int,
+    (select count(*) from public.rules r
+      where r.user_id = auth.uid() and r.status = 'declined')::int,
+    -- The pending drain. Each bucket excludes the ones before it, so
+    -- they sum to the pending total. claimable repeats the claim RPC's
+    -- full predicate (pending + assistant-authored + under budget +
+    -- embedded + past the age gate + free claim) - it is the queue
+    -- depth exactly as the worker sees it.
+    (select count(*) from pending
+      where last_author = 'assistant'
+        and judged_attempts < 8
+        and embedding is not null
+        and created_at < now() - interval '48 hours'
+        and (judgment_claim_holder is null
+             or judgment_claim_expires < now()))::int,
+    (select count(*) from pending
+      where judgment_claim_holder is not null
+        and judgment_claim_expires > now())::int,
+    (select count(*) from pending
+      where (judgment_claim_holder is null
+             or judgment_claim_expires <= now())
+        and judged_attempts < 8
+        and created_at >= now() - interval '48 hours')::int,
+    (select count(*) from pending
+      where (judgment_claim_holder is null
+             or judgment_claim_expires <= now())
+        and judged_attempts < 8
+        and embedding is null)::int,
+    (select count(*) from pending
+      where (judgment_claim_holder is null
+             or judgment_claim_expires <= now())
+        and judged_attempts >= 8)::int,
+    (select count(*) from pending
+      where last_author = 'user')::int,
+    -- The judging ledger: evidence sums over the live corpus. Deleted
+    -- rows take their counts with them, so these are corpus totals,
+    -- not all-time totals (the changelog transitions below are the
+    -- all-time record).
+    (select coalesce(sum(r.judged_attempts), 0) from public.rules r
+      where r.user_id = auth.uid())::int,
+    (select coalesce(sum(r.grounded_count), 0) from public.rules r
+      where r.user_id = auth.uid())::int,
+    (select coalesce(sum(r.contradicted_count), 0) from public.rules r
+      where r.user_id = auth.uid())::int,
+    -- Autonomous transitions to date, counted off the changelog rows
+    -- the fold and the reaper wrote (the prefixes above).
+    (select count(*) from public.rules_changelog c
+      where c.user_id = auth.uid() and c.kind = 'update'
+        and c.message like 'Auto-promoted:%')::int,
+    (select count(*) from public.rules_changelog c
+      where c.user_id = auth.uid() and c.kind = 'delete'
+        and c.message like 'Auto-deleted:%')::int,
+    (select count(*) from public.rules_changelog c
+      where c.user_id = auth.uid() and c.kind = 'delete'
+        and c.message like 'Never evidenced:%')::int,
+    -- Fires. Rules keep no per-fire event rows - fire_count /
+    -- last_fired_at is the whole fire record - so the recent window
+    -- counts rules whose most recent fire is inside it.
+    (select coalesce(sum(r.fire_count), 0) from public.rules r
+      where r.user_id = auth.uid())::int,
+    (select count(*) from public.rules r
+      where r.user_id = auth.uid()
+        and r.last_fired_at >= now() - interval '7 days')::int,
+    (select max(r.last_fired_at) from public.rules r
+      where r.user_id = auth.uid()),
+    (select avg(r.confidence) from public.rules r
+      where r.user_id = auth.uid() and r.status = 'active')::real,
+    -- Worker health. A stuck claim means a tick died mid-batch (the
+    -- TTL releases it for the next hour, so small counts self-heal).
+    (select count(*) from pending
+      where judgment_claim_holder is not null
+        and judgment_claim_expires <= now())::int,
+    (select count(*) from public.threads t
+      where t.user_id = auth.uid()
+        and t.rules_capture_claim_holder is not null
+        and t.rules_capture_claim_expires_at > now())::int,
+    (select count(*) from public.threads t
+      where t.user_id = auth.uid()
+        and t.rules_capture_claim_holder is not null
+        and t.rules_capture_claim_expires_at <= now())::int,
+    -- The reaper's next take: pinned pending rows past the 30-day
+    -- grace, claim free - the reaper's exact collection predicate.
+    (select count(*) from pending
+      where last_author = 'assistant'
+        and judged_attempts >= 8
+        and (judgment_claim_holder is null
+             or judgment_claim_expires < now())
+        and created_at < now() - interval '30 days')::int,
+    -- The sweep's last-tick stamp (app_config singleton; the venice
+    -- function writes it - see that table's column comments).
+    (select c.rules_last_sweep_tick_at from public.app_config c where c.id),
+    (select c.rules_last_sweep_summary from public.app_config c where c.id)
+$$;
 
 -- feedback_reports -------------------------------------------------------
 --

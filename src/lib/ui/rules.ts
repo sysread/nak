@@ -6,8 +6,9 @@
  * states, the near-duplicate embed check, and the markup).
  *
  * Sibling modules split the rules surfaces: `rules-list.ts` owns the
- * sidebar listing, `rules-changelog-panel.ts` the changelog default
- * surface. This module owns the decisions specific to the panel:
+ * sidebar listing, `rules-health.ts` the diagnostics default surface,
+ * `rules-changelog-panel.ts` the changelog. This module owns the
+ * decisions specific to the panel:
  * which body surface renders (the skills-panel shape over the plan's
  * state matrix), the action-status vocabulary, form validation
  * against the canonical caps, the near-duplicate advisory, the
@@ -35,8 +36,9 @@ import { relativeTime } from './memories';
 /**
  * The panel's local mode. `list` is the resting mode: with a routed
  * rule it renders that rule's detail, without one it renders the
- * changelog (the tab's default history surface). `create` and `edit`
- * mount the form (over nothing and over the open rule respectively).
+ * sub-view (the diagnostics page by default, the changelog when the
+ * user opened it from the top bar). `create` and `edit` mount the
+ * form (over nothing and over the open rule respectively).
  */
 export type RulesPanelMode = 'list' | 'create' | 'edit';
 
@@ -51,6 +53,7 @@ export type RulesPanelMode = 'list' | 'create' | 'edit';
 export type RulesOpenState = 'idle' | 'loading' | 'ok' | 'missing' | 'error';
 
 export type RulesPanelSurface =
+  | 'diagnostics'
   | 'history'
   | 'create'
   | 'loading'
@@ -58,10 +61,24 @@ export type RulesPanelSurface =
   | 'edit';
 
 /**
+ * The tab's two no-selection surfaces. `diagnostics` is the DEFAULT
+ * landing (the Rules diagnostics page - the samskara tab's Overview
+ * twin); `history` is the changelog, reached from the top bar. The
+ * distinction is local panel state (Rules.svelte's `subView`), not
+ * routed - same shape as the samskara tab's overview|corpus.
+ */
+export type RulesPanelSubView = 'diagnostics' | 'history';
+
+/**
  * Which surface the panel body renders. The skills-panel shape, with
- * one delta: the no-selection resting surface is the CHANGELOG
- * (history), not a browse list - the plan's state matrix gives
- * history as the default. Precedence, top to bottom:
+ * two deltas: the no-selection resting surface follows `subView` -
+ * the DIAGNOSTICS page by default (the plan's state matrix gave
+ * history the default before the diagnostics page existed; Jeff's
+ * ask makes diagnostics the landing surface, changelog secondary) -
+ * and a routed id whose fetch came back null / failed folds to the
+ * CURRENT sub-view rather than forcing history (the notice channel
+ * carries what happened; see RULE_NOT_FOUND_NOTICE /
+ * RULE_REMOVED_ELSEWHERE_NOTICE). Precedence, top to bottom:
  *
  *   - `create`: the local create mode wins while the form is open;
  *     the New button clears `route.rule` when it opens the form, so
@@ -71,22 +88,21 @@ export type RulesPanelSurface =
  *   - `edit`: the routed rule resolved AND the user opened the edit
  *     form over it.
  *   - `detail`: the routed rule resolved; the read view.
- *   - `history`: everything else - no selection, or a routed id
- *     whose fetch came back null / failed (the notice channel
- *     carries which; see RULE_NOT_FOUND_NOTICE /
- *     RULE_REMOVED_ELSEWHERE_NOTICE).
+ *   - `history` / `diagnostics`: everything else - no selection, or a
+ *     routed id whose fetch came back null / failed.
  */
 export function rulesPanelSurface(view: {
   mode: RulesPanelMode;
   routedRule: string | null;
   openState: RulesOpenState;
+  subView: RulesPanelSubView;
 }): RulesPanelSurface {
   if (view.mode === 'create') return 'create';
   if (view.routedRule && view.openState === 'loading') return 'loading';
   if (view.routedRule && view.openState === 'ok') {
     return view.mode === 'edit' ? 'edit' : 'detail';
   }
-  return 'history';
+  return view.subView === 'history' ? 'history' : 'diagnostics';
 }
 
 /**

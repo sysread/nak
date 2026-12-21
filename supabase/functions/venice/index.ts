@@ -889,7 +889,27 @@ const handleDigestSweep = sweepHandler(runDigestSweepTick);
 async function runRulesSweepTick(admin: SupabaseClient): Promise<unknown> {
   const capture = await runRulesCaptureSweepTick(admin);
   const judgment = await runRulesJudgmentTick(admin);
-  return { ...capture, judgment };
+  const summary = { capture, judgment };
+  // Stamp the sweep's last-tick metrics onto the app_config singleton
+  // for the Rules diagnostics page's "did the :21 cron run" row
+  // (app_config.rules_last_sweep_*). Best-effort: the stamp reports on
+  // the sweep and must never fail the sweep it reports on.
+  try {
+    const { error } = await admin
+      .from('app_config')
+      .update({
+        rules_last_sweep_tick_at: new Date().toISOString(),
+        rules_last_sweep_summary: summary,
+      })
+      .eq('id', true);
+    if (error) throw new Error(error.message);
+  } catch (err) {
+    console.error(
+      '[rules-sweep] tick stamp failed:',
+      err instanceof Error ? err.message : String(err),
+    );
+  }
+  return summary;
 }
 const handleRulesCaptureSweep = sweepHandler(runRulesSweepTick);
 // Daily MCP catalog refresh: re-fetches the tool catalog for every

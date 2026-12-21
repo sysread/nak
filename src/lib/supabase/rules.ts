@@ -29,6 +29,7 @@ import type {
   Rule,
   RuleChangelogEntry,
   RuleChangelogKind,
+  RulesHealthSnapshot,
 } from './types';
 import { coerceRuleChangelogEntry, coerceRuleLastAuthor, coerceRuleStatus } from './types';
 
@@ -425,5 +426,74 @@ function coerceRuleRow(raw: Record<string, unknown>): Rule {
     ...(raw as unknown as Rule),
     last_author: coerceRuleLastAuthor(raw.last_author),
     status: coerceRuleStatus(raw.status),
+  };
+}
+
+// Rules diagnostics snapshot -------------------------------------------
+
+/**
+ * One-row live health snapshot for the Rules diagnostics page (the
+ * `rules_health_snapshot` RPC; supabase/schema.sql documents the buckets
+ * and the machine constants they mirror). The RPC returns a single-row
+ * table, so supabase-js hands back a one-element array; every field
+ * coerces through a number guard so a drifted payload degrades to 0
+ * rather than NaN-poisoning the panel. The sweep-summary jsonb is
+ * structurally validated - neither work unit's presence is assumed.
+ */
+export async function rulesHealthSnapshot(
+  client: SupabaseClient
+): Promise<RulesHealthSnapshot> {
+  const { data, error } = await client.rpc('rules_health_snapshot');
+  if (error) throw new SupabaseError(error.message);
+  const r = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+  const num = (k: string): number => {
+    const v = r?.[k];
+    return typeof v === 'number' && Number.isFinite(v) ? v : 0;
+  };
+  const summaryRaw = r?.last_sweep_summary;
+  let summary: RulesHealthSnapshot['lastSweepSummary'] = null;
+  if (typeof summaryRaw === 'object' && summaryRaw !== null) {
+    const rec = summaryRaw as Record<string, unknown>;
+    const unit = (k: string): Record<string, number> | undefined => {
+      const u = rec[k];
+      if (typeof u !== 'object' || u === null) return undefined;
+      const out: Record<string, number> = {};
+      for (const [mk, mv] of Object.entries(u as Record<string, unknown>)) {
+        if (typeof mv === 'number' && Number.isFinite(mv)) out[mk] = mv;
+      }
+      return out;
+    };
+    const capture = unit('capture');
+    const judgment = unit('judgment');
+    if (capture || judgment) summary = { capture, judgment };
+  }
+  return {
+    active: num('active'),
+    pending: num('pending'),
+    declined: num('declined'),
+    pendingClaimable: num('pending_claimable'),
+    pendingInFlight: num('pending_in_flight'),
+    pendingWaitingAge: num('pending_waiting_age'),
+    pendingWaitingEmbed: num('pending_waiting_embed'),
+    pendingPinned: num('pending_pinned'),
+    pendingHumanHold: num('pending_human_hold'),
+    judgedAttemptsSum: num('judged_attempts_sum'),
+    groundedSum: num('grounded_sum'),
+    contradictedSum: num('contradicted_sum'),
+    autoActivations: num('auto_activations'),
+    autoDeletions: num('auto_deletions'),
+    reaped: num('reaped'),
+    firesTotal: num('fires_total'),
+    firedRecent: num('fired_recent'),
+    lastRuleFiredAt:
+      typeof r?.last_rule_fired_at === 'string' ? r.last_rule_fired_at : null,
+    avgConfidence: num('avg_confidence'),
+    judgmentClaimsStuck: num('judgment_claims_stuck'),
+    captureClaimsInFlight: num('capture_claims_in_flight'),
+    captureClaimsStuck: num('capture_claims_stuck'),
+    reapDue: num('reap_due'),
+    lastSweepTickAt:
+      typeof r?.last_sweep_tick_at === 'string' ? r.last_sweep_tick_at : null,
+    lastSweepSummary: summary,
   };
 }

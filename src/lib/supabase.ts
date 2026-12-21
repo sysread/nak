@@ -125,6 +125,7 @@ import type {
   Rule,
   RuleChangelogKind,
   RuleChangelogEntry,
+  RulesHealthSnapshot,
   SimilarMemory,
   MemoryRelation,
   Skill,
@@ -746,6 +747,10 @@ export class SupabaseService {
     limit: number
   ): Promise<Rule[]> {
     return rulesApi.searchUnembeddedRulesByText(this.client, query, limit);
+  }
+
+  async rulesHealthSnapshot(): Promise<RulesHealthSnapshot> {
+    return rulesApi.rulesHealthSnapshot(this.client);
   }
 
   // --- Cookbook --------------------------------------------------------

@@ -88,15 +88,30 @@ strongest signal.
 ## The Rules tab
 
 The **Rules** tab (the drawer, next to Chats and Skills) is
-where you browse and manage them:
+where you browse and manage them. It opens on a diagnostics
+page (below); click a rule to read or edit it.
 
+- **Diagnostics** - the page the tab opens on: what the rules
+  corpus looks like and whether the maintenance machinery is
+  keeping up. It shows how many rules are active, pending
+  review, or declined; the pending queue and how it drains
+  (being judged, waiting out the two-day first-crack window,
+  waiting on embeddings, pinned, or held for your review);
+  the judging ledger (how many exchanges were judged, how
+  many verdicts grounded or contradicted a rule, and the
+  automatic promotions, deletions, and reaps to date); worker
+  health (when the hourly maintenance sweep last ran and
+  what it did, plus any stuck workers); and fire totals.
+  Each row carries a green/amber/red dot when it needs
+  attention; the headline at the top summarizes the worst
+  of them. Refresh re-reads everything.
+- **Changelog** - the top-bar clock action: every create,
+  edit, confirm, push-back, and delete, newest first, each
+  with the note explaining what happened. Click an entry to
+  open that rule.
 - **Search** - the sidebar's search box matches what a rule
   says and where it applies. With the search empty, the list
   pages through everything, newest first.
-- **History** - with nothing selected, the tab shows the
-  history: every create, edit, confirm, push-back, and delete,
-  newest first, each with the note explaining what happened.
-  Click an entry to open that rule.
 - **Detail** - click a rule to read its statement, the
   situation it applies to, why it exists, its confidence, and
   the last time it fired. From there you can edit it (a

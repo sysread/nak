@@ -1,35 +1,39 @@
 <script lang="ts">
   /*
    * Rules panel - the main-panel surface for the Rules drawer tab.
-   * Mounted when `drawerTab === 'rules'`. Twin of Skills.svelte and
-   * Memories.svelte: the sidebar `RulesList` is the browse surface,
-   * this panel renders one rule at a time keyed by `route.rule`, and
-   * with no selection it renders the rules changelog as its default
-   * history surface (the plan's state matrix - the MemoryChangelogPanel
-   * pattern, not the skills browse list).
+   * Mounted when `drawerTab === 'rules'`. The sidebar `RulesList` is
+   * the browse surface, this panel renders one rule at a time keyed by
+   * `route.rule`, and with no selection it renders one of two global
+   * surfaces (the samskara tab's sub-view shape):
    *
-   * A small state machine over `route.rule` plus local mode; the
-   * full precedence list lives in the `rulesPanelSurface` docstring
-   * in `$lib/ui/rules`. Which surface renders is decided by that
-   * function (pure, tested); this file is the reactive wire-up:
+   *   - diagnostics : the DEFAULT landing (RulesHealthPanel) - the
+   *                   rules corpus and its maintenance machinery.
+   *   - history     : the RulesChangelogPanel, reached from the top
+   *                   bar (also where a failed open-rule fetch lands,
+   *                   notice in tow).
    *
-   *   - history  : the RulesChangelogPanel (default; also where a
-   *                failed open-rule fetch lands, notice in tow)
-   *   - create   : empty form (with the D5 near-duplicate advisory)
-   *   - detail   : the open rule, read view
-   *   - edit     : form over the open rule
-   *   - loading  : open-rule fetch in flight
+   * A small state machine over `route.rule`, `subView`, and local
+   * mode; the full precedence list lives in the `rulesPanelSurface`
+   * docstring in `$lib/ui/rules`. Which surface renders is decided by
+   * that function (pure, tested); this file is the reactive wire-up:
+   *
+   *   - diagnostics : the default page
+   *   - history     : the RulesChangelogPanel
+   *   - create      : empty form (with the D5 near-duplicate advisory)
+   *   - detail      : the open rule, read view
+   *   - edit        : form over the open rule
+   *   - loading     : open-rule fetch in flight
    *
    * Realtime + bus handling (the plan's precedence matrix): the
    * rule-events bus is coarse - "something changed", no payload - so
    * on each event the panel refreshes the listing and refetches the
    * open rule, then classifies it. A DELETE (getRuleById null) wins
-   * over everything: detail / edit / confirm-delete collapse to
-   * history with a "removed elsewhere" notice. An UPDATE never
-   * clobbers an open edit form - the local Save wins on submit (no
-   * version column, last write wins), and cancel refetches. Search
-   * filters the sidebar only; the open detail stays up with the
-   * clear-the-search hint.
+   * over everything: detail / edit / confirm-delete collapse to the
+   * current sub-view with a "removed elsewhere" notice. An UPDATE
+   * never clobbers an open edit form - the local Save wins on submit
+   * (no version column, last write wins), and cancel refetches.
+   * Search filters the sidebar only; the open detail stays up with
+   * the clear-the-search hint.
    *
    * Panel writes are the D11 direct-RLS path: the browser inserts
    * its own changelog rows, stamps last_author='user' on content
@@ -91,6 +95,59 @@
   } from '$lib/ui/rules';
   import type { Rule } from '$lib/supabase';
   import RulesChangelogPanel from '../components/RulesChangelogPanel.svelte';
+  import RulesHealthPanel from '../components/RulesHealthPanel.svelte';
+
+  interface Props {
+    /**
+     * Top-bar action triggers (Chat.svelte flips these; the
+     * samskara/wiki/feedback $bindable pattern). Each resets itself,
+     * like the samskara Overview trigger.
+     */
+    triggerDiagnosticsView?: boolean;
+    triggerHistoryView?: boolean;
+    triggerCreateView?: boolean;
+  }
+  let {
+    triggerDiagnosticsView = $bindable(false),
+    triggerHistoryView = $bindable(false),
+    triggerCreateView = $bindable(false),
+  }: Props = $props();
+
+  // Which global surface shows with no rule routed: the diagnostics
+  // page is the DEFAULT landing; the changelog is the top-bar's
+  // Changelog action. The per-rule surfaces (detail/edit) sit on top
+  // of either - selecting a row or a changelog entry routes
+  // route.rule without touching this.
+  type SubView = 'diagnostics' | 'history';
+  let subView = $state<SubView>('diagnostics');
+
+  // Top-bar Diagnostics button -> the landing page. Clear any routed
+  // rule so a later click of the same row reads as a fresh selection.
+  $effect(() => {
+    if (triggerDiagnosticsView) {
+      subView = 'diagnostics';
+      if (route.rule) navigate({ rule: null });
+      triggerDiagnosticsView = false;
+    }
+  });
+
+  // Top-bar Changelog button -> the changelog surface, same shape.
+  $effect(() => {
+    if (triggerHistoryView) {
+      subView = 'history';
+      if (route.rule) navigate({ rule: null });
+      triggerHistoryView = false;
+    }
+  });
+
+  // Top-bar New rule button -> the create form (the changelog's own
+  // New button calls startCreate directly).
+  $effect(() => {
+    if (triggerCreateView) {
+      startCreate();
+      triggerCreateView = false;
+    }
+  });
 
   // --- Open-rule fetch ---------------------------------------------
 
@@ -763,6 +820,7 @@
       mode,
       routedRule: route.rule,
       openState,
+      subView,
     })
   );
 
@@ -786,12 +844,19 @@
       <p class="error">{rulesStore.error}</p>
     {/if}
 
-    {#if surface === 'history'}
+    {#if surface === 'diagnostics'}
+      <!-- The tab's DEFAULT landing: the Rules diagnostics page (the
+           samskara tab's Overview twin). Global read - the corpus and
+           its maintenance machinery. The panel owns its own load +
+           Refresh. -->
+      <RulesHealthPanel />
+    {:else if surface === 'history'}
       <!-- No selection (or a routed id that didn't resolve): the
-           changelog is the tab's default history surface - a
+           changelog, reached from the top bar - a
            "what changed / what earned it" log, each row clickable to
            open the underlying rule. The New rule button rides above
-           it - the plan's state matrix enters create from history. -->
+           it - this is one of the two create entries (the top-bar
+           New rule action is the other). -->
       <div class="rules-history-actions">
         <button type="button" class="secondary" onclick={startCreate}>
           New rule

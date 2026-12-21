@@ -857,8 +857,24 @@ newest-first with cursor paging, the five kind chips (added /
 edited / deleted / confirmed / disconfirmed), the statement size-delta
 chip, and click-through to the underlying rule. The memory/wiki
 changelog panels' component-language twin; mounted by `Rules.svelte`
-as the default no-selection surface (a screen, so it gets the same
-treatment as `Skills.svelte`).
+as the no-selection surface reached from the top bar's Changelog
+action (a screen, so it gets the same treatment as `Skills.svelte`;
+the DEFAULT no-selection surface is `RulesHealthPanel`).
+
+Consumers: `Rules.svelte`.
+
+## `<RulesHealthPanel>`
+
+File: `src/components/RulesHealthPanel.svelte`.
+
+The Rules diagnostics page - the Rules drawer tab's DEFAULT landing
+(the samskara Health panel's twin): severity-dot headline + Refresh,
+then grouped health cards for the corpus population, the pending
+drain (six mutually exclusive buckets), the judging ledger, worker
+health (sweep stamp, stuck claims, the reaper's take), and fires.
+One `rules_health_snapshot` RPC backs the whole page; composition
+only - every row assembly, threshold, and label lives in
+`src/lib/ui/rules-health.ts`.
 
 Consumers: `Rules.svelte`.
 

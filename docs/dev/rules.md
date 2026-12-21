@@ -39,9 +39,9 @@ in `docs/user/rules.md`. The dev side has six moving parts:
    shared user-text embed, top-k by centered cosine, conditional
    score floor, render, stamp, splice. Active rules only.
 5. **The browser** - the Rules drawer tab (sidebar search +
-   detail/edit panel + the changelog as the default history
-   surface + the candidate approve/decline flow) and the
-   fired-rules pill + modal.
+   detail/edit panel + the diagnostics page as the DEFAULT landing +
+   the changelog as the top-bar history surface + the candidate
+   approve/decline flow) and the fired-rules pill + modal.
 6. **The toggle** - `rulesEnabled`, default ON, gating the fire
    injection and the pill only.
 
@@ -73,8 +73,11 @@ in `docs/user/rules.md`. The dev side has six moving parts:
   the rules mean), `rules_judgment_pool_state` (the empty-fetch
   discriminator), `rules_apply_judgment` (the claim-guarded fold +
   the activate/delete/pin gate + the in-RPC changelog rows), and
-  `rules_reap_never_evidenced` (the 30-day reaper) + the
-  `nak-rules-capture-sweep` cron job (minute 21).
+  `rules_reap_never_evidenced` (the 30-day reaper), the
+  `rules_health_snapshot` diagnostics RPC (security invoker; see
+  the Diagnostics section), and the app_config singleton's
+  `rules_last_sweep_tick_at` / `rules_last_sweep_summary` stamp
+  columns + the `nak-rules-capture-sweep` cron job (minute 21).
 - `supabase/functions/venice/agents/rules_capture.ts` - the
   mining agent: one JSON completion over the complete-turn-trimmed
   transcript (`completeOverThreadSlice`), candidates insert
@@ -143,13 +146,15 @@ in `docs/user/rules.md`. The dev side has six moving parts:
   mirror of the constants; `tests/rules-limits-parity.test.ts`
   pins the pair.
 - `src/lib/supabase/types/rules.ts` - `Rule`, `RuleChangelogEntry`,
-  the kind union, and the defensive coercers (changelog kind,
+  the kind union, the `RulesHealthSnapshot` diagnostics shape, and
+  the defensive coercers (changelog kind,
   `last_author`).
 - `src/lib/supabase/rules.ts` - the data-layer slice: ILIKE search,
   offset-page browse, by-id fetch, create / update / enable /
   delete, the adjust-RPC wrapper, the nearest lookup, the changelog
-  append + paged listing, and the embedding-search /
-  unembedded-ILIKE pair.
+  append + paged listing, the embedding-search /
+  unembedded-ILIKE pair, and the `rulesHealthSnapshot` diagnostics
+  wrapper.
 - `src/lib/supabase.ts` - the facade delegates (one-for-one, same
   names) + the `subscribeToRuleChanges` delegate.
 - `src/lib/supabase/realtime.ts` - `subscribeToRuleChanges`, the
@@ -168,11 +173,19 @@ in `docs/user/rules.md`. The dev side has six moving parts:
   zero-fire turn publishes no event, so waiting for one would
   leave the prior turn's set stale) and on thread switch.
 - `src/lib/ui/rules.ts` - pure panel primitives: the surface state
-  machine (history default / create / detail / edit; delete
-  reachable from detail AND edit), form validation, the D5
+  machine (diagnostics DEFAULT / history / create / detail / edit;
+  delete reachable from detail AND edit), form validation, the D5
   near-duplicate advisory (`RULES_NEAR_DUP_COSINE` 0.5, advisory
   only - saving past it IS the save), the enable-toggle copy,
   confidence chip + tooltip, last-fired line.
+- `src/lib/ui/rules-health.ts` + `src/components/RulesHealthPanel.svelte`
+  - the diagnostics page (the tab's DEFAULT landing, the samskara
+    Health panel's twin): the pending-drain buckets, the judging
+    ledger, worker health, and fires, all severity-classified. The
+    component is glue; every row assembly, threshold, and label
+    lives in the pure module. The class vocabulary deliberately
+    matches SamskaraHealthPanel's so styles.css' terminal-style
+    overrides apply unmodified.
 - `src/lib/ui/rules-list.ts` - sidebar primitives (the 200ms
   debounce declared locally by convention, row snippet, empty
   messages).
@@ -180,7 +193,8 @@ in `docs/user/rules.md`. The dev side has six moving parts:
   - the history panel: newest-first cursor paging, the five kind
     labels, the statement size-delta chip (`rulesSizeDelta`, the
     memory twin's floor and significance threshold), clickable
-    entries. The Rules tab's default no-selection surface.
+    entries. Reached from the top bar; the diagnostics page is the
+    default no-selection surface.
 - `src/components/RulesList.svelte` - the sidebar: search input
   (the load-bearing `sidebar-search-input` class), statement +
   confidence rows, infinite scroll.
@@ -207,15 +221,20 @@ in `docs/user/rules.md`. The dev side has six moving parts:
     end without one, the zero-fire clear; the
     `rulesEnabled: false` state reads "turned off in Settings").
 - `src/screens/Chat.svelte` - thin wiring: the drawer tab (union +
-  nav + lazy loads + top-bar branch), the realtime relay effect,
-  the `onRulesFired` handler (thread-guarded, replace-not-
-  accumulate), the exchange-start clear, the thread-switch reset.
+  nav + lazy loads + top-bar branch: Diagnostics (the pulse glyph,
+  the samskara Overview twin) / Changelog / New rule, all routed
+  into the panel through `$bindable` triggers), the realtime relay
+  effect, the `onRulesFired` handler (thread-guarded,
+  replace-not-accumulate), the exchange-start clear, the
+  thread-switch reset.
 - Settings plumbing: `settings` type + validated-patch allowlist,
   app-state default (`true`) + reset + apply-on-unlock, the
   Settings row, the pill-context field.
 - Tests: `tests/rules-slice.test.ts` (the slice against a stubbed
   client), `tests/rules.test.ts` + `tests/rules-list.test.ts` +
   `tests/rules-store.test.ts` (the UI primitives + store),
+  `tests/rules-health.test.ts` (the diagnostics primitives +
+  wrapper + schema parity pins),
   `tests/rules-limits-parity.test.ts` (the island lockstep),
   `tests/system-prompt.test.ts` (the RULES_BLOCK beats + the
   skills routing split), `tests/routing.test.ts`,
@@ -239,7 +258,7 @@ in `docs/user/rules.md`. The dev side has six moving parts:
   Contracts).
 - **The Rules drawer tab** - tab pick navigates `?drawer=rules`,
   lazy-loads the panel + sidebar, kicks the first listing load;
-  the default surface is the changelog history.
+  the default surface is the diagnostics page.
 - **Panel writes** - direct RLS writes (D11): the browser stamps
   `last_author='user'` on content writes and inserts its own
   changelog rows under the insert-only policy.
@@ -252,7 +271,11 @@ in `docs/user/rules.md`. The dev side has six moving parts:
   `/rules-capture-sweep`; the route runs the capture tick then the
   judgment tick (one cron entry, two work units - the reap cron's
   packed-statement precedent). Both halves detach under
-  `EdgeRuntime.waitUntil` via the sweepHandler shape.
+  `EdgeRuntime.waitUntil` via the sweepHandler shape. After both
+  ticks the route stamps the app_config singleton
+  (`rules_last_sweep_tick_at` + `rules_last_sweep_summary`) - the
+  diagnostics page's "did the :21 cron run" row. Best-effort: the
+  stamp never fails the sweep it reports on.
 
 ## Data model
 
@@ -407,6 +430,55 @@ in `docs/user/rules.md`. The dev side has six moving parts:
   browser write-path embed - marked at the call site) and shows
   the advisory; saving past the advisory IS the save.
 
+## Diagnostics (the tab's default page)
+
+The Rules drawer tab's DEFAULT landing is the diagnostics page -
+the samskara tab's Overview twin (SamskaraHealthPanel cloned onto
+rules; the clone's shape and deltas are recorded in
+`docs/dev/plans/rules-diagnostics-plan.md`). The changelog is the
+secondary surface, reached from the top bar's Changelog action;
+the Diagnostics action (the pulse glyph) returns to the default
+and clears an open rule. Both route through `$bindable` trigger
+flags because the sub-view state lives in Rules.svelte.
+
+One security-invester RPC backs the whole page:
+`rules_health_snapshot()` recomputes everything per read (no
+stored history, the `samskara_health_snapshot` pattern) under the
+caller's own RLS scope:
+
+- **Population** - active / pending / declined counts.
+- **Pending drain** - six mutually exclusive buckets that sum to
+  the pending total, in the claim RPC's evaluation order:
+  claimable (the claim RPC's FULL predicate - the queue depth the
+  worker sees), in flight (claim held), under the 48h first-crack
+  age, embedding lag, pinned (the 8-attempt budget spent), and
+  human-review hold (`last_author='user'` - the machine never
+  disposes a row the human last wrote). Only the claimable row is
+  thresholded ([50, 200]: the worker drains 4/tick = 96/day; half
+  a day vs two days of drain).
+- **Judging ledger** - judged-attempts / grounded / contradicted
+  sums over the live corpus (deleted rows take their counts with
+  them), plus the all-time autonomous transitions counted off the
+  changelog's message prefixes (`Auto-promoted:` /
+  `Auto-deleted:` / `Never evidenced:`).
+- **Worker health** - the sweep's last-tick stamp (see below),
+  stuck claims for both workers (a TTL-expired holder = a tick
+  died mid-batch; self-heals within the hour), and the reaper's
+  next take (pinned past the 30-day grace).
+- **Fires** - totals, rules fired in the last 7 days, last-fired
+  age, and the active corpus's mean confidence against the 0.5
+  prior. Rules keep no per-fire event rows - `fire_count` /
+  `last_fired_at` IS the fire record - so the 7-day window counts
+  rules, not events.
+
+The "last sweep tick" row is the one stat with added plumbing:
+the venice function's `/rules-capture-sweep` route stamps the
+app_config singleton (`rules_last_sweep_tick_at` +
+`rules_last_sweep_summary` jsonb = the capture + judgment tick
+summaries) after every run. A never-recorded stamp renders
+informational ("never recorded"); a 2h-old tick warns (missed
+hourly run), a 24h-old one alarms (dead cron).
+
 ## Interactions with other features
 
 - **Samskara** - the D3 shared-embed hoist: one `localEmbed` per
@@ -437,7 +509,13 @@ in `docs/user/rules.md`. The dev side has six moving parts:
   the probe's own read-only contract is unchanged.
 - **Settings** - the `rulesEnabled` toggle (default on).
 - **Diagnostic pills** - the rules pill (per-turn payload,
-  thread-keyed presence).
+  thread-keyed presence) opens the per-turn fired-rules modal; the
+  full diagnostics PAGE is the Rules drawer tab's default surface
+  (see Diagnostics above).
+- **app_config** - the sweep's last-tick stamp columns (the
+  diagnostics page reads them; the venice function writes them).
+  Shared-table read, per-row writer-of-record: the singleton row
+  is global, the stamp is operational metrics, not user data.
 - **Embeddings** - the `rules` EMBED_SOURCES source; the
   claim/save pair.
 - **Chat** - the drawer tab, the realtime relay, the
@@ -466,6 +544,13 @@ in `docs/user/rules.md`. The dev side has six moving parts:
 - **The replica-identity index is load-bearing** - dropping
   `rules_replident_idx` (or the alter) silently breaks DELETE
   realtime delivery to open Rules panels (the memories gotcha).
+- **The snapshot's bucket literals are parity-pinned** - the 48h
+  age gate, the 8-attempt budget, the 30-day grace, and the
+  changelog message prefixes in `rules_health_snapshot` MUST stay
+  in lockstep with the claim RPC, the fold, and the reaper
+  (tests/rules-health.test.ts pins them, the
+  rules-judgment-schema precedent). A drifted copy reports a
+  queue the worker does not actually drain.
 - **New tables go ABOVE the Data API grant block** - enforced by
   tests/schema-grants.test.ts; the rules section sits
   immediately before it on purpose.

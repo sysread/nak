@@ -152,3 +152,62 @@ export function coerceRuleLastAuthor(raw: unknown): 'user' | 'assistant' {
 export function coerceRuleStatus(raw: unknown): RuleStatus {
   return raw === 'pending' || raw === 'declined' ? raw : 'active';
 }
+
+/**
+ * One-row live health snapshot for the Rules diagnostics page (the Rules
+ * drawer tab's default surface). Computed by the `rules_health_snapshot`
+ * RPC; no stored history. The pending buckets are mutually exclusive and
+ * sum to `pending` - see the RPC's comment in supabase/schema.sql for the
+ * bucket order and the machine constants they mirror (48h age gate, the
+ * 8-attempt budget/pin, the 30-day reap grace).
+ */
+export interface RulesHealthSnapshot {
+  // Population: the three review states.
+  active: number;
+  pending: number;
+  declined: number;
+  // The pending drain. `claimable` is the claim RPC's full predicate -
+  // the queue depth exactly as the judgment worker sees it.
+  pendingClaimable: number;
+  pendingInFlight: number;
+  pendingWaitingAge: number;
+  pendingWaitingEmbed: number;
+  pendingPinned: number;
+  /** Panel-edited exile: the machine never disposes a row the human
+   *  last wrote (only the drawer can). */
+  pendingHumanHold: number;
+  // Judging ledger: evidence sums over the live corpus (deleted rows
+  // take their counts with them; the transitions below are the
+  // all-time record).
+  judgedAttemptsSum: number;
+  groundedSum: number;
+  contradictedSum: number;
+  /** Autonomous transitions to date, counted off the changelog rows the
+   *  fold and the reaper wrote. */
+  autoActivations: number;
+  autoDeletions: number;
+  reaped: number;
+  // Fires. Rules keep no per-fire event rows, so `firedRecent` counts
+  // rules whose most recent fire is inside the 7-day window.
+  firesTotal: number;
+  firedRecent: number;
+  lastRuleFiredAt: string | null;
+  /** Mean confidence over active rows; the posterior's prior is 0.5. */
+  avgConfidence: number;
+  // Worker health. A stuck claim means a tick died mid-batch (the TTL
+  // self-heals it within the hour).
+  judgmentClaimsStuck: number;
+  captureClaimsInFlight: number;
+  captureClaimsStuck: number;
+  /** Pinned pending rows past the 30-day grace - the reaper's next
+   *  take; should drain at the next tick. */
+  reapDue: number;
+  /** The venice function's rules-sweep stamp (app_config singleton):
+   *  when the :21 cron last fired and what that tick did. Null until
+   *  the first stamped sweep lands (the columns just shipped). */
+  lastSweepTickAt: string | null;
+  lastSweepSummary: {
+    capture?: Record<string, number>;
+    judgment?: Record<string, number>;
+  } | null;
+}

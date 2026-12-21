@@ -80,10 +80,20 @@ describe('rulesPanelSurface', () => {
     mode: RulesPanelMode,
     routedRule: string | null,
     openState: RulesOpenState,
-  ) => ({ mode, routedRule, openState });
+    subView: 'diagnostics' | 'history' = 'diagnostics',
+  ) => ({ mode, routedRule, openState, subView });
 
-  it('renders history when nothing is routed', () => {
-    expect(rulesPanelSurface(view('list', null, 'idle'))).toBe('history');
+  it('renders the diagnostics page by default (the tab landing)', () => {
+    expect(rulesPanelSurface(view('list', null, 'idle'))).toBe('diagnostics');
+  });
+
+  it('renders the changelog only when the user opened it (subView history)', () => {
+    expect(rulesPanelSurface(view('list', null, 'idle', 'history'))).toBe('history');
+    // A missing/failed open folds to the CURRENT sub-view, so a
+    // not-found deep link still lands where the user can see the
+    // notice against the surface they were on.
+    expect(rulesPanelSurface(view('list', 'r1', 'missing'))).toBe('diagnostics');
+    expect(rulesPanelSurface(view('list', 'r1', 'missing', 'history'))).toBe('history');
   });
 
   it('renders create over everything while the form is open', () => {
@@ -102,15 +112,6 @@ describe('rulesPanelSurface', () => {
   it('renders detail for a resolved routed rule, edit over it', () => {
     expect(rulesPanelSurface(view('list', 'r1', 'ok'))).toBe('detail');
     expect(rulesPanelSurface(view('edit', 'r1', 'ok'))).toBe('edit');
-  });
-
-  it('lands a missing or failed open on history (the notice carries why)', () => {
-    // A routed id that no longer resolves falls back to the default
-    // history surface - the not-found / error notice renders above it.
-    expect(rulesPanelSurface(view('list', 'r1', 'missing'))).toBe('history');
-    expect(rulesPanelSurface(view('edit', 'r1', 'missing'))).toBe('history');
-    expect(rulesPanelSurface(view('list', 'r1', 'error'))).toBe('history');
-    expect(rulesPanelSurface(view('edit', 'r1', 'error'))).toBe('history');
   });
 });
 

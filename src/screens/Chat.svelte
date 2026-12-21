@@ -597,6 +597,13 @@
   // top-bar buttons.
   let samskaraOverviewTrigger = $state(false);
 
+  // Trigger flags for the Rules top-bar buttons. The panel owns the
+  // sub-view state (diagnostics default | changelog), so the buttons
+  // route through $bindable triggers - the samskara Overview pattern.
+  let rulesDiagnosticsTrigger = $state(false);
+  let rulesHistoryTrigger = $state(false);
+  let rulesCreateTrigger = $state(false);
+
   // Trigger flag for the Feedback "File report" top-bar button. The
   // filing form lives inside Feedback.svelte (the panel owns the
   // form state), so the top-bar button routes through a $bindable
@@ -7759,7 +7766,7 @@
               class:active={drawerTab === 'rules'}
               aria-selected={drawerTab === 'rules'}
               onclick={() => onPickRulesTab()}
-              title="Rules - standing instructions for how Nak treats you, fired by semantic match"
+              title="Rules - standing instructions for how Nak treats you, plus diagnostics for the mining-and-judging pipeline"
             >Rules</button>
           </div>
           {#if app.isAdmin}
@@ -8243,17 +8250,6 @@
             <line x1="3" y1="18" x2="3.01" y2="18" />
           </svg>
         {/snippet}
-        {#snippet backIcon()}
-          <!-- Feather "arrow-left" - the universal back glyph. The
-               rules back button once reused allSkillsIcon, whose list
-               glyph is a hamburger variant and read as a second drawer
-               toggle beside the real one. -->
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="19" y1="12" x2="5" y2="12" />
-            <polyline points="12 19 5 12 12 5" />
-          </svg>
-        {/snippet}
         {#snippet deepSleepIcon()}
           <!-- Feather "moon" - reads as "slow-wave sleep / deep
                consolidation". -->
@@ -8622,22 +8618,37 @@
             <span class="title-btn panel-section-label">Skills</span>
           </div>
         {:else if drawerTab === 'rules'}
-          <!-- Rules top-bar. One action: clear the open rule so the
-               panel returns to the changelog (the tab's default
-               history surface). No-op when nothing is open. The icon
-               is the universal back arrow, NOT the skills list glyph -
-               the list shape is a hamburger variant and sat next to
-               the threads toggle reading as a second drawer switch
-               (Jeff's QA note); the destination here is "back", not
-               "a list". -->
+          <!-- Rules top-bar. Diagnostics is the pulse glyph - the
+               samskara Overview twin, and the tab's DEFAULT surface:
+               it clears any open rule and lands on the diagnostics
+               page. Changelog opens the audit-log surface (the
+               changelog's clock glyph). New rule opens the create
+               form. All three route through $bindable triggers
+               because the sub-view state lives in Rules.svelte. The
+               old single "All rules" back arrow folded into
+               Diagnostics/Changelog (both clear route.rule in their
+               effects). -->
           {@const actions = [
             {
-              id: 'all-rules',
-              label: 'All rules',
-              title: 'Back to the rules changelog',
-              class: 'new-thread-mini',
-              onclick: () => navigate({ rule: null }),
-              icon: backIcon,
+              id: 'rules-diagnostics',
+              label: 'Diagnostics',
+              title: 'Rules diagnostics - corpus, pending drain, and maintenance-pipeline health',
+              onclick: () => (rulesDiagnosticsTrigger = true),
+              icon: overviewIcon,
+            },
+            {
+              id: 'rules-history',
+              label: 'Changelog',
+              title: 'Open the rules changelog',
+              onclick: () => (rulesHistoryTrigger = true),
+              icon: changelogIcon,
+            },
+            {
+              id: 'new-rule',
+              label: 'New rule',
+              title: 'Create a new rule',
+              onclick: () => (rulesCreateTrigger = true),
+              icon: feedbackFileIcon,
             },
           ]}
           <TopBarActions {actions} menuLabel="Rules actions" />
@@ -10087,10 +10098,16 @@
              sidebar RulesList shares the same `rulesStore` so a
              search keystroke filters both surfaces. Create / edit /
              confirm / disconfirm / delete happen inline; with no
-             selection the rules changelog is the default history
-             surface. Selecting a rule (route.rule) shows its detail. -->
+             selection the DIAGNOSTICS page is the default surface
+             (the samskara tab's Overview twin) and the changelog is
+             the top-bar's Changelog action. Selecting a rule
+             (route.rule) shows its detail. -->
         {#if RulesComp}
-          <RulesComp />
+          <RulesComp
+            bind:triggerDiagnosticsView={rulesDiagnosticsTrigger}
+            bind:triggerHistoryView={rulesHistoryTrigger}
+            bind:triggerCreateView={rulesCreateTrigger}
+          />
         {/if}
       {:else if drawerTab === 'feedback'}
         <!-- Feedback panel (administrator only, D5). The sidebar

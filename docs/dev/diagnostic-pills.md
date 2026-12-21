@@ -143,7 +143,9 @@ Mobile order is plain DOM order from the same registry loop.
   `rulesEnabled: false` state reads
   "turned off in Settings" in the tooltip. The single data owner
   is the `rulesFiredState` rune; this is a pure reader like the
-  mood above.
+  mood above. The pill's modal is per-turn only - the full
+  diagnostics PAGE (corpus + pipeline health) is the Rules drawer
+  tab's default surface.
 - **Intents / follow-ups** ([in-progress/intents.md](./in-progress/intents.md),
   [followups.md](./followups.md)) - always-present pill, glyph a
   seedling (the working-intentions entry);
