@@ -1084,17 +1084,25 @@
 </section>
 
 <style>
+  /* The house tab-panel shell (the Feedback twin's shape): the panel
+     fills the tab column and .rules-body is the padded scroll wrapper,
+     so every surface - the changelog, the detail card, the edit form -
+     sits inside the standard inset instead of running edge-to-edge. */
   .rules-panel {
+    flex: 1;
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
     min-height: 0;
   }
   .rules-body {
+    flex: 1;
+    min-width: 0;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
-    min-height: 0;
+    padding: 1rem 1.25rem 2rem;
   }
   .rules-notice {
     margin: 0;
