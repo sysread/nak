@@ -66,6 +66,7 @@ import { inlineAttachmentImages } from './inline-images.ts';
 import { retryWikiThread, runWikiSweepTick } from './agents/wiki.ts';
 import { runDigestSweepTick } from './agents/digest.ts';
 import { runRulesCaptureSweepTick } from './agents/rules_capture.ts';
+import { runRulesJudgmentTick } from './agents/rules_judgment.ts';
 import { runWikiManualUpdate } from './agents/wiki_manual.ts';
 import { dispatchFeedbackOp } from './tools/feedback-ops.ts';
 import type { ToolContext } from './performToolCall.ts';
@@ -876,11 +877,21 @@ const handleSamskaraBackfillSweep = sweepHandler(runSamskaraBackfillSweepTick);
 // past the owner's midnight and writes one daily recap row per day.
 // See agents/digest.ts.
 const handleDigestSweep = sweepHandler(runDigestSweepTick);
-// Hourly rules-capture sweep: mines conversations idle 24h+ for the
-// user's standing preferences and lands them as PENDING candidate
-// rules for drawer approval (never auto-activates). See
-// agents/rules_capture.ts.
-const handleRulesCaptureSweep = sweepHandler(runRulesCaptureSweepTick);
+// Hourly rules sweep: ONE cron entry, two work units (the reap
+// cron's packed-statement precedent). The CAPTURE tick mines
+// conversations idle 24h+ for the user's standing preferences and
+// lands them as PENDING candidate rules; the JUDGMENT tick then
+// autonomously triages the pending pile - retrieves the historical
+// exchanges that would have fired each candidate, judges them, and
+// activates/deletes/pins on the evidence (agents/rules_judgment.ts).
+// The judgment tick runs whether or not capture found work: the
+// judgment queue exists independent of new mining (plan D9).
+async function runRulesSweepTick(admin: SupabaseClient): Promise<unknown> {
+  const capture = await runRulesCaptureSweepTick(admin);
+  const judgment = await runRulesJudgmentTick(admin);
+  return { ...capture, judgment };
+}
+const handleRulesCaptureSweep = sweepHandler(runRulesSweepTick);
 // Daily MCP catalog refresh: re-fetches the tool catalog for every
 // authorized integration using the stored (auto-refreshed) access
 // token. No user interaction needed; a revoked grant marks the

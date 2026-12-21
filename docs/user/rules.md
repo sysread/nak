@@ -54,15 +54,32 @@ Nak does not wait for you to write rules:
 
 ## Reviewing mined candidates
 
-Mined candidates never take effect on their own. Each lands as a
-**pending candidate**: it shows a badge in the Rules sidebar, and
-the rule's page shows an Approve / Decline pair.
+Mined candidates are triaged twice over - once by evidence, once by
+you:
 
-- **Approve** makes the rule live - it fires from then on, exactly
-  as if you had said it in chat.
-- **Decline** is permanent: Nak discards the candidate and will
-  not suggest the same preference again. Declined candidates
-  disappear from the list; the history keeps the record.
+- **Automatic triage.** Each new candidate is judged against your
+  past conversations: Nak finds the exchanges that would have
+  triggered the rule and checks whether they show you actually
+  expressing, enforcing, or relying on that preference. Grounded
+  twice with no contradiction, the candidate activates on its own;
+  clearly contradicted, it is discarded; anything thinner stays
+  pending. Every automatic decision lands in the history with a
+  note ("Auto-promoted...", "Auto-deleted...", "Never
+  evidenced..."), and a machine's verdict is never final where you
+  are: you can veto anything it promoted (below).
+- **Your review.** A pending candidate shows a badge in the Rules
+  sidebar, and the rule's page shows an Approve / Decline pair.
+  **Approve** makes the rule live - it fires from then on, exactly
+  as if you had said it in chat. **Decline** is permanent: Nak
+  discards the candidate and will not suggest the same preference
+  again.
+- **The veto works on live rules too.** Decline appears on active
+  rules as well, not just pending ones - declining a rule (whether
+  it was auto-promoted or captured by hand) is a permanent human
+  verdict: the rule stops firing and the same preference will not
+  be suggested again. New candidates must be at least two days old
+  before the automatic judge may dispose of them, so you always
+  get first crack at the review.
 
 Capturing a rule yourself in chat (stating the preference) also
 approves a matching pending candidate - your live words are the

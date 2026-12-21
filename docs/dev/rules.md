@@ -62,17 +62,37 @@ in `docs/user/rules.md`. The dev side has six moving parts:
   `rules_adjust_confidence` (the k=5 posterior, one atomic UPDATE),
   the embed-claim pair `claim_next_pending_rule` /
   `save_rule_embedding_if_claimed` (the service-role definer
-  pattern), and the capture worker's per-thread trio
+  pattern), the capture worker's per-thread trio
   `claim_next_thread_for_rules_capture` /
   `mark_thread_rules_capture_processed_if_claimed` /
   `record_rules_capture_failure_or_skip` (the wiki-records shapes
-  with a 24h wall-clock gate) + the
+  with a 24h wall-clock gate), and the judgment worker's five
+  surfaces: `rules_claim_next_pending_judgment` (the oldest-first
+  claim with the trust-model filters),
+  `rules_judgment_candidates` (the substrate retrieval, centered by
+  the rules mean), `rules_judgment_pool_state` (the empty-fetch
+  discriminator), `rules_apply_judgment` (the claim-guarded fold +
+  the activate/delete/pin gate + the in-RPC changelog rows), and
+  `rules_reap_never_evidenced` (the 30-day reaper) + the
   `nak-rules-capture-sweep` cron job (minute 21).
 - `supabase/functions/venice/agents/rules_capture.ts` - the
   mining agent: one JSON completion over the complete-turn-trimmed
   transcript (`completeOverThreadSlice`), candidates insert
   `status='pending'` + `last_author='assistant'` through the
-  shared dedup, failures route through the skip-at-cap RPC.
+  shared dedup, failures route through the skip-at-cap RPC. The
+  dedup hit on a pending row PROMOTES it (the D3 re-mint branch:
+  unpinned + uncontradicted only).
+- `supabase/functions/venice/agents/rules_judgment.ts` - the
+  judging worker (the samskara evidence-backfill's twin): claims
+  the oldest eligible pending rule, retrieves the historical
+  exchanges that would have fired it, judges each in its own
+  completion (own prompt + verdict scale: grounded / contradicted /
+  not-engaged), folds through `rules_apply_judgment`, then runs
+  the never-evidenced reaper. Constants (ATTEMPT_BUDGET 8,
+  MIN_GROUNDED 2, MIN_AGE_HOURS 48, CLAIMS_PER_TICK 4,
+  CANDIDATE_FLOOR 0.05) are parity-pinned against the schema
+  literals by tests/rules-judgment-schema.test.ts; the worker
+  flow is pinned by supabase/functions/tests/rules_judgment.test.ts.
 - `supabase/functions/venice/priming/rules.ts` - `fireRules`: the
   fire's IO half. Awaits the shared embed promise (never embeds
   itself - the D3 hoist owns the one embed per turn), runs the
@@ -228,6 +248,11 @@ in `docs/user/rules.md`. The dev side has six moving parts:
   surface listens on.
 - **Embeddings backfill** - the `rules` EMBED_SOURCES entry; the
   claim/save pair is the only schema the drain needs.
+- **The rules sweep tick** - pg_cron minute 21 POSTs
+  `/rules-capture-sweep`; the route runs the capture tick then the
+  judgment tick (one cron entry, two work units - the reap cron's
+  packed-statement precedent). Both halves detach under
+  `EdgeRuntime.waitUntil` via the sweepHandler shape.
 
 ## Data model
 
@@ -239,7 +264,14 @@ in `docs/user/rules.md`. The dev side has six moving parts:
   `confirm_count` / `disconfirm_count` (REAL - the posterior's
   pseudo-counts are fractional), `fire_count` (int),
   `last_fired_at`, `embedding vector(2048)`, `embedding_model`,
-  the claim pair, `last_author` (check user/assistant, default
+  the embed claim pair, `judged_attempts` / `grounded_count` /
+  `contradicted_count` (int, default 0 - the JUDGING worker's
+  evidence counters, deliberately separate from the human-signal
+  counts: confidence moves only through confirm/disconfirm, and
+  judge evidence must not silently rewrite what the UI presents as
+  human signals), `judgment_claim_holder` / `judgment_claim_expires`
+  (the judging worker's claim pair), `last_author` (check
+  user/assistant, default
   user), timestamps. Indexes: `(user_id, created_at desc)` for
   browse/paging, partial `(user_id) where embedding is null` for
   the backfill claim, unique `(id, user_id)` as the REPLICA
@@ -290,16 +322,29 @@ in `docs/user/rules.md`. The dev side has six moving parts:
   firing every embedded enabled rule up to k is the honest
   answer. The small corpus is PERMANENT (the design assumption),
   not a cold-start phase.
-- **The status model**: `active` fires; `pending` never fires and
-  awaits the user's drawer approval; `declined` never fires and
-  never returns. The fire RPC filters `status = 'active'` (the
+- **The status model and the trust split**: `active` fires;
+  `pending` never fires; `declined` never fires and never returns.
+  The fire RPC filters `status = 'active'` (the
   `p_include_pending` opt-in admits pending for the SEARCH leg
   only); the browse paths and the ILIKE probe filter declined
   rows out everywhere outside the changelog. Chat capture and
-  panel writes default to `active` - the worker's candidates are
-  the only pending writers, and only the user's drawer approves or
-  declines (the chat-save promote is the one exception, and it
-  only activates).
+  panel writes default to `active` - pending rows come from the
+  capture worker, and TWO autonomous paths may dispose them (the
+  trust split, plan rules-autonomous-promotion-plan.md D1): the
+  MACHINE's verdicts (the judging worker's activate/delete/pin;
+  the re-mint promote) are evidence-weighted and RETRACTABLE, the
+  HUMAN's (drawer approve/decline) are authoritative and
+  PERMANENT. Concretely: the judging worker claims only rows that
+  are pending + assistant-authored + unpinned + embedded + 48h
+  old; every fold is claim-guarded AND re-guarded on
+  `status='pending' AND last_author='assistant'`, so a drawer
+  verdict or panel edit landing mid-judgment voids the machine's
+  fold (a panel-edited row sits in permanent human-review exile -
+  only the drawer disposes it); autonomous deaths are HARD
+  DELETE (a machine's reject must not poison the dedup corpus the
+  way a permanent decline does), while the human's decline is
+  the permanent veto - and since the veto works on ACTIVE rows
+  too, whichever lands second still expresses the human's will.
 - **The D5 dedup**: nearest by centered cosine on the situation
   embedding; the bar is RULES_NEAR_DUP_COSINE (0.5), shared by
   every writer. The hit's meaning depends on the matched row's
@@ -369,7 +414,14 @@ in `docs/user/rules.md`. The dev side has six moving parts:
   optional precomputed embed; the fire-pair unit test pins the
   embed-reuse semantics. The rules fire adds one cheap RPC to the
   pregame race; the samskara bundle's timing and bookkeeping are
-  unchanged.
+  unchanged. REVERSE READ (the judging worker): the rules judge
+  is the first non-samskara reader of `samskara_substrate` - it
+  matches rule situation embeddings against
+  `query_embedding` rows (centered by the RULES mean, not the
+  substrate mean) to retrieve "the exchanges that would have
+  fired" each pending candidate. Read-only and fail-safe: no
+  substrate -> no candidates -> rows stay pending (never
+  activated), and the 30-day reaper collects the hopeless ones.
 - **Prompt augmentation** - the rules block is wire row 4 (see
   that doc's contributors table, ordering note, skips section,
   and observability list).
@@ -427,6 +479,37 @@ in `docs/user/rules.md`. The dev side has six moving parts:
   it needs a capture and a mine of the same preference inside one
   second-scale window - and the drawer's decline absorbs it. Same
   accepted-cost class as the next gotcha; no lock in v1.
+- **The centering mean skews with a pending pile-up** (D5):
+  `_rules_centering_mean` averages ALL embedded rows regardless of
+  status - deliberate (the donor does the same; pending and active
+  situations share one register). A big unjudged pending pile
+  shifts the match statistics for as long as it lasts; the judged
+  backlog drain dissolves it, and judge capacity (96/day)
+  bounds the duration. Do not "fix" by filtering status here -
+  that would shift pending-vs-pending centered cosines off the
+  scale the 0.5 dedup bar was solved on.
+- **A chat-edited pending candidate still gets judged**: the
+  model's save-update stamps `last_author='assistant'`, so the
+  judging worker cannot distinguish it from an untouched
+  candidate (panel edits stamp 'user' and ARE exempt via the
+  claim filter). Named limitation; the drawer's verdict still
+  wins mid-flight (the fold's status guard) and decline-on-active
+  covers the aftermath. If chat edits must also exempt, that
+  needs a `human_touched` marker column.
+- **No verdict ledger - the crash cost is re-judging**: the fold
+  is one atomic claim-guarded RPC, so a crash before it loses
+  that pass's verdicts and the retry re-judges (a few wasted
+  completions, no double-count - the fold lands once or never).
+  The partial-failure seam: a full-pool fetch with some judge
+  completions failed folds without the gate, and the next tick's
+  retrieval (no ledger to exclude already-judged pairs) may
+  re-judge succeeded exchanges - accepted, rare, and bounded by
+  the veto.
+- **The reaper never collects a human-written row**: its filters
+  include `last_author='assistant'` - a panel edit's
+  human-review exile is permanent until the drawer acts. Dropping
+  that filter would let the machine delete a row the human just
+  re-wrote.
 - **The mixed-version window**: the feature is additive-only
   (new tables; the old frontend never reads `rules`), so the
   deploy window needs no backfill of existing rows. The status

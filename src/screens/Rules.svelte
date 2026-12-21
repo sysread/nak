@@ -501,11 +501,14 @@
   // --- Candidate review (Approve / Decline) --------------------------
 
   // The capture worker's pending candidates land here for the user's
-  // verdict. The write is status-only - no content field, so
-  // last_author stays untouched (the signal-ops contract). Decline is
-  // PERMANENT by design: the row stays embedded so the dedup keeps
-  // suppressing future mined twins (a rejected preference should not
-  // resurface next week). The changelog row is the D11 browser write.
+  // verdict, and DECLINE doubles as the veto on active rows (D6):
+  // declining an auto-promoted (or hand-captured) rule is a permanent
+  // human verdict - the row stops firing, stays embedded so the dedup
+  // keeps suppressing future mined twins, and the machine's judging
+  // worker never touches active rows by construction. The write is
+  // status-only - no content field, so last_author stays untouched
+  // (the signal-ops contract). The changelog row is the D11 browser
+  // write.
   async function reviewCandidate(rule: Rule, decision: 'active' | 'declined'): Promise<void> {
     if (!app.supabase) return;
     actionStatus = { kind: 'busy', action: 'save' };
@@ -516,7 +519,7 @@
           rule_id: updated.id,
           kind: 'update',
           statement_at_change: updated.statement,
-          message: candidateReviewMessage(decision),
+          message: candidateReviewMessage(decision, rule.status),
           // Approve IS a promotion: the statement enters active
           // service unchanged, so the candidate's length stamps both
           // sides (known size, zero delta). A decline settles the row
@@ -953,6 +956,19 @@
         {/if}
         <div class="rules-card-actions">
           <button type="button" class="secondary" onclick={startEdit}>Edit</button>
+          {#if r.status === 'active'}
+            <!-- The decline veto (D6): active rows decline too -
+                 the human's permanent verdict over an auto-promoted
+                 (or hand-captured) rule. Approve stays pending-only:
+                 it is a no-op on active. -->
+            <button
+              type="button"
+              class="secondary"
+              onclick={() => reviewCandidate(r, 'declined')}
+              disabled={actionStatus.kind === 'busy'}
+              title="Permanent veto: this rule stops firing and future mined twins stay suppressed"
+            >Decline</button>
+          {/if}
           {#if r.status !== 'pending'}
             <button
               type="button"

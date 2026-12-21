@@ -523,6 +523,10 @@ describe('every tool available every turn', () => {
     expect(prompt).toMatch(/op=disconfirm/i);
     expect(prompt).toMatch(/mined from settled conversations and sit pending review/i);
     expect(prompt).toMatch(/cannot approve or decline a pending candidate yourself/i);
+    // The autonomous-triage clause (D8): the judge disposes mined
+    // candidates on evidence; the model neither claims nor announces it.
+    expect(prompt).toMatch(/activates or removes them when the judged history supports it/i);
+    expect(prompt).toMatch(/never claim or announce that transition/i);
     expect(prompt).toMatch(/announce every create, update, confirm, disconfirm, or delete/i);
     // The skills block's routing sentence must point behavior
     // preferences at the rules tool - without it the two blocks

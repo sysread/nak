@@ -191,6 +191,103 @@ Expected:
 - A live chat statement of a mined preference promotes the
   candidate (status-only; confidence untouched).
 
+## Autonomous triage (the judging worker)
+
+Covers the judgment worker: the claim filters (pending +
+assistant-authored + unpinned + embedded + 48h min age), the
+substrate retrieval, the per-exchange judge, the fold gates
+(activate / delete / pin), the changelog trail, the re-mint
+promote, and the reaper. Executes after the pending-candidates
+section (reuses its seeded thread and corpus). Uses a Venice key
+(the judge runs real completions).
+
+Steps:
+
+1. **Seed a judgeable pending rule.** Via SQL: a rules row with
+   `status='pending'`, `last_author='assistant'`, a statement
+   about conduct that the seeded thread shows, `created_at`
+   backdated 3 days (past the 48h min age), embedding NULL. Also
+   seed a YOUNG control row (`created_at` = now()) for the min-age
+   filter. Wait for the embed backfill (minute cadence), confirm
+   both rows are embedded:
+
+   ```sql
+   select id, judged_attempts from rules
+    where status = 'pending' and embedding is not null;
+   ```
+
+2. **Seed substrate rounds.** Insert two `samskara_substrate`
+   rows for the dev user pointing at the seeded thread's user +
+   assistant message pairs, `query_embedding` copied from the
+   pending rule's own embedding (a self-match tops any floor),
+   `created_at` backdated 3 days. Confirm the retrieval sees
+   them:
+
+   ```sql
+   select * from rules_judgment_candidates(
+     '<pending-rule-id>', 8, '<user-id>');
+   ```
+
+3. **Drive the sweep** (the judgment tick rides the capture
+   route):
+
+   ```sh
+   KEY=$(supabase status -o json | jq -r .SERVICE_ROLE_KEY)
+   curl -s -X POST http://127.0.0.1:54321/functions/v1/venice/rules-capture-sweep \
+     -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{}'
+   ```
+
+4. **The fold.** Grounded by the judge (the seeded thread shows
+   the preference twice): the rule flips `status='active'`,
+   `grounded_count >= 2`, the claim pair cleared, and a
+   "Auto-promoted: grounded in N judged exchanges" changelog row
+   (chars stamped both sides). The YOUNG control row is UNTOUCHED
+   (min-age filter) - still pending, attempts 0.
+5. **The kill gate.** Seed a pending rule whose situation matches
+   exchanges where the user pushed the OPPOSITE way (or judge
+   mocks aside: seed the rule + substrate rows, drive the sweep,
+   and if the judge returns grounded anyway, flip the seeded
+   exchanges' content to a contradiction and re-run on a FRESH
+   rule). Expect `contradicted_count >= 2`, the row DELETED (not
+   `declined`), and a "Auto-deleted: contradicted in N judged
+   exchanges" changelog row with `rule_id` null (the statement
+   snapshot survives).
+6. **The pin.** Seed a pending rule whose situation matches
+   nothing (an unrelated situation) -> the pool comes back empty
+   with rounds_embedded > 0 -> the fold pins: `judged_attempts`
+   forced to 8, still pending, a claim-free row the queue will
+   not re-offer. (Its reaper collection needs 30 days - verify
+   the FILTERS instead: `select count(*) from rules where
+   status='pending' and judged_attempts >= 8;` then simulate the
+   age by backdating `created_at` 31 days + re-drive the sweep and
+   confirm the reaper deletes it with a "Never evidenced"
+   changelog row.)
+7. **The human override.** Panel-decline an AUTO-PROMOTED rule
+   (the decline button now renders on active rows): status ->
+   `declined`, a "Declined active rule - permanent veto"
+   changelog row, and the row stays embedded. Then panel-EDIT a
+   pending candidate (flips `last_author='user'`) and drive the
+   sweep: the judge never claims it (the claim filter) and its
+   `judged_attempts` stay 0.
+8. **The re-mint promote.** Seed a pending rule, let the backfill
+   embed it, then state the same preference live in chat: the
+   capture worker's dedup hits the pending row and PROMOTES it -
+   "Auto-promoted: re-mined from ..." changelog row. Repeat the
+   statement against a PINNED match (attempts 8): no promote, the
+   miner does not override the judge.
+
+Expected:
+
+- The machine promotes only on grounded evidence (>= 2 exchanges,
+  zero contradictions), kills only on clear contradiction
+  (>= 2, zero grounding), pins anything thinner, and never
+  touches a row the human moved or wrote (status/author guards,
+  the 48h min age).
+- Every transition lands a changelog row naming the mechanism;
+  machine deaths are hard deletes (the dedup corpus stays clean);
+  the human's decline is the permanent veto, active rows
+  included.
+
 ## Cleanup
 
 - Delete any leftover QA rules + skills:
@@ -210,3 +307,4 @@ Expected:
 | 2026-12-18 | local dev stack (self-hosted from this worktree) | 7e305240 | PASS (steps 1-11 re-run + new candidate section 1-8; steps 12-13 skipped - settings surface untouched by this diff, covered by the prior row) | Re-run on the diff: chat capture still lands (status defaults 'active', last_author assistant, changelog create); routing split still routes (release-notes ask -> SKILL, rule count unchanged); detail card renders; search keeps the rule; panel edit lands (BUG FOUND + FIXED in the final pass: the panel's saveEdit never stamped last_author='user' - updateRule had no stamp, so a user edit of a chat-created rule still read "last edited by Nak", violating the D11 sentence in docs/dev/rules.md; pre-existing on main 82ef7696; fixed in the slice with a D11 pin in tests/rules-slice.test.ts and RE-VERIFIED LIVE on 2026-12-18: a panel edit of a fresh assistant-authored row flipped the column to 'user' and the card to "last edited by you", changelog note intact); auto-fire + pill ("1 this turn") + modal list; confirm signal (posterior 0.5833 = 3.5/6 exact); pause -> mechanical no-fire (fire_count unchanged, RPC excludes paused) with a style-persistence note (the reply still led with a diff - the visible context pattern dominates once the rule is off; the MECHANISM is what the use case pins); delete + snapshot. WORKER (new): seeded settled thread backdated 28h -> tick claimed it -> 2 NORMALIZED pending candidates (typos gone: "thats just how i want" became written rule-statement style), status/last_author/changelog exact, cursor advanced, failure count 0; fire RPC excludes pending (own-embedding self-match returns nothing) and admits it with p_include_pending; drawer shows badge + banner, firing controls hidden while pending; approve -> active (last_author untouched, "Approved pending candidate" row); decline -> declined, hidden from browse, STAYS embedded, excluded from search even with include_pending (BUG FOUND + FIXED mid-run: the RPC's original `(status='active' or p_include_pending)` admitted DECLINED rows when the flag was set - tightened to `(status='active' or (p_include_pending and status='pending'))`, schema re-applied, re-verified); second tick claims nothing (cursor); promote verified LIVE with a seeded pending candidate after the backfill embedded it (centering floor 3): the re-stated preference dedup-hit and PROMOTED - no new row, status active, "Promoted pending candidate - captured live in chat", last_author untouched. NOTE: the first promote attempt (corpus 2 embedded rows) cold-start-SKIPped the dedup and minted a fresh rule - the documented small-corpus posture, expected, resolved by waiting for the backfill. BUG (cosmetic, pre-existing, not fixed): the fired-rules pill keeps the prior turn's payload when a turn fires zero rules (no rules_fired event on a zero-fire turn). Cleanup done: 3 QA rules, the QA skill, and the seeded thread removed; chat threads left for the trail. Teardown: stack stopped + verified (see results notes). |
 | 2026-12-18 | local dev stack (self-hosted from this worktree) | 9ea9074c | PASS (visual + structural) | Styling-parity re-run on the diff: seeded rules/memory changelog rows via SQL (verbose->short edit 380->150, create 0/368, delete 96/0, confirm nulls, promotion 368/368 both-sides; memory create 0/640, merge 1160->182, typo edit 182->186). RULES PANEL: the +/- size-delta chip renders (+368 amber on the create, -230 on the trim) via rulesSizeDelta; noise floor holds (the 96-char create/delete deltas and the 182->186 typo edit render NO chip, matching memory's floor); the promotion's both-sides stamp renders NO chip (zero delta, as designed); the confirm row shows no chip (nulls). TERMINAL STYLE: left-border accent bars now color the rules rows (green added/confirmed, amber edited, red deleted) matching the memory panel's bars - the styles.css row species lists include .rules-changelog-row; hover/active highlight rides along. OVERFLOW: the 368-char statement (and a parenthetical-dense long-token variant) wraps inside the panel at 1280px, 390px mobile, in soft AND terminal styles; measured scrollWidth == clientWidth at panel/body/row/document in all four combinations (no horizontal escape). BACK GLYPH (addendum): the rules top-bar back action renders the Feather arrow-left (structurally pinned: line 19,12->5,12 + polyline 12 19 5 12 12 5) - visually distinct from the threads hamburger beside it, captured mobile 390px where the two sit adjacent. Screenshots (8: rules/memory x terminal light/dark, soft-dark pair, mobile, back-glyph) archived in the session temp dir rules-changelog-qa/. GATE: mise run check exit 0 unpiped. Cleanup: seeded QA rows left in the LOCAL stack only (its DB is disposable; rules r1/r3 + the memory survive as the next run's corpus - the deleted r2's changelog rows demonstrate the snapshot survival). Teardown: stack stopped + VERIFIED (no dev-local/vite/supabase processes, ports 5173/54321/54322 free; provisioner's own exit log confirms stop). |
 | 2026-12-21 | local stack + worktree Vite (:5173), Venice GLM 5.3 flash | pill-and-stamps pre-squash | PASS (pill zero-fire fix live) | Fixes the 2026-12-18 row's cosmetic BUG (pill keeps the prior turn's payload on a zero-fire turn). Fix shape: exchange-start state, not event-presence - rulesFiredState.clearTurn() (new rune method, rules nulled, threadId kept) called in runExchange under the same active-thread guard as the error-card clear; a zero-fire turn publishes no rules_fired event (priming publishes only when it splices a block), so waiting for one can never clear - nulling BEFORE the server can publish makes the rune's null mean "nothing fired this turn yet", which renders as the pill's present-but-disabled slot (recall-pill pattern). Unit: new tests/rules-fired.test.ts pins set-replaces / clearTurn-keeps-presence / zero-fire-ends-empty / refire-repopulates / thread-switch-reset. LIVE: pre-existing corpus (2 embedded enabled rules, fire_count 15 - centering floor 3 unmet, so the score floor is SKIPPED and nearly every turn fires - first QA attempt was invalid for this reason: the "favorite season" control prompt legitimately fired both rules, fire_count 15->17, pill "(2 this turn)" was TRUE for that turn, not stale). Forced zero-fire: both rules disabled via SQL (fire RPC excludes disabled) -> next turn (octopus fact) fired zero, no event -> pill rendered present-but-DISABLED on both surfaces (disabled=true, aria "Fired-rules diagnostics (nothing fired this turn yet)", tooltip exactly "Rules - nothing fired on this turn yet" - NOT the Settings-off variant), click refused (button disabled), no modal; re-enabled after. Console clean throughout. Pre-existing observation (flagged, not fixed): the first fire's rules_stamp_fires silently did not advance fire_count (turn-1 "rules fired" logged 16:27:30 with no stamp-failure debug line; turn-2 stamp landed both rules) - bookkeeping-only, the event + pill were correct. Cleanup: rules re-enabled, seeded feedback probe report deleted; QA thread left for the trail. |
+| 2026-12-21 | local dev stack (started from the rules-auto-promote worktree) | 449d38be | PASS (autonomous triage live; UI affordance + re-mint promote structural/unit-only) | The NEW autonomous-triage section, executed live end to end. Steps 1-4: aged pending rule seeded (3 days, embed backfill landed in <75s) + young control; 8 substrate rows seeded copying the rule's own embedding (cosine 1.0 - the judged top-8 is fully the seed's, immune to the 39 pre-existing local substrate rows); retrieval probe returned 8 candidates all cosine 1.0; sweep driven (capture + judgment in one POST); ACTIVATE verified: status -> active, judged_attempts 8, grounded_count 8, contradicted 0, claim released, changelog "Auto-promoted: grounded in 8 judged exchanges" chars 48/48 both sides; the YOUNG control untouched (attempts 0, still pending - the MIN_AGE_HOURS=48 claim filter held). Step 5: contradiction thread (4 rounds of explicit user pushback) + rule -> judged contradicted=8 grounded=0 -> HARD DELETE + "Auto-deleted: contradicted in 8 judged exchanges" changelog row, rule_id null, statement snapshot 46->0 chars (the deleteOp shape). Step 6: unrelated-situation rule -> judged not-engaged=5 (thin) -> PINNED (attempts forced to 8, still pending, claim free); backdating it 31 days + re-drive -> the reaper deleted it with "Never evidenced: reaped after 30 days pending" (rule_id null, 52->0). FOLD GUARDS driven directly via the RPCs (claimed via holder-A/B/C then: a human approve landing mid-judgment; a panel edit flipping last_author; a wrong holder): all three folds returned 'void', counts untouched, no auto-promote changelog rows - the trust model holds under the exact races it was built for. Step 7 (DB half live): decline emulated on the auto-promoted ACTIVE row (status -> declined + "Declined active rule - permanent veto" changelog row, row stays embedded); a full sweep after the overrides claimed NOTHING user-touched (panel-edited pending + young control + declined rows all attempts 0). Edge logs carried the full story (per-rule verdict lines "judged rule <id>: grounded=X contradicted=Y not-engaged=Z", tick summaries, "reaped 1 never-evidenced"). NOT live (no browser window in this headless run): the drawer's decline-on-active click-through (structurally pinned in tests/rules.test.ts source pins) and step 8's live-chat re-mint promote (the D3 branch has 4 dedicated Deno tests: promote + active/declined/pinned/contradicted skips + vanished match + mid-flight guard). The capture half ran live alongside (mined real candidates from eligible local threads mid-QA) - no regression. Cleanup: all QA rules/threads/messages/substrate deleted; machine-verdict changelog rows left as the audit trail (their rule_id nulls are the designed post-delete state). Teardown: mise run dev-stop + verified (docker ps + lsof clean). |

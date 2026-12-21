@@ -395,12 +395,19 @@ export function statusChipLabel(rule: {
 /**
  * The changelog messages the approve/decline writes land (kind
  * `update`). The review changes status only - no content field, so
- * last_author stays untouched (the signal-ops contract).
+ * last_author stays untouched (the signal-ops contract). The decline
+ * copy names the row's PRIOR state: a pending candidate declines one
+ * way; an active rule declines as the user's permanent veto (D6 - the
+ * autonomous-promotion trust model's human-override half).
  */
-export function candidateReviewMessage(decision: 'active' | 'declined'): string {
-  return decision === 'active'
-    ? 'Approved pending candidate'
-    : 'Declined pending candidate';
+export function candidateReviewMessage(
+  decision: 'active' | 'declined',
+  priorStatus: 'active' | 'pending' | 'declined' = 'pending',
+): string {
+  if (decision === 'active') return 'Approved pending candidate';
+  return priorStatus === 'pending'
+    ? 'Declined pending candidate'
+    : 'Declined active rule - permanent veto';
 }
 
 // ---------------------------------------------------------------

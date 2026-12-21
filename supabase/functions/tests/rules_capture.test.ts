@@ -41,6 +41,10 @@ interface FakeConfig {
   nearestQueue?: Array<Array<{ id: string; cosine: number }>>;
   insertRow?: Record<string, unknown> | null;
   insertError?: string | null;
+  /** The promote branch's dedup-hit read (a matched rules row, or null). */
+  dedupMatchRow?: Record<string, unknown> | null;
+  /** The promote update's .select().maybeSingle() result. */
+  promoteResult?: Record<string, unknown> | null;
   /** mark_thread_rules_capture_processed_if_claimed result. */
   markResult?: boolean;
   /** record_rules_capture_failure_or_skip result. */
@@ -50,6 +54,7 @@ interface FakeConfig {
 function fakeClient(config: FakeConfig) {
   const rpcCalls: Array<{ rpc: string; args: Record<string, unknown> }> = [];
   const inserts: InsertRecord[] = [];
+  const updates: Array<{ table: string; payload: Record<string, unknown>; eqs: [string, unknown][] }> = [];
   let nearestIndex = 0;
 
   const client = {
@@ -92,10 +97,13 @@ function fakeClient(config: FakeConfig) {
           return c;
         },
         maybeSingle: () =>
-          // readVeniceKey's app_config probe: a seeded fake key lets
-          // the flow reach the completion seam.
           Promise.resolve({
-            data: table === 'app_config' ? { venice_api_key: 'test-key' } : null,
+            // readVeniceKey's app_config probe carries the seeded key;
+            // the promote branch's rules read carries the dedup match.
+            data:
+              table === 'app_config'
+                ? { venice_api_key: 'test-key' }
+                : (config.dedupMatchRow ?? null),
             error: null,
           }),
         insert(payload: Record<string, unknown>) {
@@ -110,12 +118,33 @@ function fakeClient(config: FakeConfig) {
             }),
           };
         },
+        update(payload: Record<string, unknown>) {
+          const rec: { table: string; payload: Record<string, unknown>; eqs: [string, unknown][] } = {
+            table,
+            payload,
+            eqs: [],
+          };
+          updates.push(rec);
+          const u = {
+            eq(col: string, val: unknown) {
+              rec.eqs.push([col, val]);
+              return u;
+            },
+            select() {
+              return {
+                maybeSingle: () =>
+                  Promise.resolve({ data: config.promoteResult ?? null, error: null }),
+              };
+            },
+          };
+          return u;
+        },
       };
       return c;
     },
   } as unknown as SupabaseClient;
 
-  return { client, rpcCalls, inserts };
+  return { client, rpcCalls, inserts, updates };
 }
 
 // --- fixtures ---------------------------------------------------------------
@@ -341,4 +370,117 @@ Deno.test('an empty claim queue ends the tick without touching anything', async 
   assertEquals(summary.claimed, 0);
   assertEquals(inserts.length, 0);
   assertEquals(rpcCalls.length, 1); // only the (empty) claim call
+});
+
+// --- the D3 promote branch (dedup hit on a pending row) ---------------------
+
+function pendingMatchRow(over: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: 'rule-existing',
+    status: 'pending',
+    last_author: 'assistant',
+    judged_attempts: 0,
+    contradicted_count: 0,
+    statement: 'Lead with the diff when I ask for code.',
+    ...over,
+  };
+}
+
+Deno.test('a dedup hit on a pending, unpinned, uncontradicted row PROMOTES it (D3)', async () => {
+  const { client, inserts, updates } = fakeClient({
+    claimQueue: [claimRow()],
+    transcriptRows: [transcriptRow(), transcriptRow({ role: 'assistant', content: 'Sure.' })],
+    nearestQueue: [[{ id: 'rule-existing', cosine: 0.9 }]],
+    dedupMatchRow: pendingMatchRow(),
+    promoteResult: { id: 'rule-existing' },
+  });
+  const summary = await runRulesCaptureSweepTick(client, {
+    maxThreads: 1,
+    complete: okComplete(CANDIDATES_JSON),
+    embed: okEmbed,
+  });
+  assertEquals(summary.promoted, 1);
+  assertEquals(summary.dedupSkipped, 0);
+  assertEquals(summary.candidates, 0);
+  // No new rule row: the match IS the rule.
+  assertEquals(inserts.filter((i) => i.table === 'rules').length, 0);
+
+  const up = updates.find((u) => u.table === 'rules');
+  assert(up);
+  assertEquals(up.payload, { status: 'active' });
+  // The update is guarded on status='pending': a human verdict landing
+  // between the read and the write outranks the re-mint.
+  assert(up.eqs.some(([col, val]) => col === 'status' && val === 'pending'));
+
+  const change = inserts.find((i) => i.table === 'rules_changelog');
+  assert(change);
+  assertEquals(change.payload.kind, 'update');
+  assert(String(change.payload.message).startsWith('Auto-promoted: re-mined from'));
+  assert(String(change.payload.message).length <= 200);
+  // A promotion stamps known size on BOTH sides (zero delta).
+  assertEquals(change.payload.chars_before, change.payload.chars_after);
+});
+
+Deno.test('a dedup hit on an active, declined, pinned, or contradicted row skips exactly as before', async () => {
+  const cases = [
+    pendingMatchRow({ status: 'active' }),
+    pendingMatchRow({ status: 'declined' }),
+    pendingMatchRow({ judged_attempts: 8 }),
+    pendingMatchRow({ contradicted_count: 1 }),
+  ];
+  for (const dedupMatchRow of cases) {
+    const { client, inserts, updates } = fakeClient({
+      claimQueue: [claimRow()],
+      transcriptRows: [transcriptRow()],
+      nearestQueue: [[{ id: 'rule-existing', cosine: 0.9 }]],
+      dedupMatchRow,
+    });
+    const summary = await runRulesCaptureSweepTick(client, {
+      maxThreads: 1,
+      complete: okComplete(CANDIDATES_JSON),
+      embed: okEmbed,
+    });
+    assertEquals(summary.promoted, 0, JSON.stringify(dedupMatchRow));
+    assertEquals(summary.dedupSkipped, 1, JSON.stringify(dedupMatchRow));
+    assertEquals(updates.length, 0, JSON.stringify(dedupMatchRow));
+    assertEquals(
+      inserts.filter((i) => i.table === 'rules_changelog').length,
+      0,
+      JSON.stringify(dedupMatchRow),
+    );
+  }
+});
+
+Deno.test('a vanished dedup match (deleted between lookup and read) skips', async () => {
+  const { client } = fakeClient({
+    claimQueue: [claimRow()],
+    transcriptRows: [transcriptRow()],
+    nearestQueue: [[{ id: 'rule-existing', cosine: 0.9 }]],
+    dedupMatchRow: null,
+  });
+  const summary = await runRulesCaptureSweepTick(client, {
+    maxThreads: 1,
+    complete: okComplete(CANDIDATES_JSON),
+    embed: okEmbed,
+  });
+  assertEquals(summary.dedupSkipped, 1);
+  assertEquals(summary.promoted, 0);
+});
+
+Deno.test('a promote update that matched nothing (human verdict mid-flight) skips without inserting', async () => {
+  const { client, inserts } = fakeClient({
+    claimQueue: [claimRow()],
+    transcriptRows: [transcriptRow()],
+    nearestQueue: [[{ id: 'rule-existing', cosine: 0.9 }]],
+    dedupMatchRow: pendingMatchRow(),
+    promoteResult: null,
+  });
+  const summary = await runRulesCaptureSweepTick(client, {
+    maxThreads: 1,
+    complete: okComplete(CANDIDATES_JSON),
+    embed: okEmbed,
+  });
+  assertEquals(summary.dedupSkipped, 1);
+  assertEquals(summary.promoted, 0);
+  assertEquals(inserts.filter((i) => i.table === 'rules').length, 0);
 });

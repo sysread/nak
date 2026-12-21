@@ -72,7 +72,9 @@ export const rulesSchema = {
     'the same steer twice in one conversation. Some rules were ' +
     'mined from settled conversations and sit pending review; you ' +
     'cannot approve or decline a pending candidate yourself - that ' +
-    'is the user\'s Rules drawer action.',
+    'is the user\'s Rules drawer action. Nak\'s own evidence judge ' +
+    'may also activate or remove mined candidates on their judged ' +
+    'history; you cannot force either outcome.',
   shortDescription: 'read and maintain behavior rules',
   formatArgs: formatRulesArgs,
   parameters: {

@@ -1566,6 +1566,13 @@ to fold in.
   (samskara-fire.test.ts) pins the embed-reuse semantics. The rules
   fire adds one cheap RPC to the pregame race; the samskara bundle's
   timing, cohort bookkeeping, and splice position are unchanged.
+  REVERSE READ (rules' judging worker): the rules judge is the first
+  non-samskara reader of `samskara_substrate` - it retrieves
+  historical exchanges by centered cosine against rule situations
+  (the RULES mean, not the substrate mean) to judge pending rule
+  candidates. Read-only; no substrate means no candidates and rows
+  stay pending (never activated), so samskara's own write paths are
+  unaffected.
 
 - **Chat** - two seams. The compound + fire reads happen
   server-side: `runServerPriming`'s think chain

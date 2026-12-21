@@ -14,13 +14,17 @@
 // order - lives in the claim_next_thread_for_rules_capture RPC; this
 // module only mines what the claim hands it.
 //
-// Trust model: the worker NEVER activates a rule. Candidates insert
-// with status='pending' and the user approves or declines them from
-// the Rules drawer (docs/dev/plans/rules-capture-plan.md, D2/D4). The
-// dedup is the SHARED bar (RULES_NEAR_DUP_COSINE via
-// rules_nearest_by_statement): a candidate whose situation matches an
-// existing rule - active, pending, or declined - is skipped, which is
-// also what makes a declined verdict permanent.
+// Trust model: the worker never ACTIVATES a candidate directly -
+// candidates insert with status='pending' and land in the judging
+// worker's queue (agents/rules_judgment.ts). The one autonomous
+// status change it makes is the D3 re-mint promote: a dedup hit on a
+// PENDING row is a second independent earning of the same preference,
+// so the branch promotes it (unpinned and uncontradicted only - the
+// miner must not override the judge). The dedup is the SHARED bar
+// (RULES_NEAR_DUP_COSINE via rules_nearest_by_statement): a candidate
+// whose situation matches an existing rule - active, pending, or
+// declined - is skipped, which is also what makes a declined verdict
+// permanent.
 //
 // Normalization: the prompt demands written rule-statement style -
 // correct spelling, capitalization, punctuation, never the user's
@@ -54,6 +58,7 @@ import {
   RULES_NEAR_DUP_COSINE,
 } from '../../_shared/rules-limits.ts';
 import { RULES_CAPTURE_MODEL } from '../../_shared/agent-models.ts';
+import { ATTEMPT_BUDGET } from './rules_judgment.ts';
 
 // Claim TTL. One pass is one fetch plus one completion - minutes - so
 // the digest's ten minutes of headroom covers a slow completion
@@ -124,6 +129,8 @@ export interface RulesCaptureSweepSummary {
   candidates: number;
   /** Candidates skipped by the dedup (a matching rule already exists). */
   dedupSkipped: number;
+  /** Pending matches promoted by the re-mint (the D3 branch). */
+  promoted: number;
   claimLost: number;
   /** Failures released for a retry (below the cap). */
   released: number;
@@ -201,6 +208,7 @@ export async function runRulesCaptureSweepTick(
     empty: 0,
     candidates: 0,
     dedupSkipped: 0,
+    promoted: 0,
     claimLost: 0,
     released: 0,
     skipped: 0,
@@ -325,7 +333,17 @@ export async function runRulesCaptureSweepTick(
         if (nearErr) throw new Error(`dedup lookup failed: ${nearErr.message}`);
         const rows = (nearRows ?? []) as Array<{ id: string; cosine: number }>;
         if (rows.length > 0 && rows[0].cosine >= RULES_NEAR_DUP_COSINE) {
-          dedupSkipped += 1;
+          // A hit on a PENDING row is a second independent earning of
+          // the same preference - promote it (D3). Active, declined,
+          // pinned, or contradicted matches skip exactly as before.
+          const promotedNow = await promotePendingDedupHit(
+            adminClient,
+            userId,
+            rows[0].id,
+            titleTag,
+          );
+          if (promotedNow) summary.promoted += 1;
+          else dedupSkipped += 1;
           continue;
         }
 
@@ -433,4 +451,81 @@ export async function runRulesCaptureSweepTick(
     }
   }
   return summary;
+}
+
+/**
+ * The D3 re-mint promote: the dedup hit a PENDING rule. Two settled
+ * conversations each passed the mining grounding bar for the same
+ * preference, so the candidate activates (the chat-save promote's
+ * trust semantics, with mining replacing the live statement as the
+ * corroborating evidence). The judge's own gate requires zero
+ * contradictions and an unspent budget - a re-mint arriving after a
+ * pin or a contradicted fold carries no new exculpatory evidence, so
+ * the miner must not override the judge. Returns whether the promote
+ * landed; everything else reads as a plain dedup skip.
+ */
+async function promotePendingDedupHit(
+  adminClient: SupabaseClient,
+  userId: string,
+  ruleId: string,
+  titleTag: string,
+): Promise<boolean> {
+  const { data, error } = await adminClient
+    .from('rules')
+    .select('id, status, judged_attempts, contradicted_count, statement')
+    .eq('id', ruleId)
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (error) throw new Error(`dedup match read failed: ${error.message}`);
+  const row = data as {
+    id: string;
+    status: string;
+    judged_attempts: number;
+    contradicted_count: number;
+    statement: string;
+  } | null;
+  if (
+    !row ||
+    row.status !== 'pending' ||
+    row.judged_attempts >= ATTEMPT_BUDGET ||
+    row.contradicted_count !== 0
+  ) {
+    return false;
+  }
+  // The UPDATE re-guards on status='pending': a human verdict landing
+  // between the read and the write outranks the re-mint (the drawer's
+  // decline absorbs the race).
+  const { data: promoted, error: upErr } = await adminClient
+    .from('rules')
+    .update({ status: 'active' })
+    .eq('id', ruleId)
+    .eq('user_id', userId)
+    .eq('status', 'pending')
+    .select('id')
+    .maybeSingle();
+  if (upErr) throw new Error(`candidate promote failed: ${upErr.message}`);
+  if (!promoted) return false;
+  // Best-effort changelog row (the insert path's contract): the
+  // promote already landed, so a failed audit insert is logged, never
+  // re-thrown.
+  try {
+    const { error: changeErr } = await adminClient.from('rules_changelog').insert({
+      user_id: userId,
+      rule_id: ruleId,
+      kind: 'update',
+      statement_at_change: row.statement,
+      message: `Auto-promoted: re-mined from ${titleTag}`.slice(
+        0,
+        MAX_RULE_CHANGELOG_MESSAGE_CHARS,
+      ),
+      // A promotion changes service status, not text: the candidate's
+      // length stamps both sides (known size, zero delta).
+      chars_before: row.statement.length,
+      chars_after: row.statement.length,
+    });
+    if (changeErr) throw new Error(changeErr.message);
+  } catch (err) {
+    console.warn(`rules-capture promote changelog insert failed:`, err);
+  }
+  return true;
 }

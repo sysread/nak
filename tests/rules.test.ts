@@ -9,6 +9,8 @@
  * framework would re-use this module untouched.
  */
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   MAX_RULE_CHANGELOG_MESSAGE_CHARS,
   MAX_RULE_RATIONALE_CHARS,
@@ -26,6 +28,7 @@ import {
   type RulesOpenState,
   type RulesPanelMode,
   actionLabel,
+  candidateReviewMessage,
   confidenceChipLabel,
   confidenceTooltip,
   createChangelogMessage,
@@ -452,5 +455,47 @@ describe('rulesSizeDelta', () => {
     expect(rulesSizeDelta(entry(2000, 2200))?.significant).toBe(false);
     expect(rulesSizeDelta(entry(2000, 4000))?.significant).toBe(true);
     expect(rulesSizeDelta(entry(6000, 2000))?.significant).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------
+// The decline veto on active rows (D6)
+// ---------------------------------------------------------------
+
+describe('candidateReviewMessage', () => {
+  it('approve keeps the promotion copy', () => {
+    expect(candidateReviewMessage('active')).toBe('Approved pending candidate');
+  });
+
+  it('a decline names the row\'s prior state: pending candidate vs active rule', () => {
+    expect(candidateReviewMessage('declined', 'pending')).toBe('Declined pending candidate');
+    expect(candidateReviewMessage('declined', 'active')).toBe('Declined active rule - permanent veto');
+  });
+
+  it('defaults to the pending shape (every pre-existing caller reviewed a candidate)', () => {
+    expect(candidateReviewMessage('declined')).toBe('Declined pending candidate');
+  });
+});
+
+describe('decline-on-active affordance (the drawer veto)', () => {
+  // Structural pin (the samskara-dormancy pattern): the Svelte card
+  // wires reviewCandidate directly, so the affordance lives in the
+  // template's gating. Pending keeps its banner (approve + decline);
+  // active rows gain a Decline action of their own.
+  const svelte = readFileSync(join(process.cwd(), 'src', 'screens', 'Rules.svelte'), 'utf8');
+
+  it('active rows carry a Decline action wired to reviewCandidate', () => {
+    const m = svelte.match(/\{#if r\.status === 'active'\}[\s\S]*?reviewCandidate\(r, 'declined'\)/);
+    expect(m, 'no decline affordance gated on active rows').not.toBeNull();
+  });
+
+  it('approve stays pending-only (it is a no-op on active)', () => {
+    const approveCount = (svelte.match(/reviewCandidate\(r, 'active'\)/g) ?? []).length;
+    expect(approveCount).toBe(1); // the pending banner only
+  });
+
+  it('the veto copy names permanence (the twin-suppression contract)', () => {
+    const m = svelte.match(/\{#if r\.status === 'active'\}[\s\S]*?reviewCandidate\(r, 'declined'\)/);
+    expect(m![0]).toMatch(/permanent/i);
   });
 });

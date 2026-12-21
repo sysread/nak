@@ -18506,6 +18506,20 @@ create table if not exists public.rules (
     check (status in ('active', 'pending', 'declined')),
   last_author text not null default 'user'
     check (last_author in ('user', 'assistant')),
+  -- Judgment evidence counters for the autonomous-promotion worker
+  -- (docs/dev/plans/rules-autonomous-promotion-plan.md, D2). Separate
+  -- from confirm_count/disconfirm_count on purpose: those are the
+  -- HUMAN's explicit signals and the confidence tooltip's contract
+  -- says confidence moves only through them - judge evidence must not
+  -- silently rewrite what the UI presents as human signals.
+  -- judged_attempts advances by every judged exchange; the fold's pin
+  -- forces it to the budget so a spent row leaves the claim queue.
+  judged_attempts int not null default 0,
+  grounded_count int not null default 0,
+  contradicted_count int not null default 0,
+  -- The judging worker's claim pair (the embedding-claim pattern).
+  judgment_claim_holder text,
+  judgment_claim_expires timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -18516,6 +18530,15 @@ create table if not exists public.rules (
 alter table public.rules
   add column if not exists status text not null default 'active'
     check (status in ('active', 'pending', 'declined'));
+
+-- The judgment worker's columns carry the same way (the counters and
+-- claim pair post-date the capture worker).
+alter table public.rules
+  add column if not exists judged_attempts int not null default 0,
+  add column if not exists grounded_count int not null default 0,
+  add column if not exists contradicted_count int not null default 0,
+  add column if not exists judgment_claim_holder text,
+  add column if not exists judgment_claim_expires timestamptz;
 
 -- Browse list + changelog paging (most-recent first, range scan).
 create index if not exists rules_user_created_idx
@@ -19202,6 +19225,327 @@ update public.rules_changelog c
   from latest
  where c.id = latest.id
    and c.chars_after is null;
+
+-- Rules judgment worker -------------------------------------------------
+--
+-- The autonomous triage of pending candidates
+-- (docs/dev/plans/rules-autonomous-promotion-plan.md, D2): a judging
+-- worker rides the hourly rules-capture route, retrieves the
+-- historical exchanges that would have fired a pending rule (the
+-- samskara evidence-backfill's exact trick, pointed at rules), judges
+-- each exchange in its own completion, and folds the verdicts -
+-- ACTIVATE on grounded evidence, hard-DELETE on contradiction, PIN on
+-- anything thinner. The trust model: the MACHINE's verdicts are
+-- evidence-weighted and retractable; the HUMAN's (drawer
+-- approve/decline) are authoritative and permanent - every fold is
+-- guarded so a human write landing mid-judgment voids the machine's.
+--
+-- Knobs (Jeff-confirmed 2026-12-21; the worker's named constants must
+-- stay identical - tests/rules-judgment-schema.test.ts pins the
+-- parity): MIN_GROUNDED = 2 (activation needs two grounded exchanges,
+-- zero contradictions), the delete floor = 2 contradicted with zero
+-- grounded, ATTEMPT_BUDGET = 8 (the pin), MIN_AGE_HOURS = 48 (a rule
+-- younger than 48h is never claimable - the human drawer gets a
+-- two-day first crack, and unsettled history judges as noise; the
+-- samskara donor's <48h exclusion), the reaper's grace = 30 days.
+
+-- The judging worker's claim: the OLDEST pending rule eligible for
+-- autonomous judgment. Eligibility is the trust model made literal -
+-- status pending (quarantine; the machine never touches active or
+-- declined rows), last_author 'assistant' (a panel edit hands the row
+-- to permanent human review), unpinned (the budget), embedded
+-- (retrieval needs the vector; capture rows ship without one until
+-- the backfill lands - self-resolving within minutes), aged past
+-- MIN_AGE_HOURS, and a free/expired claim. security definer +
+-- service-role only (the claim_next_pending_rule pattern; the cron
+-- worker has no user session).
+drop function if exists public.rules_claim_next_pending_judgment(text, int, int);
+create or replace function public.rules_claim_next_pending_judgment(
+  p_holder_id text,
+  p_ttl_seconds int,
+  p_budget int default 8
+) returns table (id uuid, user_id uuid, statement text, situation text, rationale text, judged_attempts int)
+language sql security definer
+set search_path = public as $$
+  with candidate as (
+    select r.id
+      from public.rules r
+     where r.status = 'pending'
+       and r.last_author = 'assistant'
+       and r.judged_attempts < p_budget
+       and r.embedding is not null
+       and r.created_at < now() - interval '48 hours'
+       and (r.judgment_claim_expires is null
+            or r.judgment_claim_expires < now())
+     order by r.created_at asc
+     limit 1
+     for update skip locked
+  )
+  update public.rules r
+     set judgment_claim_holder = p_holder_id,
+         judgment_claim_expires = now() + make_interval(secs => p_ttl_seconds)
+    from candidate c
+   where r.id = c.id
+  returning r.id, r.user_id, r.statement, r.situation, r.rationale, r.judged_attempts;
+$$;
+
+-- Retrieval: the historical exchanges that would have fired the rule.
+-- The samskara_backfill_candidates shape pointed at rules: the rule's
+-- situation embedding against samskara_substrate.query_embedding,
+-- BOTH sides centered by _rules_centering_mean - the rules fire's own
+-- space, so "would have fired" is the live fire's exact predicate.
+-- Exclusions carried from the donor: rounds younger than 48h
+-- (unsettled), threads with a single user message (junk-data gate),
+-- rounds whose user message is gone (unsliceable). Exclusions NOT
+-- carried: the birthplace exclusion (rules carry no thread
+-- provenance - the earning exchange may appear in the pool; a user
+-- correction is GROUNDING evidence, so that only helps) and the
+-- already-judged-pairs ledger exclusion (rules keeps no verdict
+-- ledger - the fold is one atomic RPC, so a retry after a crash
+-- re-judges; see the plan's no-ledger rationale). security invoker +
+-- the b-strict p_user_id overload (the rules_fire_top_k shape).
+drop function if exists public.rules_judgment_candidates(uuid, int, uuid, real);
+create or replace function public.rules_judgment_candidates(
+  p_rule_id uuid,
+  p_k int,
+  p_user_id uuid default null,
+  p_floor real default 0.05
+) returns table (thread_id uuid, user_message_id uuid, assistant_message_id uuid, cosine real)
+language sql stable security invoker as $$
+  with v_mean as (
+    select public._rules_centering_mean(coalesce(p_user_id, auth.uid())) as v
+  )
+  select sub.thread_id,
+         sub.user_message_id,
+         sub.assistant_message_id,
+         (1 - ((sub.query_embedding - m.v) <=> (ru.embedding - m.v)))::real as cosine
+    from public.rules ru
+    cross join v_mean m
+    join public.samskara_substrate sub
+      on sub.user_id = ru.user_id
+     and sub.query_embedding is not null
+   where ru.id = p_rule_id
+     and ru.user_id = coalesce(p_user_id, auth.uid())
+     and (1 - ((sub.query_embedding - m.v) <=> (ru.embedding - m.v)))::real >= p_floor
+     and exists (
+       select 1 from public.messages msg
+        where msg.id = sub.user_message_id
+          and length(btrim(msg.content)) > 0
+     )
+     and (select count(*) from public.messages m2
+           where m2.thread_id = sub.thread_id and m2.role = 'user') >= 2
+     and sub.created_at < now() - interval '48 hours'
+   order by cosine desc
+   limit p_k
+$$;
+
+-- Pool-state discriminator for the worker's empty-fetch protocol (the
+-- samskara_backfill_pool_state shape): distinguishes the two empty
+-- candidate fetches the candidates RPC cannot separate.
+--   rounds_total = 0     -> no judging-age rounds exist at all (no
+--                           substrate, all rounds too young, or their
+--                           user messages gone): TRUE EXHAUSTION - the
+--                           worker folds with p_pool_exhausted, which
+--                           pins. Unlike the donor, the age gate STAYS
+--                           in this count: the donor reads young rounds
+--                           as "history is coming, wait"; rules pins
+--                           instead - the 30-day reaper covers it, and
+--                           a re-mint can resurrect the preference.
+--   rounds_total > 0 and
+--   rounds_embedded = 0  -> embedding lag: judging-age rounds exist
+--                           but the embed backfill has not drained
+--                           them yet - the worker WAITs (releases the
+--                           claim, no attempts advanced).
+--   rounds_embedded > 0 with an empty fetch -> everything is below
+--                           the 0.05 floor: TRUE EXHAUSTION.
+drop function if exists public.rules_judgment_pool_state(uuid);
+create or replace function public.rules_judgment_pool_state(
+  p_user_id uuid default null
+) returns table (rounds_total int, rounds_embedded int)
+language sql stable security invoker as $$
+  select
+    (select count(*) from public.samskara_substrate sub
+      where sub.user_id = coalesce(p_user_id, auth.uid())
+        and exists (
+          select 1 from public.messages msg
+           where msg.id = sub.user_message_id
+             and length(btrim(msg.content)) > 0
+        )
+        and (select count(*) from public.messages m2
+              where m2.thread_id = sub.thread_id and m2.role = 'user') >= 2
+        and sub.created_at < now() - interval '48 hours')::int,
+    (select count(*) from public.samskara_substrate sub
+      where sub.user_id = coalesce(p_user_id, auth.uid())
+        and sub.query_embedding is not null
+        and exists (
+          select 1 from public.messages msg
+           where msg.id = sub.user_message_id
+             and length(btrim(msg.content)) > 0
+        )
+        and (select count(*) from public.messages m2
+              where m2.thread_id = sub.thread_id and m2.role = 'user') >= 2
+        and sub.created_at < now() - interval '48 hours')::int
+$$;
+
+-- The fold: one claim-guarded UPDATE adding the verdict counts and
+-- releasing the claim, with the activation/deletion gate evaluated
+-- ATOMICALLY inside (the samskara_apply_backfill shape). The fold is
+-- VOID unless the row is still pending AND still assistant-authored:
+-- a human verdict (drawer approve/decline) or a panel edit landing
+-- between claim and fold outranks the machine, and the voided row
+-- stays exactly where the human left it - for a panel edit that is
+-- permanent human-review exile (only the drawer disposes it). The
+-- other void cause is a dead worker's claim expiring, which the next
+-- claim simply retries; the UPDATE need not distinguish the two.
+--
+-- The gate (pool exhausted OR the budget spent):
+--   grounded >= 2 AND contradicted = 0 -> ACTIVATE + changelog row.
+--   contradicted >= 2 AND grounded = 0 -> hard DELETE + changelog row.
+--     A machine death is a DELETE, not 'declined': a machine's "this
+--     preference is wrong" is weaker evidence than a human's, and a
+--     declined row permanently poisons the dedup - a deleted row
+--     leaves the corpus and a re-mine re-judges fresh.
+--   anything else                      -> PIN: attempts forced to the
+--     budget so the row leaves the claim queue; the never-evidenced
+--     reaper collects it after the grace.
+-- The changelog rows are written INSIDE this RPC, atomic with the
+-- fold - a worker-side insert would lose the audit row to a crash
+-- between gate and insert. The activation stamps the statement length
+-- on BOTH sides (the promotion-stamp contract); the delete snapshots
+-- the statement with rule_id null (the deleteOp shape).
+drop function if exists public.rules_apply_judgment(uuid, text, int, int, int, boolean);
+create or replace function public.rules_apply_judgment(
+  p_rule_id uuid,
+  p_holder_id text,
+  p_grounded int,
+  p_contradicted int,
+  p_not_engaged int,
+  p_pool_exhausted boolean default false
+) returns text
+language plpgsql security definer
+set search_path = public as $$
+declare
+  affected int;
+  v_attempts int;
+  v_exhausted boolean;
+  v_grounded int;
+  v_contradicted int;
+begin
+  update public.rules r
+     set grounded_count = r.grounded_count + p_grounded,
+         contradicted_count = r.contradicted_count + p_contradicted,
+         judged_attempts = r.judged_attempts + p_grounded + p_contradicted + p_not_engaged,
+         judgment_claim_holder = null,
+         judgment_claim_expires = null
+   where r.id = p_rule_id
+     and r.status = 'pending'
+     and r.last_author = 'assistant'
+     and r.judgment_claim_holder = p_holder_id
+     and r.judgment_claim_expires > now()
+  returning r.judged_attempts into v_attempts;
+  get diagnostics affected = row_count;
+  if affected = 0 then
+    return 'void';
+  end if;
+
+  -- The 8 here, the claim RPC's p_budget default, and the worker's
+  -- ATTEMPT_BUDGET must stay identical (the parity test pins them).
+  v_exhausted := p_pool_exhausted or v_attempts >= 8;
+  if not v_exhausted then
+    return 'folded';
+  end if;
+
+  v_grounded := p_grounded;
+  v_contradicted := p_contradicted;
+
+  if v_grounded >= 2 and v_contradicted = 0 then
+    update public.rules
+       set status = 'active'
+     where id = p_rule_id;
+    insert into public.rules_changelog (user_id, rule_id, kind, statement_at_change, message, chars_before, chars_after)
+    select user_id, id, 'update', statement,
+           format('Auto-promoted: grounded in %s judged exchanges', v_grounded),
+           length(statement), length(statement)
+      from public.rules where id = p_rule_id;
+    return 'activated';
+  elsif v_contradicted >= 2 and v_grounded = 0 then
+    insert into public.rules_changelog (user_id, rule_id, kind, statement_at_change, message, chars_before, chars_after)
+    select user_id, null::uuid, 'delete', statement,
+           format('Auto-deleted: contradicted in %s judged exchanges', v_contradicted),
+           length(statement), 0
+      from public.rules where id = p_rule_id;
+    delete from public.rules where id = p_rule_id;
+    return 'deleted';
+  else
+    update public.rules
+       set judged_attempts = 8
+     where id = p_rule_id;
+    return 'pinned';
+  end if;
+end $$;
+
+-- The never-evidenced reaper: collect pinned pending rows whose grace
+-- expired. The 30-day grace exists for one thing - time for a human
+-- to approve the row from the drawer if they ever look. ALL pinned
+-- pending rows are collected (a thin or mixed pin is unclaimable,
+-- unpromotable, and would otherwise sit pending forever, counting in
+-- the centering mean and filling the drawer), but ONLY
+-- assistant-authored ones: a panel edit exiles the row to human
+-- review, and the machine never disposes a row the human last wrote.
+-- The free-claim filter (plus the row lock) means a row mid-judgment
+-- is never collected. Each delete lands a snapshot changelog row
+-- inside the same pass (kind 'delete', rule_id null).
+drop function if exists public.rules_reap_never_evidenced();
+create or replace function public.rules_reap_never_evidenced()
+returns int
+language plpgsql security definer
+set search_path = public as $$
+declare
+  affected int := 0;
+  r record;
+  v_grace_days constant int := 30;
+begin
+  for r in
+    select id, user_id, statement
+      from public.rules
+     where status = 'pending'
+       and last_author = 'assistant'
+       and judged_attempts >= 8
+       and (judgment_claim_expires is null
+            or judgment_claim_expires < now())
+       and created_at < now() - make_interval(days => v_grace_days)
+     for update skip locked
+  loop
+    insert into public.rules_changelog (user_id, rule_id, kind, statement_at_change, message, chars_before, chars_after)
+      values (r.user_id, null::uuid, 'delete', r.statement,
+              'Never evidenced: reaped after 30 days pending',
+              length(r.statement), 0);
+    delete from public.rules where id = r.id;
+    affected := affected + 1;
+  end loop;
+  return affected;
+end $$;
+
+revoke all on function public.rules_claim_next_pending_judgment(text, int, int)
+  from public, anon, authenticated;
+revoke all on function public.rules_judgment_candidates(uuid, int, uuid, real)
+  from public, anon, authenticated;
+revoke all on function public.rules_judgment_pool_state(uuid)
+  from public, anon, authenticated;
+revoke all on function public.rules_apply_judgment(uuid, text, int, int, int, boolean)
+  from public, anon, authenticated;
+revoke all on function public.rules_reap_never_evidenced()
+  from public, anon, authenticated;
+grant execute on function public.rules_claim_next_pending_judgment(text, int, int)
+  to service_role;
+grant execute on function public.rules_judgment_candidates(uuid, int, uuid, real)
+  to service_role;
+grant execute on function public.rules_judgment_pool_state(uuid)
+  to service_role;
+grant execute on function public.rules_apply_judgment(uuid, text, int, int, int, boolean)
+  to service_role;
+grant execute on function public.rules_reap_never_evidenced()
+  to service_role;
 
 -- feedback_reports -------------------------------------------------------
 --
