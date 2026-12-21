@@ -117,3 +117,8 @@ scripts/seed-backup-test.mjs
 
 # Scratch-staged QA config (public/ is served by Vite; staged before browser QA runs)
 public/nak-qa-config.json
+
+# QA tool debris (playwright accessibility-tree snapshots) must never
+# ride a git add -A into a commit again - the legit yaml lives in
+# .github/workflows/ and mise.toml.
+/*.yml
