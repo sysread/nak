@@ -13,7 +13,10 @@ click-anywhere-to-collapse affordance on expanded panel bodies -
 `clickShouldCollapse` (`src/lib/ui/collapse-click.ts`) - which is
 shared between the reasoning block quote and the ActivityCard's
 tool-call detail panels (`ActivityCard.svelte`), so steps 8-10
-exercise both.
+exercise both. The ActivityCard's body collapse is the card variant
+`clickShouldCollapseCard` (same module): clicks inside the
+self-collapsing reasoning disclosure collapse the disclosure's own
+row, never the card.
 
 ## Preconditions
 
@@ -107,7 +110,9 @@ exercise both.
   round's reasoning is not lost - tapping the card's summary
   expands it, with the reasoning behind its own collapsed
   "Reasoning" row at the top of the body; one more tap opens the
-  block-quote. Both the
+  block-quote. Tapping a tool row expands THAT row without
+  disturbing the reasoning row, and tapping the reasoning text
+  collapses the row while the card stays open. Both the
   mid-thought-click repeat and the no-click run deliver collapsed:
   no automation re-opens the card after delivery. (Formerly the
   round-handoff pin delivered the tool card's panel OPEN - retired
@@ -127,3 +132,4 @@ None - sends are normal turns; delete the test thread if desired.
 | 2026-10-13 | local dev stack, http://[::1]:5173, GLM 5.3 Flash | (working tree, tool-round handoff) | PASS with 1 fix | step 11 executed 5x live (Trondheim/Oslo/Lisbon/Stockholm/Bergen + Helsinki/Trondheim variants). Open handoff verified: tool card delivered panel-open with frozen pills, collapsed by the next round's first delta; user-collapse and auto-collapse-before-boundary both deliver collapsed; reasoning-less rounds deliver no panel; cold reopen renders all collapsed, no errors. First two runs exposed a real bug in the first cut: binding the map entry directly threw props_invalid_value when a tool round had no entry (undefined into a fallback bindable) - the reactive flush died and no further cards rendered. Fixed with the two-function bind form (get/set). No panels >1 open at a time at any sample. |
 | 2026-12-16 | local stack, worktree Vite :5174, GLM 5.3 Flash | activity-card-build bfd17752 | P (10a, 10c-guard, 10d-guard, 11 delivered-half; 8 covered incidentally) | Activity-card prototype run (the round-handoff retirement changes step 11's expected - updated above). 10a: view:json flip works inside the expanded card without collapsing it. 10c-guard variant: drag-selection over the card's reasoning body left the card open. 10d-guard variant: plain click on the reasoning body collapsed the CARD (not just the row). 11 delivered-half: every tool round delivered as a COLLAPSED one-line ActivityCard (spinner + activity sentence + ticking ms pill while dispatching; ✓ + count phrase + frozen pill after); reasoning folded inside, one tap away; no automation re-opened it. Live-panel steps (1-5, 9) not re-run this pass - that wiring is untouched by the branch and the 2026-10-13 pass stands. Live summary captured on desktop only; mobile (390px) verified collapsed + expanded layouts by screenshot. |
 | 2026-12-20 | local stack (worktree dev-start), Vite :5173, GLM 5.3 Flash | activity-card-ux 231d154e | P (10d-variant, 11 delivered-half, + report 0c217922 arms) | Activity-card UX change: tool round (web_search ×2 + memory_search, 205-char trace) delivered collapsed; summary reads "✓ thought, web_search ×2, memory_search" with the ms pill - thought entry leads, count elided at 1, ×2 on the repeat. Expand: "Reasoning" row collapsed BY DEFAULT (▸); tap opens the block-quote trace (▾); a body click collapses it back and closes the card (the tool-detail body-click contract, 10d-variant). Cold reload: same shapes with the pill dropped (timing not persisted). Light+soft, dark+soft, dark+terminal arms screenshotted, all legible. Live-summary half (spinner + ticking sentence) not re-driven - the live phrase path is untouched by the change and the 2026-12-16 row stands. |
+| 2026-12-20 | local stack (worktree dev-start), Vite :5173, GLM 5.3 Flash | reasoning-tap-fix (see commit) | P (11 tap-sequence arms, live + settled) | Report 0c217922 reopen (tap flash on the combined card). Fix verified live on a fresh turn (round 0 thought 615 chars + web_search ×2 + memory_search): card delivered collapsed, expanded mid-turn; reasoning-row tap opens the block-quote; tapping the reasoning TEXT collapses the ROW with the CARD STAYING OPEN (the fix - previously this click also collapsed the card, racing the row state and reading as a flash with nothing expanding); tool-row tap expands THAT row without disturbing the reasoning; a plain body click still collapses the card. MutationObserver caught a single block-quote MOUNT and no unmount pair - no flash at any step. Same sequence re-verified on the settled card; unit coverage in tests/collapse-click.test.ts pins the disclosure exemption (reasoning button / reasoning body / tool row / plain body / drag-selection). Theme arms not re-run - the tap flow is theme-independent and the 2026-12-20 pass covered them. Stack stopped, ports verified free. |

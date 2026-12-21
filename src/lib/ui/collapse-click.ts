@@ -36,3 +36,32 @@ export function clickShouldCollapse(
   }
   return true;
 }
+
+/**
+ * Selector for a panel that owns the clicks inside it and must be
+ * exempt from any enclosing card's collapse-on-click. The
+ * ActivityCard's reasoning disclosure is the one member today: its
+ * button tap EXPANDS the row and its body tap collapses the row -
+ * a card-level collapse firing on that same click races the row's
+ * state change and reads as a flash where the tap landed, then
+ * nothing expands (report 0c217922, reopened).
+ */
+const SELF_COLLAPSING_PANEL = '.activity-reasoning';
+
+/**
+ * The ActivityCard body's variant of the guard: the generic rules
+ * above, plus exemption for clicks that landed inside a
+ * self-collapsing panel - that panel's own handler owns the click,
+ * and the card stays open underneath it. Plain clicks elsewhere in
+ * the body still collapse the card.
+ */
+export function clickShouldCollapseCard(
+  target: EventTarget | null,
+  selection: Pick<Selection, 'isCollapsed'> | null
+): boolean {
+  if (!clickShouldCollapse(target, selection)) return false;
+  if (target instanceof Element && target.closest(SELF_COLLAPSING_PANEL) !== null) {
+    return false;
+  }
+  return true;
+}

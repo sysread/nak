@@ -48,7 +48,7 @@
   import type { OpenAIToolCall } from '$lib/tools';
   import type { Message } from '$lib/supabase';
   import Markdown from './Markdown.svelte';
-  import { clickShouldCollapse } from '$lib/ui/collapse-click';
+  import { clickShouldCollapse, clickShouldCollapseCard } from '$lib/ui/collapse-click';
   import { safeSlide } from '$lib/ui/safe-slide';
   import {
     activityFor,
@@ -189,7 +189,7 @@
       title="Click to collapse"
       transition:safeSlide={{ duration: 220, easing: cubicOut }}
       onclick={(event) => {
-        if (!clickShouldCollapse(event.target, window.getSelection())) return;
+        if (!clickShouldCollapseCard(event.target, window.getSelection())) return;
         open = false;
       }}
     >
@@ -212,10 +212,16 @@
           </span>
         </button>
         {#if reasoningOpen}
-          <!-- Same body-click contract as the tool-call detail panels:
-               a plain click collapses the row, and the event bubbles
-               to the card body's own guard, which collapses the card -
-               drag-selections are left alone (clickShouldCollapse). -->
+          <!-- The disclosure is a self-collapsing panel: a plain click
+               collapses the ROW and nothing else. stopPropagation is
+               the disclosure boundary - the card body's collapse
+               handler must never see this click (a card collapse on
+               the same click races the row's state change and reads
+               as a flash, then nothing expands). The card body's
+               guard carries the same exemption as a second belt
+               (clickShouldCollapseCard) so a guard evolution can't
+               reintroduce the race. Drag-selections are left alone
+               (clickShouldCollapse). -->
           <!-- svelte-ignore a11y_click_events_have_key_events -->
           <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
           <blockquote
@@ -223,6 +229,7 @@
             title="Click to collapse"
             onclick={(event) => {
               if (clickShouldCollapse(event.target, window.getSelection())) {
+                event.stopPropagation();
                 reasoningOpen = false;
               }
             }}

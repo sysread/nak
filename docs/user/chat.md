@@ -137,7 +137,9 @@ small spinner, so a collapsed card still reads as alive. Tap the
 line to see the whole story: a "Reasoning" row holding the
 model's thinking for that step (tap it to read the thought), plus
 each tool call with its full details. Tap again (or click
-anywhere in the expanded body) to tuck it away.
+anywhere in the expanded body) to tuck it away - clicking the
+thinking text itself tucks only the thinking back in and keeps
+the card open.
 
 After the fact, every message that has saved reasoning shows a
 "Reasoning" header at the top of the bubble. Click

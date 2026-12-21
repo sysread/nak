@@ -438,12 +438,16 @@ is a "happening now" sentence, not a list).
 Expanding (tap the summary) reveals a collapsed-by-default
 "Reasoning" disclosure row at the top of the body (the card's
 per-call-row idiom: tap it to slide the reasoning block-quote
-open, tap the block-quote to collapse it back), then one row per
+open, tap the block-quote to collapse it back - the disclosure is
+self-collapsing, so a click inside it never also collapses the
+card), then one row per
 call: status glyph, tool name, duration or live-ticker pill.
-Clicking a row expands into a detail panel with the arguments
-and result. Clicking anywhere on the expanded body collapses the
-CARD again - guarded by `clickShouldCollapse`
-(`src/lib/ui/collapse-click.ts`)
+Clicking a row expands
+into a detail panel with the arguments and result. Clicking
+anywhere on the expanded body outside the reasoning disclosure
+collapses the CARD again - guarded by `clickShouldCollapseCard`
+(`src/lib/ui/collapse-click.ts`, the card variant of
+`clickShouldCollapse` with the disclosure exemption)
 so the per-row toggles, links, the view-mode toggle, and text
 drag-selections keep their own behavior. The summary button
 stays the accessible keyboard toggle; the body click is
