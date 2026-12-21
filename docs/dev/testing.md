@@ -20,13 +20,40 @@ each other:
 
 The vitest suite also carries **guardrail tests** that are not
 really unit tests: a postcss parse of every stylesheet, a
-markdownlint pass over the doc tree, and two scanners over
+markdownlint pass over the doc tree, two scanners over
 `supabase/schema.sql` - `tests/schema-dml-columns.test.ts` (every
 DML column reference names a column the table declares) and
 `tests/schema-grants.test.ts` (every table and view is created
-above the Data API grant block). They exist because their failure
+above the Data API grant block) - and `tests/repo-hygiene.test.ts`
+(a scanner over `git ls-files` and `git status`: QA debris -
+screenshots, playwright snapshots - never sits tracked in git or
+untracked at the repo root). They exist because their failure
 modes otherwise surface only at deploy time, at first runtime
-call, or as a silently-wrong render.
+call, as a silently-wrong render, or - for the debris - weeks
+later when a human finally notices.
+
+### The repo-hygiene guard
+
+`tests/repo-hygiene.test.ts` exists because QA sessions once
+committed 21 playwright snapshot yamls and 10 screenshots into
+main via `git add -A`, and they sat unnoticed for weeks (cleaned
+2026-12-21). It makes three checks, each failing with a message
+that names the fix:
+
+1. **Root allowlist** - every tracked file at the repo root must
+   appear in an explicit allowlist in the test. A new root file is
+   either allowed on purpose or deleted; a floor assertion keeps
+   the allowlist from being gutted into vacuity.
+2. **Debris patterns** - no tracked file may be a raster image
+   outside `docs/assets/`, a yaml outside `.github/`
+   (`pnpm-lock.yaml` excepted), a `step*`/`qa-*`/`snap-*`-style
+   basename at the root, or anything under `.playwright-mcp/` /
+   `dist/`.
+3. **Untracked at the root** (local runs only, skipped on CI - a
+   fresh checkout has no untracked files, so the assertion is
+   meaningful only on a working tree) - stray root files fail with
+   the parking instruction: `scratch/qa-artifacts` or
+   `tool-output/`, both gitignored.
 
 ## Files
 
@@ -38,6 +65,8 @@ call, or as a silently-wrong render.
   `src/`.
 - `tests/markdownlint.test.ts` - markdownlint over the tracked
   markdown.
+- `tests/repo-hygiene.test.ts` - the QA-debris guard (see "The
+  repo-hygiene guard" below).
 - `playwright.config.ts`, `e2e/` - the browser specs.
 - `.mise.toml` - the gate task graph (`check` and its parallel
   dependencies).

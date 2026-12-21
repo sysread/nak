@@ -122,3 +122,8 @@ public/nak-qa-config.json
 # ride a git add -A into a commit again - the legit yaml lives in
 # .github/workflows/ and mise.toml.
 /*.yml
+
+# Second debris parking spot named by the repo-hygiene guard
+# (tests/repo-hygiene.test.ts) - park files there or in scratch/,
+# never at the repo root.
+/tool-output/

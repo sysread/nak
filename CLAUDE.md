@@ -590,6 +590,11 @@ Results-log discipline: append, never overwrite; every row carries
 date, environment, and commit. Expectations marked **[hosted]**
 only count when run against the hosted project.
 
+QA screenshots and playwright snapshot yamls park in
+`scratch/qa-artifacts` or `tool-output/` (both gitignored), never
+the repo root - `tests/repo-hygiene.test.ts` fails the gate on
+either.
+
 See standing instructions at session start for branch names. In
 short: develop on the designated feature branch, push when done,
 **wait for the user to green-light the merge** before landing.
