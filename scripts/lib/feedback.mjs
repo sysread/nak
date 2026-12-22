@@ -453,16 +453,24 @@ export function buildDeskSeenSql(id) {
   );
 }
 
+/** The per-report latest-activity expression (aliased `r`): the
+ * epoch-able greatest of the report's own created_at, its replies',
+ * and its transitions'. Shared verbatim by the desk-seen unseen
+ * predicate (stamps + gates) and the ack refusal gate below, so the
+ * "what counts as news" answer cannot drift between them. */
+const REPORT_NEWS_GREATEST =
+  `greatest(` +
+  `r.created_at, ` +
+  `(select coalesce(max(cr.created_at), '-infinity'::timestamptz) from public.feedback_report_replies cr where cr.report_id = r.id), ` +
+  `(select coalesce(max(tr.created_at), '-infinity'::timestamptz) from public.feedback_status_transitions tr where tr.report_id = r.id)` +
+  `)`;
+
 /** The unseen-news predicate for one feedback_reports row (aliased
  * `r`): the report's latest activity is newer than its watermark.
  * Shared by the bulk stamp and both advance gates so the gate and
  * the stamp can never drift apart. */
 const DESK_SEEN_NEWS_PREDICATE =
-  `greatest(` +
-  `r.created_at, ` +
-  `(select coalesce(max(cr.created_at), '-infinity'::timestamptz) from public.feedback_report_replies cr where cr.report_id = r.id), ` +
-  `(select coalesce(max(tr.created_at), '-infinity'::timestamptz) from public.feedback_status_transitions tr where tr.report_id = r.id)` +
-  `) > coalesce(r.desk_seen_at, '-infinity'::timestamptz)`;
+  `${REPORT_NEWS_GREATEST} > coalesce(r.desk_seen_at, '-infinity'::timestamptz)`;
 
 /** The ack/arm stamp: the desk asserts it has seen the queue's news,
  * so every report whose latest activity - its own created_at, its
@@ -502,6 +510,79 @@ export function buildDeskSeenNewsGateSql() {
   return (
     `select r.id, r.user_id from public.feedback_reports r ` +
     `where ${DESK_SEEN_NEWS_PREDICATE};`
+  );
+}
+
+/** Column order for the ack refusal gate reads - keep the gate
+ * select and this list in lockstep (the ARM_COLUMNS pattern). The
+ * title is LAST: the tuples transport re-joins pipes into the last
+ * column, and a report title may contain a pipe. */
+export const UNHANDLED_COLUMNS = ['id', 'title'];
+
+/** The watermark value's SQL literal for the refusal gate. It comes
+ * from OUR state file, but it is interpolated into raw SQL - so it
+ * is validated (Date.parse, with the same '+00' offset
+ * normalization isNewerThanWatermark uses) before quoting, and
+ * anything absent or unparseable degrades to '-infinity' (no
+ * watermark = everything is news, the same posture
+ * isNewerThanWatermark takes). */
+function watermarkSqlLiteral(watermarkIso) {
+  if (typeof watermarkIso !== 'string' || !watermarkIso.trim()) {
+    return `'-infinity'::timestamptz`;
+  }
+  const norm = watermarkIso.replace(/([+-]\d{2})$/, '$1:00');
+  if (Number.isNaN(Date.parse(norm))) {
+    return `'-infinity'::timestamptz`;
+  }
+  return `'${escapeSqlString(watermarkIso.trim())}'::timestamptz`;
+}
+
+/** The desk-activity expression for the ack refusal gate (aliased
+ * `r`): the greatest of the DESK-authored rows only - replies with
+ * author='desk', transitions with actor='desk'. Desk rows are
+ * themselves news, so this is never newer than the report's news;
+ * testing it `<` the news is exactly "the newest news is not
+ * desk-authored" (a desk reply or set on the news = handled). */
+const DESK_ACTIVITY_GREATEST =
+  `greatest(` +
+  `(select coalesce(max(dr.created_at), '-infinity'::timestamptz) from public.feedback_report_replies dr where dr.report_id = r.id and dr.author = 'desk'), ` +
+  `(select coalesce(max(dt.created_at), '-infinity'::timestamptz) from public.feedback_status_transitions dt where dt.report_id = r.id and dt.actor = 'desk')` +
+  `)`;
+
+/** The ack REFUSAL gate (the ack-swallow bug, report acf1d4b9): the
+ * reports an ack must NOT consume - a non-terminal report (status
+ * open/in_progress) whose newest news (REPORT_NEWS_GREATEST) is
+ * newer than the poll's current watermark AND carries no
+ * desk-authored reply/transition after it. A report the HUMAN
+ * closed from chat (terminal status set by the account actor) is
+ * handled-by-the-human and never appears; a desk reply or set on
+ * the news makes the report consumable. Oldest first, so a
+ * multi-report refusal lists in the desk's working order. */
+export function buildUnhandledGateSql(watermarkIso) {
+  return (
+    `select r.id, r.title from public.feedback_reports r ` +
+    `where r.status in ('open', 'in_progress') ` +
+    `and ${REPORT_NEWS_GREATEST} > ${watermarkSqlLiteral(watermarkIso)} ` +
+    `and ${DESK_ACTIVITY_GREATEST} < ${REPORT_NEWS_GREATEST} ` +
+    `order by r.created_at;`
+  );
+}
+
+/** The ack refusal message for a buildUnhandledGateSql result: one
+ * line per unhandled report (short id + title) plus the fix-it
+ * instruction, or null when the gate is clear and the ack may
+ * proceed. Pure - the CLI owns the exit. */
+export function unhandledRefusalMessage(rows) {
+  const list = (Array.isArray(rows) ? rows : [])
+    .filter((r) => r?.id)
+    .map((r) => `  [${String(r.id).slice(0, 8)}] ${r.title ?? ''}`);
+  if (list.length === 0) return null;
+  return (
+    `Unhandled news - ack consumes nothing while a non-terminal report\n` +
+    `carries news you have not handled (no desk reply or status set\n` +
+    `after it). Reports waiting on you:\n` +
+    list.join('\n') +
+    `\nHandle each first (\`reply <id> <text>\` or \`set <id> <status>\`), then ack.`
   );
 }
 

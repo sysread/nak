@@ -133,6 +133,14 @@ at it. Six standing disciplines:
 
 ## Guards
 
+- **Never ack over unhandled news.** `ack`/`arm` refuse (exit 1,
+  nothing consumed) while a non-terminal report's newest news is
+  newer than the watermark with no desk-authored reply/status set
+  after it - the refusal names the reports. Handle each first,
+  then ack. An ack over unhandled news consumed the news: the
+  poll never fired again and the report sat unacknowledged for a
+  day (report acf1d4b9). A `get` is a read, not a handling - the
+  loop closes with a reply or a status set on the thread.
 - **Governance is symmetric** (r5): the admin can close/reopen
   from chat ("close that report, it's moot" -> the tool's
   close/reopen ops, actor='account'); the desk's `set` remains

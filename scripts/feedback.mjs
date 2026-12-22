@@ -17,7 +17,10 @@
  *       statuses: open | in_progress | done | wontfix
  *   mise run feedback poll / ack              thatch-watcher pair:
  *       poll exits 0 when the queue has news since the watermark
- *       (1 = quiet, 3 = error); ack stamps the watermark
+ *       (1 = quiet, 3 = error); ack stamps the watermark - and
+ *       REFUSES (exit 1) while a non-terminal report has unhandled
+ *       news (no desk reply/set after it): handle first, never ack
+ *       over it (report acf1d4b9)
  *   mise run feedback arm                     ack + confirm quiet:
  *       stamps the watermark, verifies the watcher will not fire
  *       immediately, and prints the queue state (exit 0 armed,
@@ -54,6 +57,7 @@ import {
   info,
   ok,
   warn,
+  fail,
 } from './lib/ui.mjs';
 import { readAccessToken, runSql } from './lib/supabase.mjs';
 import { loadState } from './lib/state-file.mjs';
@@ -79,6 +83,7 @@ import {
   buildSearchSql,
   buildSetSql,
   buildThreadSql,
+  buildUnhandledGateSql,
   deskId,
   deskSeenEvent,
   DESK_SEEN_GATE_COLUMNS,
@@ -91,6 +96,8 @@ import {
   resolvePrefix,
   RESOLVE_COLUMNS,
   truncateNote,
+  UNHANDLED_COLUMNS,
+  unhandledRefusalMessage,
   validateIdPrefix,
   validateUuid,
 } from './lib/feedback.mjs';
@@ -371,11 +378,16 @@ Ops:
                       row's current status (retry after a lost race).
   poll                Watcher condition: exit 0 when the queue has news
                       since the watermark, 1 = quiet, 3 = error
-  ack                 Stamp the poll watermark (what the desk has seen)
+  ack                 Stamp the poll watermark (what the desk has seen).
+                      REFUSES (exit 1, nothing consumed) while a
+                      non-terminal report has news newer than the
+                      watermark that no desk reply/status set follows -
+                      handle those first, then ack
   arm                 Ack + confirm quiet in one verb: stamps the
                       watermark, verifies the poll now reads quiet, prints
                       the queue state - register the watcher right after
-                      (exit 0 armed, 1 = news landed while arming, re-run)
+                      (exit 0 armed, 1 = refused (unhandled news) or news
+                      landed while arming; handle + re-run, 3 = error)
 
 Ids: <id> takes the full uuid or a hex PREFIX of it (list prints the
 first 8 characters). A prefix matching exactly one report proceeds;
@@ -718,6 +730,30 @@ async function main() {
     } catch {
       // No watermark yet: everything is news.
     }
+    // The ack REFUSAL gate (the ack-swallow bug, report acf1d4b9):
+    // ack used to advance the watermark to the queue's newest news
+    // even when the desk had not handled it - a report filed
+    // between the last poll and the ack was consumed unseen (its
+    // created_at fell under the new watermark, so the poll never
+    // fired again) and even got its desk_seen_at receipt stamped
+    // unread. The gate: while a non-terminal report's newest news
+    // is newer than the watermark AND carries no desk-authored
+    // reply/transition after it, ack consumes NOTHING - it names
+    // the reports and exits 1 (a refused ack writes nothing, not
+    // even the heartbeat). The desk replies/sets on each first,
+    // then acks cleanly. A terminal report the HUMAN closed from
+    // chat is handled-by-the-human and never blocks. arm refuses
+    // the same way: arming asserts a handled queue.
+    const refuseUnhandled = async () => {
+      const gated = await queryNews(
+        buildUnhandledGateSql(watermark),
+        UNHANDLED_COLUMNS
+      );
+      const message = unhandledRefusalMessage(gated);
+      if (!message) return;
+      fail(message);
+      process.exit(1);
+    };
     // The liveness heartbeat: a successful poll/ack/arm run proves
     // the desk session is present, so stamp it (the tool's
     // intake_status op reads it). Best-effort: a failed stamp must
@@ -741,6 +777,10 @@ async function main() {
       process.exit(1);
     }
     if (cmd === 'ack') {
+      // The refusal gate runs FIRST: nothing below (poll read,
+      // heartbeat, watermark, receipts) happens while unhandled
+      // news exists.
+      await refuseUnhandled();
       // Stamp what the desk is about to see / has just handled.
       const latest = await queryNews(buildPollSql());
       await stampHeartbeat();
@@ -762,7 +802,9 @@ async function main() {
     // arm: stamp the queue's newest timestamp (ack), then confirm the
     // poll condition reads quiet against it - news landing between
     // the stamp and the confirm is the one race, reported, never
-    // papered over.
+    // papered over. The refusal gate runs first: arming asserts a
+    // handled queue, so unhandled news refuses the arm too.
+    await refuseUnhandled();
     const armRows = await queryNews(buildArmSql(), ARM_COLUMNS);
     const armRow = Array.isArray(armRows) ? armRows[0] : null;
     const latest = armRow?.latest ?? null;

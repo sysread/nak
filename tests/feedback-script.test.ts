@@ -6,11 +6,15 @@
 // status list against the canonical TS constant: the script lib
 // cannot import TS, so this is the copy's only drift net.
 import { describe, expect, it } from 'vitest';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import net from 'node:net';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 // @ts-expect-error - .mjs has no declarations, test behavior only
-import { buildAdminUnionUpsertSql, buildArmSql, buildDeskSeenGateSql, buildDeskSeenNewsGateSql, buildDeskSeenNewsSql, buildDeskSeenSql, buildGetSql, buildHeartbeatSql, buildListSql, buildNextSql, buildNotifySql, buildPollSql, buildReplySql, buildResolveSql, buildSearchSql, buildSetSql, buildThreadSql, deskId, deskSeenEvent, DESK_SEEN_GATE_COLUMNS, escapeSqlString, feedbackLogMessage, isNewerThanWatermark, parseTuplesRows, rebuildArgv, resolvePrefix, splitShellWords, truncateNote, validateIdPrefix, validateUuid, ARM_COLUMNS, FEEDBACK_STATUSES, PREFIX_MATCH_LIST_CAP, RESOLVE_COLUMNS } from '../scripts/lib/feedback.mjs';
+import { buildAdminUnionUpsertSql, buildArmSql, buildDeskSeenGateSql, buildDeskSeenNewsGateSql, buildDeskSeenNewsSql, buildDeskSeenSql, buildGetSql, buildHeartbeatSql, buildListSql, buildNextSql, buildNotifySql, buildPollSql, buildReplySql, buildResolveSql, buildSearchSql, buildSetSql, buildThreadSql, buildUnhandledGateSql, deskId, deskSeenEvent, DESK_SEEN_GATE_COLUMNS, escapeSqlString, feedbackLogMessage, isNewerThanWatermark, parseTuplesRows, rebuildArgv, resolvePrefix, splitShellWords, truncateNote, unhandledRefusalMessage, UNHANDLED_COLUMNS, validateIdPrefix, validateUuid, ARM_COLUMNS, FEEDBACK_STATUSES, PREFIX_MATCH_LIST_CAP, RESOLVE_COLUMNS } from '../scripts/lib/feedback.mjs';
 import { FEEDBACK_STATUSES as CANONICAL_STATUSES } from '../src/lib/feedback';
 import { MAX_FEEDBACK_STATUS_NOTE_CHARS as CANONICAL_NOTE_CHARS } from '../src/lib/feedback';
 
@@ -388,6 +392,76 @@ describe('desk read-receipt builders', () => {
   });
 });
 
+describe('ack refusal gate builders (the ack-swallow bug, report acf1d4b9)', () => {
+  const WM = '2026-12-22 01:00:00+00';
+
+  it('selects id + title with the title LAST (the tuples parse contract)', () => {
+    const sql = buildUnhandledGateSql(WM);
+    expect(sql).toMatch(
+      /^select r\.id, r\.title from public\.feedback_reports r /
+    );
+    expect(UNHANDLED_COLUMNS).toEqual(['id', 'title']);
+  });
+
+  it('gates on NON-TERMINAL reports only (the human-closed exception)', () => {
+    // A report the HUMAN closed from chat (terminal status set by
+    // the account actor) is handled-by-the-human: the ack may
+    // consume it. Only open/in_progress rows can block an ack.
+    expect(buildUnhandledGateSql(WM)).toContain(
+      "r.status in ('open', 'in_progress')"
+    );
+  });
+
+  it('refuses news newer than the watermark with no desk activity after it', () => {
+    const sql = buildUnhandledGateSql(WM);
+    // The watermark lands as a validated, quoted, cast literal.
+    expect(sql).toContain(`> '${WM}'::timestamptz`);
+    // Handling evidence is DESK-authored activity: replies with
+    // author='desk' and transitions with actor='desk'. Desk rows
+    // are themselves news, so `desk_activity < news` is exactly
+    // "the newest news is not desk-authored" - a desk reply or set
+    // on the news makes the report consumable.
+    expect(sql).toContain("dr.author = 'desk'");
+    expect(sql).toContain("dt.actor = 'desk'");
+    expect(sql).toContain('< greatest(');
+    // Oldest first: a multi-report refusal lists in working order.
+    expect(sql).toContain('order by r.created_at');
+  });
+
+  it('a missing or unparseable watermark reads as -infinity (everything is news)', () => {
+    for (const wm of [null, undefined, '', 'not a timestamp']) {
+      expect(buildUnhandledGateSql(wm)).toContain(
+        "> '-infinity'::timestamptz"
+      );
+    }
+    // pg's two-digit-offset render must parse, not degrade (the
+    // isNewerThanWatermark normalization trick, shared).
+    expect(buildUnhandledGateSql('2026-12-22 01:00:00.123+00')).toContain(
+      `> '2026-12-22 01:00:00.123+00'::timestamptz`
+    );
+  });
+
+  it('the refusal message names the reports; none means the ack may proceed', () => {
+    expect(unhandledRefusalMessage([])).toBeNull();
+    expect(unhandledRefusalMessage(undefined)).toBeNull();
+    const msg = unhandledRefusalMessage([
+      {
+        id: 'acf1d4b9-0000-0000-0000-000000000001',
+        title: 'Composer loses drafts',
+      },
+      {
+        id: 'acf1d4b9-0000-0000-0000-000000000002',
+        title: 'idea | with pipe',
+      },
+    ]);
+    expect(msg).toContain('acf1d4b9');
+    expect(msg).toContain('Composer loses drafts');
+    expect(msg).toContain('idea | with pipe');
+    expect(msg).toContain('reply <id>');
+    expect(msg).toContain('set <id>');
+  });
+});
+
 describe('feedback desk arg plumbing (the mise usage-spec contract)', () => {
   // splitShellWords reverses how mise renders a variadic positional's
   // value: words joined with spaces, quoted when needed, escaped
@@ -527,6 +601,197 @@ describe.skipIf(!(await localStackUp()))('buildSetSql executes against the local
     );
     expect(count).toBe('0');
   });
+});
+
+describe.skipIf(!(await localStackUp()))('the ack refusal gate executes against the local stack', () => {
+  // Fixed fixture ids (the shared-stack QA protocol): seed,
+  // exercise, and delete only these rows. The five scenarios are
+  // the refusal predicate's truth table - each is one desk-loop
+  // case (report acf1d4b9's fix brief).
+  const USER_ID = '00000000-0000-4000-8000-00000000d010';
+  const IDS = {
+    // Open, filed after the watermark, desk untouched -> REFUSES.
+    unhandled: '00000000-0000-4000-8000-00000000d011',
+    // Open, desk replied LAST -> consumable (desk-authored news).
+    deskReplied: '00000000-0000-4000-8000-00000000d012',
+    // Closed by the ACCOUNT actor -> handled-by-the-human,
+    // consumable even with no desk activity at all.
+    humanClosed: '00000000-0000-4000-8000-00000000d013',
+    // Desk claimed it, Jeff REOPENED from chat, desk silent since
+    // -> REFUSES (the reopen is news the desk has not handled).
+    reopened: '00000000-0000-4000-8000-00000000d014',
+    // Desk claimed it, the model replied after -> REFUSES (newest
+    // news is not desk-authored - the recurrence guard).
+    modelReplied: '00000000-0000-4000-8000-00000000d015',
+  };
+  // Older than every seeded timestamp: all seeds are news against
+  // this watermark.
+  const OLD_WM = '2026-01-01 00:00:00+00';
+
+  beforeAll(async () => {
+    await psql(
+      `insert into auth.users (id, email, encrypted_password) values ('${USER_ID}', 'ack-gate@test.local', 'x') on conflict (id) do nothing;` +
+      `insert into public.feedback_reports (id, user_id, kind, title, body, status, created_at) values ` +
+      `('${IDS.unhandled}', '${USER_ID}', 'bug', 'zz ack-gate unhandled', 'seeded by tests/feedback-script.test.ts', 'open', now() - interval '1 hour'), ` +
+      `('${IDS.deskReplied}', '${USER_ID}', 'bug', 'zz ack-gate desk replied', 'seeded', 'open', now() - interval '2 hours'), ` +
+      `('${IDS.humanClosed}', '${USER_ID}', 'bug', 'zz ack-gate human closed', 'seeded', 'done', now() - interval '3 hours'), ` +
+      `('${IDS.reopened}', '${USER_ID}', 'bug', 'zz ack-gate reopened', 'seeded', 'open', now() - interval '4 hours'), ` +
+      `('${IDS.modelReplied}', '${USER_ID}', 'bug', 'zz ack-gate model replied', 'seeded', 'in_progress', now() - interval '5 hours') ` +
+      `on conflict (id) do nothing;` +
+      `insert into public.feedback_report_replies (report_id, user_id, author, body, created_at) values ` +
+      `('${IDS.deskReplied}', '${USER_ID}', 'desk', 'on it', now() - interval '1 hour'), ` +
+      `('${IDS.modelReplied}', '${USER_ID}', 'nak', 'more detail for you', now() - interval '30 minutes');` +
+      `insert into public.feedback_status_transitions (report_id, actor, from_status, to_status, created_at) values ` +
+      `('${IDS.humanClosed}', 'account', 'open', 'done', now() - interval '1 hour'), ` +
+      `('${IDS.reopened}', 'desk', 'open', 'in_progress', now() - interval '3 hours'), ` +
+      `('${IDS.reopened}', 'account', 'in_progress', 'open', now() - interval '1 hour'), ` +
+      `('${IDS.modelReplied}', 'desk', 'open', 'in_progress', now() - interval '4 hours');`
+    );
+  });
+
+  afterAll(async () => {
+    await psql(
+      `delete from public.feedback_reports where id in (${Object.values(IDS)
+        .map((id) => `'${id}'`)
+        .join(', ')});` +
+      `delete from auth.users where id = '${USER_ID}';`
+    );
+  });
+
+  it('names exactly the reports whose news the desk has not handled', async () => {
+    const rows = parseTuplesRows(
+      await psql(buildUnhandledGateSql(OLD_WM)),
+      UNHANDLED_COLUMNS
+    ) as Array<{ id: string }>;
+    expect(rows.map((r) => r.id).sort()).toEqual(
+      [IDS.unhandled, IDS.modelReplied, IDS.reopened].sort()
+    );
+  });
+
+  it('a future watermark gates everything out (the comparison is real)', async () => {
+    const rows = parseTuplesRows(
+      await psql(buildUnhandledGateSql('2999-01-01 00:00:00+00')),
+      UNHANDLED_COLUMNS
+    );
+    expect(rows).toEqual([]);
+  });
+
+  /** A sandboxed cwd for CLI exit-path runs: a tmp dir whose
+   * `scripts` is a symlink into THIS checkout. The CLI resolves its
+   * state file (.nak/feedback-poll.json) and scripts/dev-sql.mjs
+   * from cwd, so the sandbox keeps a test's watermark writes away
+   * from the checkout's real desk state. */
+  function sandboxCliDir(): string {
+    const repoRoot = join(fileURLToPath(import.meta.url), '..', '..');
+    const dir = mkdtempSync(join(tmpdir(), 'nak-ack-gate-'));
+    symlinkSync(join(repoRoot, 'scripts'), join(dir, 'scripts'));
+    symlinkSync(join(repoRoot, 'supabase'), join(dir, 'supabase'));
+    // dev-sql reads the stack URL from `supabase status -o json` in
+    // cwd. A shim reports the loopback stack's DB_URL directly: the
+    // test must not depend on which supabase binary PATH resolves
+    // (a wrong-version real CLI walks config.toml and can fail on
+    // version-dependent warnings), and the loopback DB_URL is the
+    // one constant the local stack runs on (assertLoopback keeps
+    // dev-sql honest about that class of shortcut anyway).
+    mkdirSync(join(dir, 'bin'));
+    writeFileSync(
+      join(dir, 'bin', 'supabase'),
+      `#!/bin/sh\necho '{"DB_URL":"${LOCAL_DB_URL}"}'\n`,
+      { mode: 0o755 }
+    );
+    return dir;
+  }
+
+  async function runCli(
+    dir: string,
+    args: string[]
+  ): Promise<{ code: number | null; out: string }> {
+    const proc = spawn('node', ['scripts/feedback.mjs', ...args], {
+      cwd: dir,
+      env: {
+        ...process.env,
+        NAK_TARGET: 'local',
+        PATH: `${join(dir, 'bin')}:${process.env.PATH ?? ''}`,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let out = '';
+    proc.stdout.on('data', (d) => (out += d));
+    proc.stderr.on('data', (d) => (out += d));
+    const code = await new Promise<number | null>(
+      (resolve) => proc.on('exit', resolve)
+    );
+    return { code, out };
+  }
+
+  it(
+    'refusal exit path: ack exits 1, names the report, writes NOTHING',
+    async () => {
+      const dir = sandboxCliDir();
+      try {
+        mkdirSync(join(dir, '.nak'), { recursive: true });
+        const before = JSON.stringify({ last_seen: OLD_WM }, null, 2);
+        writeFileSync(join(dir, '.nak', 'feedback-poll.json'), before);
+        const { code, out } = await runCli(dir, ['ack']);
+        expect(code).toBe(1);
+        expect(out).toContain(IDS.unhandled.slice(0, 8));
+        expect(out).toContain('zz ack-gate unhandled');
+        // Consumed nothing: the watermark file is byte-identical
+        // and the report carries no desk_seen receipt either.
+        expect(
+          readFileSync(join(dir, '.nak', 'feedback-poll.json'), 'utf8')
+        ).toBe(before);
+        expect(
+          await psql(
+            `select desk_seen_at from public.feedback_reports where id = '${IDS.unhandled}'`
+          )
+        ).toBe('');
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+    60_000
+  );
+
+  it(
+    'consume exit path: with every report handled, ack exits 0 and advances the watermark',
+    async () => {
+      const dir = sandboxCliDir();
+      try {
+        mkdirSync(join(dir, '.nak'), { recursive: true });
+        writeFileSync(
+          join(dir, '.nak', 'feedback-poll.json'),
+          JSON.stringify({ last_seen: OLD_WM }, null, 2)
+        );
+        // Make the queue handled: desk-author a reply on every
+        // report the gate names (our seeds plus any stray QA rows
+        // on the shared stack) - handling IS desk-authored activity
+        // newer than the news. Local-stack rows only; the real desk
+        // queue is the linked project.
+        const gated = parseTuplesRows(
+          await psql(buildUnhandledGateSql(OLD_WM)),
+          UNHANDLED_COLUMNS
+        );
+        for (const row of gated) {
+          await psql(
+            `insert into public.feedback_report_replies (report_id, user_id, author, body) ` +
+            `select '${row.id}', user_id, 'desk', 'handled by the ack-gate test' ` +
+            `from public.feedback_reports where id = '${row.id}';`
+          );
+        }
+        const { code } = await runCli(dir, ['ack']);
+        expect(code).toBe(0);
+        const after = JSON.parse(
+          readFileSync(join(dir, '.nak', 'feedback-poll.json'), 'utf8')
+        ).last_seen;
+        expect(after).toBeTruthy();
+        expect(after).not.toBe(OLD_WM);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+    60_000
+  );
 });
 
 describe('drawer notify builder (report bc314e8f)', () => {

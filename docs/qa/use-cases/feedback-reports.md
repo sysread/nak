@@ -254,6 +254,39 @@ unable to tell whether the desk saw it.
    advanced too (rows with unseen activity are stamped; rows
    already read past are untouched).
 
+### The ack-refusal pass (report acf1d4b9)
+
+Run with the local stack up. The desk CLI runs `NAK_TARGET=local`;
+the watermark file (`.nak/feedback-poll.json`) may be edited
+directly - the same probe discipline the ergonomics pass used.
+This pass pins the bug's fix: an ack must refuse (loudly, naming
+the reports) while unhandled news exists, never consume it.
+
+1. Refusal: seed an open report whose news is newer than the
+   watermark (`mise run dev-sql "insert into feedback_reports
+   (id, user_id, kind, title, body) select gen_random_uuid(),
+   id, 'bug', 'zz ack-refusal probe', 'seeded', user_id from
+   auth.users limit 1;"` - note its short id), write an OLD
+   `last_seen` into `.nak/feedback-poll.json`, and run
+   `NAK_TARGET=local mise run feedback ack`: exit 1, and the
+   output names the report's short id + title. Consumed NOTHING:
+   the watermark file is unchanged, and psql shows the report's
+   `desk_seen_at` still null (no receipt forged either).
+2. Handle, then consume: `NAK_TARGET=local mise run feedback
+   reply <id> "handled"` (the desk-authored activity that makes
+   the news handled), then `ack` again: exit 0, the watermark
+   file's `last_seen` advanced, and the report's `desk_seen_at`
+   stamped.
+3. Human-closed exception: close the report from chat (the model's
+   op=close, actor=account) or seed a `done` row with an account
+   transition, restore an old watermark, and `ack` again: exit 0 -
+   a report the HUMAN closed is handled-by-the-human; terminal
+   rows never block.
+4. Arm refuses too: with an unhandled open report seeded again,
+   `NAK_TARGET=local mise run feedback arm` exits 1 with the same
+   refusal (arming asserts a handled queue); after handling,
+   `arm` exits 0 with the arm line.
+
 ## Expected
 
 - The report lands in `feedback_reports` with `user_id` = dev user,
@@ -285,6 +318,11 @@ unable to tell whether the desk saw it.
   the report card and every message at or before it; a reply filed
   after the watermark shows no marker until the desk reads again;
   the browser's own reads never move the watermark.
+- The ack-refusal pass: an ack over unhandled news exits 1 with
+  the reports named and consumes nothing (watermark file and
+  receipts untouched); after the desk replies/sets on each, ack
+  exits 0 and the watermark advances; a human-closed terminal
+  report never blocks; arm refuses the same way.
 
 ## Results log
 
@@ -303,3 +341,4 @@ unable to tell whether the desk saw it.
 | 2026-12-21 | local stack + worktree Vite (:5173) | pill-and-stamps pre-squash | PASS (stamp precision split live). Jeff's 2026-12-21 ruling: the DETAIL page's filed line gets SECONDS, the sidebar's filed line stays minute-compact. Fix: the detail card's meta line in Feedback.svelte switched filedDateLabel -> threadStampLabel (the seconds-always formatter, 7c9f7800); the sidebar (FeedbackList.svelte) untouched. LIVE: report seeded via SQL (created_at 2026-12-21 13:24:09.555 UTC, nonzero seconds so the split is visible) - sidebar row meta read "filed 2026-12-21 13:24" (NO seconds), the detail card's meta line read "filed 2026-12-21 13:24:09" (WITH :09); same timestamp, two precisions on the two surfaces. Unit: tests/feedback-ui.test.ts extended - the two formatters' same-minute divergence pinned (sidebar form collapses a :30/:59 pair to one stamp, detail form keeps them apart) plus a source-level wiring pin (ordering-guardrail pattern: detail template calls threadStampLabel, sidebar calls filedDateLabel). Doc comments on both formatters updated (filedDateLabel no longer claims the detail's filed line). docs/user/feedback-reports.md notes the detail's full-precision stamp. Console clean. Cleanup: seeded probe report deleted (verified 0 rows). |
 | 2026-12-21 | local stack + worktree Vite (:5173), Playwright attached as dev user (admin granted) | tab-order pre-squash (drawer strip reorder only) | PASS (drawer tab-strip order, both viewports). Change: the bottom three nav blocks in Chat.svelte moved Rules/Feedback/Samskara -> Samskara/Rules/Feedback - a pure 11-line block move (git diff: 11 ins / 11 del, all Samskara-block lines); the drawerTab union, the onPick* routers, and every `{:else if drawerTab === ...}` chain untouched. Order-semantics audit (the reorder is safe because nothing keys off markup order): drawerTab derives from `route.drawer ?? 'chats'` (URL identity, so deep links ?drawer=<name> and the default tab are order-independent); the tablist has NO arrow-key nav (the only ArrowUp/Down handler in the file is scoped to the conversation-search input); the tablist exists exactly once (no mobile twin - the mobile surface reuses the same sidebar-nav). LIVE desktop 1280x800: strip asserted Chats/Groceries/Recipes/Wiki/Library/Skills/Artifacts/Memories/Samskara/Rules/Feedback (Feedback visible, dev user in admin_user_ids); click-through of all three - ?drawer=samskara + active tab + Samskara panel (compound summary/pipeline health), ?drawer=rules + Rules panel, ?drawer=feedback + Feedback queue. LIVE 390x844: same strip order asserted; all three click-through again (URL, active state, panel visible with the right content). Console clean. Gate: mise run check exit 0 unpiped (functions-check + functions-test 1079 passed + vitest green inside). Side note (reported, unchanged): the strip is thematic, not chronological - the only placement fitting no obvious scheme is Skills (Oct) between Library (May) and Artifacts (Jun); plausibly paired with Artifacts, left alone per the no-other-changes instruction. A happy accident of the reorder: the admin-gated Feedback tab moving to LAST means the strip's visible tail no longer shifts between admin and non-admin accounts. Teardown: verified below. |
 | 2026-12-22 | local stack + worktree Vite (:5173), Playwright attached as dev user (admin granted), 390x844 viewport | feedback-color pre-squash (label/content color hierarchy) | PASS (all four theme arms). Change: the detail view's meta stamps (kind, filed, about, Seen-by-desk) and section headings render as muted uppercase micro-labels (.feedback-meta-label / .feedback-card-heading, the .rules-card-heading vocabulary); the title, bodies, and notes pin --text; status chips keep their semantic colors; bare timestamps stay .subtle; the terminal arm adds the reply cards to the informational-card 2px muted side-bar family (styles.css terminal deltas). Report seeded via SQL (bug 4c55088c, tool_name set, desk reply, two transitions, desk_seen_at stamped so every marker rendered); detail opened via the ?drawer=feedback&report=<id> deep link. LIVE getComputedStyle assertions at 390x844 on ALL FOUR arms: .feedback-meta-label color == --muted with textTransform uppercase (and the meta strip renders BUG / Open chip / FILED <stamp> / SEEN BY DESK <stamp> / ABOUT MEMORY_SEARCH - digits unaffected by the transform); .feedback-card-title, .feedback-card-text, .feedback-reply-body, .feedback-note-text color == --text in every arm; label color != body color in every arm (the distinction itself); open chip == --warn; .feedback-card-heading muted + uppercase; terminal arms: .feedback-reply border-left 2px solid --muted, soft arms stay 1px. Viewport screenshots eyeballed on light/soft, dark/terminal, and light/terminal: the hierarchy reads (labels recede, content pops), no contrast loss, reply card's left bar visible in terminal. Console clean. Cleanup: probe row deleted (replies + transitions cascade verified 0); QA screenshots parked in scratch/qa-artifacts (gitignored). STACK LEFT RUNNING deliberately: a foreign "zz ack-refusal probe" report row (filed_by=nak) landed mid-window from another session's live QA - teardown is that session's to run (my browser verified down: zero ms-playwright processes). |
+| 2026-12-22 | local stack (schema applied fresh at bring-up), desk CLI only, no browser | ack-refusal pre-squash (the ack-swallow fix, report acf1d4b9) | Ack-refusal pass, all 4 steps P. (1) Refusal: open probe seeded, OLD watermark written by hand; `ack` exit 1 naming `[00000000] zz ack-refusal probe` with the handle-first instruction; watermark file byte-identical after; `desk_seen_at` still null (no receipt forged either). (2) Handle + consume: desk `reply` exit 0, then `ack` exit 0 - watermark advanced to the queue's newest news, `desk_seen_at` stamped. (3) Human-closed exception: `done` report seeded with an account-actor transition, old watermark restored; `ack` exit 0 (terminal rows never block). (4) Arm refuses too: `arm` exit 1 naming the unhandled probe; after a desk reply, `arm` exit 0 with the arm line ("Queue quiet: 2 open, 0 in_progress" - both open reports desk-handled, the gate correctly not counting them). Unit layer: 56 tests green incl. the executed truth table (unhandled/desk-replied/human-closed/reopened/model-replied-after-desk) and both CLI exit paths against the sandboxed cwd (symlinked scripts, shimmed `supabase status`). Cleanup: probe rows deleted, cascade verified 0. |

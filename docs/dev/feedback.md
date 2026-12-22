@@ -93,10 +93,14 @@ and read; the family accounts get the tool declared on the wire
   report - body AND reply thread), `search <phrase>`, `reply <id>
   <text>`, `set <id> <status> [--note] [--expected]`, `poll` /
   `ack` (the thatch-watcher condition pair: poll exits 0 on news
-  since the watermark; ack stamps it), and `arm` (ack + confirm
-  quiet in one verb - the watermark stamps, the poll condition is
-  verified to read quiet, and the queue state prints; register the
-  watcher right after). The desk's reads stamp the report's
+  since the watermark; ack stamps it, REFUSING with exit 1 and the
+  unhandled reports named while a non-terminal report's news is
+  newer than the watermark with no desk-authored reply/transition
+  after it - handle first, never ack over it), and `arm` (ack +
+  confirm quiet in one verb - the same refusal applies; the
+  watermark stamps, the poll condition is verified to read quiet,
+  and the queue state prints; register the watcher right after).
+  The desk's reads stamp the report's
   `desk_seen_at` receipt (get/next per report; ack/arm for every
   report with unseen activity) - the UI's "Seen by desk" markers,
   which land LIVE: an advancing read emits a quiet desk-seen event
@@ -230,6 +234,27 @@ and read; the family accounts get the tool declared on the wire
   advanced report, never per stamped message. The emit reuses the
   notify DO block's transport with the notify flag OFF - the Seen
   marker is the signal, never a banner (report 20ac0d7e).
+- **The ack refusal (report acf1d4b9)**: `ack` and `arm` REFUSE
+  (exit 1, nothing consumed - no watermark write, no receipt
+  stamps, no heartbeat) while a non-terminal report (status
+  open/in_progress) carries news newer than the poll watermark
+  with no desk-authored reply/transition after it. The refusal
+  names each report's short id + title; the desk replies/sets on
+  each first, then acks cleanly. The handling evidence is
+  DESK-authored activity only: desk rows are themselves news, so
+  "desk activity older than the newest news" is exactly "the
+  newest news is not desk-authored" - a `get` is a read, not a
+  handling (the receipts it stamps are the separate desk_seen_at
+  feature). A report the HUMAN closed from chat (terminal status
+  set by the account actor) is handled-by-the-human and never
+  blocks; terminal rows never block. This closes the ack-swallow
+  bug: an ack used to consume news the desk never read - the
+  report's created_at fell under the new watermark, so the poll
+  never fired again, the report sat unacknowledged for a day, and
+  the ack had even stamped its desk_seen_at receipt unread. The
+  gate shares the poll's per-report news expression
+  (`REPORT_NEWS_GREATEST` in scripts/lib/feedback.mjs), so the
+  refusal and the news can never drift apart.
 - **The never-gate-the-wire application**: the tool is declared
   for every account; the refusal is dispatch-time with an honest
   error result. Withholding the tool for non-admins would trade a
