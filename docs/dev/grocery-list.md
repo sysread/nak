@@ -561,7 +561,13 @@ Deployed via its own line in `deploy.yml`.
   (`recipe_update_with_version` and any direct update). The
   cookbook is also where cooking mode lives - the other consumer of
   the shared `activeSessions` map; the trip and the cooking
-  sessions must not clobber each other's settings writes.
+  sessions must not clobber each other's settings writes. The
+  cookbook's ingredients drawer (see "Ingredients drawer" there)
+  sits beside this bridge display-only: it renders the recipe's
+  own ingredient list with no checkbox and no checked state, and
+  writes nothing - the checkboxes here and in cooking mode remain
+  the sole "have I got this" surface. No bridge code reads or
+  feeds the drawer.
 - **Chat** (`./chat.md`) - hosts the drawer tab, the lazy component
   load, and the realtime relay.
 - **File storage** (`./file-storage.md`) - the fourth private

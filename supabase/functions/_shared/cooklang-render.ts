@@ -162,12 +162,94 @@ function renderInlineEmphasis(escaped: string): string {
   return out;
 }
 
+/** Backslash-escape every regex metacharacter, so an ingredient name
+ *  built from user text is inert inside a pattern. */
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Wrap ingredient-name mentions in rendered step prose as
+ * `<span class="cook-ing-mention" data-ing="...">` tap targets for
+ * the cooking-aid drawer (mobile-only; the host opts in per render
+ * via `RecipeHtmlOptions.ingredientMentions`). Runs LAST in the
+ * step-prose pipeline (`esc()` -> `renderInlineEmphasis()` -> this),
+ * so the emphasis regexes never see injected span markup and the
+ * matcher sees final display text.
+ *
+ * Matching rules (pinned by `tests/cooklang-mentions.test.ts`):
+ *
+ *   - Whole-word only, guarded on both sides: "salt" never matches
+ *     inside "salting". A possessive matches the base name and the
+ *     `'s` stays outside the span.
+ *   - Case-insensitive; the span text preserves the prose's casing
+ *     while `data-ing` carries the canonical row name.
+ *   - Plural tolerance: an optional trailing `s`/`es` on the final
+ *     word ("tomatoes" matches "tomato") is consumed INTO the span
+ *     so the tap target reads as the whole written word.
+ *   - Longest name first: when one name is a prefix of another
+ *     ("tomato" / "tomato paste"), the longer wins at the same start
+ *     position.
+ *
+ * The names are RAW row names; this function escapes them itself
+ * because matching runs against the ESCAPED text (a name containing
+ * `&` or `'` appears in the HTML in its entity form). Only text
+ * BETWEEN tags is matchable, so the `<strong>`/`<em>` tags the
+ * emphasis pass just injected can never be consumed - which also
+ * means a name straddling an emphasis tag (`*smoked* paprika`)
+ * intentionally gets no span.
+ *
+ * The right-side word guard is a lookahead (universally supported);
+ * the left-side guard is checked in the replace callback against the
+ * preceding character, matching the house pattern of avoiding regex
+ * lookbehind (late Safari support, and the shared module also
+ * compiles under Deno).
+ */
+export function linkifyIngredientMentions(html: string, names: string[]): string {
+  if (names.length === 0) return html;
+  // Split into tags and text runs; only text runs are matchable.
+  return html
+    .split(/(<[^>]+>)/g)
+    .map((segment) => (segment.startsWith('<') ? segment : linkifyTextRun(segment, names)))
+    .join('');
+}
+
+/** Match the names inside one tag-free text run. See
+ *  {@link linkifyIngredientMentions} for the rules. */
+function linkifyTextRun(text: string, names: string[]): string {
+  // Longest first so the alternation prefers the longest name at any
+  // start position: JS alternation is leftmost-first, not longest.
+  const sorted = [...names].sort((a, b) => b.length - a.length);
+  const pattern = sorted
+    .map((name) => `${escapeRegExp(esc(name))}(?:es|s)?(?![\\w])`)
+    .join('|');
+  const re = new RegExp(pattern, 'gi');
+  return text.replace(
+    re,
+    (match: string, offset: number, whole: string): string => {
+      // Left word guard (the right guard is the regex's lookahead):
+      // a preceding word character means this hit sits inside a
+      // larger word ("salting") and is not a mention.
+      const before = offset === 0 ? '' : whole[offset - 1]!;
+      if (before.length > 0 && /\w/.test(before)) return match;
+      // The longest name that prefixes the match is the canonical
+      // row (the plural suffix may extend past the base name).
+      const lower = match.toLowerCase();
+      const canonical =
+        sorted.find((n) => lower.startsWith(esc(n).toLowerCase())) ?? match;
+      return `<span class="cook-ing-mention" data-ing="${esc(canonical)}">${match}</span>`;
+    }
+  );
+}
+
 function formatQtyUnit(qty: string | null, unit: string | null): string {
   if (qty && unit) return `${qty} ${unit}`;
   if (qty) return qty;
   if (unit) return unit;
   return '';
 }
+
+export { formatQtyUnit };
 
 /**
  * Format a timer as a single human-readable string: `name: duration
@@ -608,6 +690,28 @@ export function ingredientRowsForRecipe(recipe: Recipe): Ingredient[] {
 }
 
 /**
+ * The drawer's row list: `ingredientRowsForRecipe` flattened further
+ * by an extra dedupe on the lowercased NAME (first row wins). The
+ * render buckets dedupe per SECTION, so a sectioned recipe can
+ * return the same name twice here; the ingredients drawer shows one
+ * flat list and its single highlight maps to one row, so twins are
+ * collapsed. The mention linkify matches names from this same list
+ * (DECISIONS: mention source = the drawer's rows), so both surfaces
+ * share this one primitive and cannot drift.
+ */
+export function dedupeIngredientRowsByName(recipe: Recipe): Ingredient[] {
+  const seen = new Set<string>();
+  const out: Ingredient[] = [];
+  for (const ing of ingredientRowsForRecipe(recipe)) {
+    const key = ing.name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(ing);
+  }
+  return out;
+}
+
+/**
  * Whether a section bucket emits an instruction `<ol>` (and thus an
  * `<h4>`) in the Instructions block: it does when the bucket holds at
  * least one instruction-kind step. Shared by `recipeToHtml` and
@@ -663,6 +767,16 @@ export interface RecipeHtmlOptions {
    * edit preview stay checkbox-free).
    */
   ingredientCheckboxes?: boolean;
+  /**
+   * Wrap ingredient-name mentions inside instruction-step prose as
+   * `<span class="cook-ing-mention">` tap targets for the cooking-aid
+   * drawer (see `linkifyIngredientMentions`). Off by default; the
+   * Cookbook detail pane turns it on only under the mobile
+   * breakpoint, so desktop renders are span-free. Past-version views
+   * and the edit preview stay mention-free too: the drawer only
+   * highlights the LIVE recipe's rows.
+   */
+  ingredientMentions?: boolean;
 }
 
 /**
@@ -672,16 +786,23 @@ export interface RecipeHtmlOptions {
  * `<ul class="cook-substeps">` nested inside the step. The `<ul>` is a
  * block box, so prose after a sub-list starts on its own line without
  * a `<br>`.
+ *
+ * `mentionNames` (non-null only when the host opts in via
+ * `RecipeHtmlOptions.ingredientMentions`) turns ingredient-name
+ * mentions in the step's prose AND its sub-bullets into tap-target
+ * spans; see `linkifyIngredientMentions`. The Timers block's context
+ * line deliberately skips the pass - mentions are a cooking aid for
+ * the step list, and the drawer highlights rows, not timer prose.
  */
-function stepListItem(step: Step, recipe: Recipe): string {
+function stepListItem(step: Step, recipe: Recipe, mentionNames: string[] | null): string {
   const id = stepAnchorId(recipe.steps.indexOf(step));
   let inner = '';
   for (const block of stepBlocks(step.text)) {
     if (block.kind === 'prose') {
-      inner += renderInlineEmphasis(esc(block.text));
+      inner += renderStepInline(block.text, mentionNames);
     } else {
       const items = block.items
-        .map((item) => `<li>${renderInlineEmphasis(esc(item))}</li>`)
+        .map((item) => `<li>${renderStepInline(item, mentionNames)}</li>`)
         .join('');
       inner += `<ul class="cook-substeps">${items}</ul>`;
     }
@@ -689,9 +810,27 @@ function stepListItem(step: Step, recipe: Recipe): string {
   return `<li id="${id}">${inner}</li>`;
 }
 
+/**
+ * The step-prose pipeline: escape, inline emphasis, then the
+ * optional mention linkify (which must run LAST - its matcher only
+ * matches between tags, so injected spans and the emphasis tags
+ * themselves are never re-matched).
+ */
+function renderStepInline(text: string, mentionNames: string[] | null): string {
+  const rendered = renderInlineEmphasis(esc(text));
+  return mentionNames ? linkifyIngredientMentions(rendered, mentionNames) : rendered;
+}
+
 export function recipeToHtml(recipe: Recipe, opts: RecipeHtmlOptions = {}): string {
   const checkboxes = opts.ingredientCheckboxes === true;
   const out: string[] = [];
+  // The mention tap targets match names from the drawer's deduped
+  // row list (see `dedupeIngredientRowsByName`) - one source of
+  // truth, so a linkified name always has a drawer row to highlight.
+  const mentionNames =
+    opts.ingredientMentions === true
+      ? dedupeIngredientRowsByName(recipe).map((ing) => ing.name)
+      : null;
 
   const metaKeys = Object.keys(recipe.metadata);
   if (metaKeys.length > 0) {
@@ -787,7 +926,7 @@ export function recipeToHtml(recipe: Recipe, opts: RecipeHtmlOptions = {}): stri
     if (!hasSections) {
       out.push('<ol class="cook-steps">');
       for (const step of instructionSteps) {
-        out.push(stepListItem(step, recipe));
+        out.push(stepListItem(step, recipe, mentionNames));
       }
       out.push('</ol>');
     } else {
@@ -804,7 +943,7 @@ export function recipeToHtml(recipe: Recipe, opts: RecipeHtmlOptions = {}): stri
         // recipes and what the reader expects when sections exist.
         out.push('<ol class="cook-steps">');
         for (const step of bucketInstructions) {
-          out.push(stepListItem(step, recipe));
+          out.push(stepListItem(step, recipe, mentionNames));
         }
         out.push('</ol>');
       }

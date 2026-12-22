@@ -48,6 +48,9 @@
     recipeToPlainText,
     scaleRecipe,
   } from '$lib/cooklang';
+  import { cookingDrawer } from '$lib/cooking-drawer.svelte';
+  import { ingredientDrawerRows } from '$lib/ui/cooking-drawer';
+  import IngredientsDrawer from '../components/IngredientsDrawer.svelte';
   import { MAX_RECIPE_COOKLANG_CHARS, MAX_RECIPE_TITLE_CHARS } from '$lib/recipe-limits';
   import {
     recipeSourceLine,
@@ -1238,9 +1241,28 @@
   // deliberately leaves the list alone), and gating left those items
   // manageable only from the Groceries tab - an inconsistency worse
   // than the extra checkboxes on recipes nobody is shopping for.
+  // The mention linkify is the cooking drawer's mobile-only opt-in:
+  // a reactive matchMedia (the Chat.svelte composer-collapse shape)
+  // drives the flag so a rotation across the 720px house breakpoint
+  // re-derives detailHtml and the spans appear/disappear live.
+  // Desktop is span-free by construction (no spans exist to click).
+  let detailIsMobile = $state(false);
+  $effect(() => {
+    if (typeof window === 'undefined') return;
+    const mql = window.matchMedia('(max-width: 720px)');
+    const update = (): void => {
+      detailIsMobile = mql.matches;
+    };
+    update();
+    mql.addEventListener('change', update);
+    return () => mql.removeEventListener('change', update);
+  });
   const detailHtml = $derived(
     scaledDetail
-      ? recipeToHtml(scaledDetail, { ingredientCheckboxes: true })
+      ? recipeToHtml(scaledDetail, {
+          ingredientCheckboxes: true,
+          ingredientMentions: detailIsMobile,
+        })
       : ''
   );
   const detailToc = $derived(scaledDetail ? recipeToc(scaledDetail) : []);
@@ -1248,6 +1270,24 @@
   // with nothing to skip past is noise, not navigation. Threshold
   // policy lives on recipeTocVisible.
   const showDetailToc = $derived(recipeTocVisible(detailToc));
+
+  // The cooking drawer's rows: display-only descriptors from the same
+  // scaled recipe the detail pane shows, so the scale combobox moves
+  // the drawer's amounts in lockstep. Re-derived when the rune's
+  // selection changes, which is what moves the single highlight.
+  const drawerRows = $derived(
+    scaledDetail ? ingredientDrawerRows(scaledDetail, cookingDrawer.state.selectedName) : []
+  );
+
+  // The cooking drawer belongs to the recipe being read: any
+  // lifecycle exit - recipe switch, Back-to-list (route.recipe -> null),
+  // the edit pane - closes it. close() also wipes the selection, so a
+  // stale highlight never survives into a different recipe's drawer.
+  $effect(() => {
+    void activeId;
+    void pane;
+    cookingDrawer.close();
+  });
 
   // The rendered-recipe container, bound so a TOC click can resolve its
   // target id within this pane's output. Scoping the lookup here keeps it
@@ -1894,6 +1934,105 @@
     }
     if (!wasActive) li.classList.add('is-active');
   }
+
+  // --- cooking-drawer long-press (the mobile mention gesture) ---
+
+  // A 500ms menu-class hold on an ingredient mention opens the
+  // cooking drawer with that ingredient's row highlighted. Travel
+  // beyond the slop (a scroll attempt) or a second finger cancels;
+  // a fired press ticks the haptic (where supported) and its
+  // touchend preventDefaults so the synthesized click never falls
+  // through to the step click-highlight. A plain TAP is not an
+  // opener - it falls through unchanged (desktop parity was dropped
+  // with the mobile-only ruling).
+  const MENTION_PRESS_MS = 500;
+  const MENTION_SLOP = 10; // px of travel that still counts as "held still"
+
+  let mentionPressTimer: ReturnType<typeof setTimeout> | null = null;
+  let mentionPressSpan: Element | null = null;
+  let mentionStartX = 0;
+  let mentionStartY = 0;
+  // Set only when the timer fires, so touchend knows whether to
+  // suppress the synthesized click. Fresh touchstarts re-arm it.
+  let mentionFired = false;
+
+  function clearMentionPress(): void {
+    if (mentionPressTimer !== null) {
+      clearTimeout(mentionPressTimer);
+      mentionPressTimer = null;
+    }
+    if (mentionPressSpan) {
+      mentionPressSpan.classList.remove('pressing');
+      mentionPressSpan = null;
+    }
+  }
+
+  /**
+   * Svelte action on the LIVE detail render container. The mention
+   * spans ride inside an {@html} string, so the gesture cannot attach
+   * to them directly - the container's listeners resolve the span
+   * under the finger via `closest()`, the same resolve-at-touch
+   * pattern the Groceries row lift uses. Non-passive listeners are
+   * load-bearing: Svelte 5 delegates its event attributes to the
+   * document, where Chromium registers touch listeners as passive
+   * and silently drops preventDefault.
+   */
+  function mentionPressAction(node: HTMLElement) {
+    const onStart = (e: TouchEvent): void => {
+      clearMentionPress();
+      if (e.touches.length > 1) return; // palm or second finger: not a deliberate press
+      const target = e.target;
+      if (!(target instanceof Element)) return;
+      const span = target.closest('.cook-ing-mention');
+      if (!span) return;
+      const t = e.touches[0];
+      if (!t) return;
+      mentionFired = false;
+      mentionStartX = t.clientX;
+      mentionStartY = t.clientY;
+      mentionPressSpan = span;
+      span.classList.add('pressing');
+      mentionPressTimer = setTimeout(() => {
+        mentionPressTimer = null;
+        mentionFired = true;
+        clearMentionPress();
+        navigator.vibrate?.(15);
+        cookingDrawer.open(span.getAttribute('data-ing'));
+      }, MENTION_PRESS_MS);
+    };
+    const onMove = (e: TouchEvent): void => {
+      if (mentionPressTimer === null) return;
+      const t = e.touches[0];
+      if (!t) return;
+      if (Math.hypot(t.clientX - mentionStartX, t.clientY - mentionStartY) > MENTION_SLOP) {
+        clearMentionPress();
+      }
+    };
+    const onEnd = (e: TouchEvent): void => {
+      const fired = mentionFired;
+      clearMentionPress();
+      if (fired) {
+        // Canceling touchend suppresses the synthesized click, so a
+        // fired press never also toggles the step highlight (the
+        // Groceries suppression approach - no cross-path flag).
+        e.preventDefault();
+      }
+    };
+    const onCancel = (): void => clearMentionPress();
+    node.addEventListener('touchstart', onStart, { passive: false });
+    node.addEventListener('touchmove', onMove, { passive: false });
+    node.addEventListener('touchend', onEnd, { passive: false });
+    node.addEventListener('touchcancel', onCancel);
+    return {
+      destroy() {
+        clearMentionPress();
+        node.removeEventListener('touchstart', onStart);
+        node.removeEventListener('touchmove', onMove);
+        node.removeEventListener('touchend', onEnd);
+        node.removeEventListener('touchcancel', onCancel);
+      },
+    };
+  }
 </script>
 
 <svelte:window onkeydown={onWindowKey} />
@@ -2431,6 +2570,7 @@
               class="cookbook-render"
               class:cooking={cookingActive}
               bind:this={detailRenderEl}
+              use:mentionPressAction
               onclick={onRenderClick}
               onchange={onRenderChange}
             >
@@ -2737,6 +2877,13 @@
           </div>
         </form>
       {/if}
+      <!-- The cooking-aid drawer (recipe ingredients map legend).
+           Mounts unconditionally at the screen root so a button tap
+           during the Cookbook chunk's load beat still self-heals:
+           the rune carries the open state, this component renders
+           from it whenever it exists. Fixed-position overlay - its
+           mount point inside the pane carries no layout meaning. -->
+      <IngredientsDrawer rows={drawerRows} />
 </ScreenShell>
 
 <!-- Lightbox. Mounted only while open so the DOM stays clean.
@@ -3524,6 +3671,27 @@
   }
   .cookbook-render :global(ol.cook-steps li.is-active::before) {
     left: 0.4rem;
+  }
+  /* Ingredient mention tap targets for the cooking drawer. The spans
+     only EXIST under the mobile breakpoint (the detailIsMobile flag
+     gates the linkify pass - desktop renders are span-free), so these
+     rules need no media query of their own. The dashed accent
+     underline hints "hold me"; user-select + touch-callout guards
+     keep a hold from waking the OS text-selection magnifier, which
+     would otherwise swallow the long-press gesture. */
+  .cookbook-render :global(span.cook-ing-mention) {
+    border-bottom: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent);
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  /* Press feedback: tinted while the finger is down, before the
+     500ms timer fires (the mock's Frame A). */
+  .cookbook-render :global(span.cook-ing-mention.pressing) {
+    background: var(--accent-weak);
+    border-bottom-color: transparent;
+    border-radius: var(--radius-xs);
+    padding: 0 1px;
   }
   /* Source and preview split the panel width evenly. minmax(0, 1fr)
      rather than bare 1fr: a bare 1fr track can't shrink below its

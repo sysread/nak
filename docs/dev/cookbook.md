@@ -53,7 +53,8 @@ unaffected.
   the edge reaches it directly - the recipes tool renders the
   `rendered_markdown` preview the save response (and the get op's
   `preview: true` read) returns. Pure string builders, Deno-clean by
-  contract.
+  contract. Also owns the mention linkify pass and the by-name row
+  dedupe the cooking drawer shares (see "Ingredients drawer" below).
 - `supabase/functions/_shared/cooklang-number.ts` - the cooklang
   number grammar (`parseCooklangNumber`, `splitCooklangRange`, the
   vulgar-fraction glyph table): what counts as an amount or range in
@@ -168,6 +169,22 @@ error copy, the photo-draft
   rating and revert change messages, the History panel's summary label
   and row states, and the action-bar / bookmark button copy.
   Unit-tested at `tests/cookbook-screen.test.ts`.
+- `src/lib/cooking-drawer.svelte.ts` - the cooking drawer's singleton
+  rune (`open` / `selectedName` / `open(name?)` / `close()` /
+  `toggle()`). Same pattern as `extractedTextDrawer.svelte.ts`; the
+  selection is the drawer's single "where was I" highlight and EVERY
+  close path wipes it. Unit-tested at `tests/cooking-drawer.test.ts`.
+- `src/lib/ui/cooking-drawer.ts` - pure row descriptors for the
+  drawer (`ingredientDrawerRows`): the by-name deduped ingredient
+  rows from the SCALED recipe, carrying qty / approx / optional /
+  note / selected. Unit-tested at `tests/cooking-drawer.test.ts`.
+- `src/components/IngredientsDrawer.svelte` - the drawer component
+  (static legend rows, empty state, footer hint, Escape/backdrop/
+  close-X), mounted by Cookbook.svelte; reads the rune, renders from
+  the rows prop.
+- `tests/cooklang-mentions.test.ts` - the mention linkify's matching
+  rules (whole-word, longest-first, plural tolerance, the pinned
+  non-matches).
 - `src/lib/supabase/recipe-records.ts` - the recipe-records domain
   slice of the data layer: record CRUD, the filtered listing (date
   range, tags AND, outcome), the two legs of the cross-recipe search
@@ -634,6 +651,61 @@ tap
   for a sectioned recipe: the flat parse dedupes across sections
   while the render dedupes within each.
 
+## Ingredients drawer (mobile cooking aid)
+
+A reading aid for cooking from a phone: the recipe's ingredients as
+a static "map legend" that slides in from the right edge, so "how
+much salt was in step 15?" doesn't cost the scroll-up-and-lose-your-
+place loop. The whole feature is MOBILE-ONLY - button, mention
+spans, and drawer exist only under the house breakpoint
+`max-width: 720px`; desktop renders are byte-identical to before.
+
+Three pieces:
+
+- **The mention linkify** (shared renderer,
+  `linkifyIngredientMentions`, opt-in via
+  `RecipeHtmlOptions.ingredientMentions`): step prose carries no
+  mention markup - the parser already replaced `@`-tokens with bare
+  display names - so a linkify pass runs LAST in the step-prose
+  pipeline (`esc()` -> `renderInlineEmphasis()` -> linkify) and
+  wraps deduped ingredient names as
+  `<span class="cook-ing-mention" data-ing="...">`. Matching rules:
+  whole-word both sides ("salt" never matches "salting"; a
+  possessive matches with the `'s` outside the span), longest name
+  first at overlapping positions, plural tolerance on the final word
+  ("tomatoes" matches "tomato", consumed INTO the span),
+  case-insensitive with `data-ing` carrying the canonical row name.
+  Only text BETWEEN tags matches, so the emphasis pass's
+  `<strong>`/`<em>` tags are never consumed - which also pins the
+  known limitation: a name straddling an emphasis tag
+  (`*smoked* paprika`) gets no span. The Ingredients block, the
+  Timers context line, and the past-version / edit-preview renders
+  never linkify.
+- **The drawer** (`IngredientsDrawer.svelte` + the
+  `cookingDrawer` rune + `ingredientDrawerRows` in
+  `src/lib/ui/cooking-drawer.ts`): the log drawer's exact mobile
+  geometry (fixed right, full height, `min(85vw, 480px)`, z-40 over
+  a z-35 dim). One static COLUMN of display-only rows - qty (muted),
+  name (bold), optional tag, note line, the approx badge when the
+  scale moved the amount off exact - no checkboxes, no strikethrough,
+  nothing tappable. Rows come from the same `scaledDetail` the pane
+  renders, so the scale combobox moves the drawer's amounts in
+  lockstep; they dedupe by lowercased name (sectioned recipes can
+  yield twins from the per-section dedupe; first row wins).
+- **The long-press** (a Svelte action on the live detail render
+  container): a 500ms hold on a mention span opens the drawer with
+  that ingredient highlighted. Slop + second-finger cancels (a
+  scroll attempt), a 15ms haptic tick on fire, and the fired
+  gesture's touchend preventDefaults so the synthesized click never
+  falls through to the step click-highlight. A plain tap is NOT an
+  opener - it falls through to the existing step highlight.
+
+Selection lifecycle: `open(name?)` sets the single highlight,
+`open()` without a name (the button path) opens unhighlighted, and
+`close()` - reached from backdrop, close X, Escape, recipe switch,
+Back-to-list, and the edit pane via Cookbook's lifecycle effect -
+always wipes it. Reopening shows no highlight.
+
 ## Records
 
 The cooking log: dated entries capturing the journey - "baked it
@@ -821,6 +893,17 @@ keystrokes; the LLM tool path keeps using `listRecipes`.
   (above) shares the checkboxes with this bridge and shares the
   `activeSessions` settings map with the shopping trip - the two
   features' session writes must go through `updateActiveSessions`.
+  The ingredients drawer (see "Ingredients drawer") sits BESIDE
+  this bridge, display-only by design: the checkboxes stay the
+  authoritative "have I got this" surface - the drawer mirrors
+  nothing, writes nothing, and its rows deliberately carry no
+  checked state.
+- **Ingredients drawer** (see "Ingredients drawer" in this doc) -
+  the linkify option and the drawer share the deduped row list
+  (`dedupeIngredientRowsByName`), so a linkified name always has a
+  drawer row to highlight, by construction. The renderer option is
+  off for every other caller; the edge function's renders are
+  untouched (mobile-only feature, and the edge has no drawer).
 - **Offline cache** (`./offline-cache.md`) - a recipe's `favorite` or
   `upcoming` flag is what saves it offline: the offline-sync reconcile
   mirrors the union of both buckets into IndexedDB. The Cookbook
@@ -1094,3 +1177,32 @@ keystrokes; the LLM tool path keeps using `listRecipes`.
   ids and a name with odd characters can't collide. `tests/cooklang.test.ts`
   has a lockstep test that asserts every `recipeToc` id resolves to an
   `id="..."` in the rendered HTML - keep it green.
+- **The mention linkify is mobile-only at the OPTION, not in CSS.**
+  The spans' existence is decided by `detailIsMobile` (a reactive
+  matchMedia in Cookbook.svelte, the Chat.svelte composer-collapse
+  shape) feeding `recipeToHtml`'s `ingredientMentions` flag - not by
+  a media query hiding them. Rotation across the 720px breakpoint
+  re-derives `detailHtml`, so spans appear/disappear live and a
+  drawer left open across a resize simply stays until closed (its
+  opener is gone on desktop; the close paths still work). Do not
+  "simplify" this to a CSS-only gate: the long-press listeners and
+  the drawer are wired to the spans' existence.
+- **The long-press NEEDS its non-passive Svelte action.** The spans
+  ride inside an `{@html}` string, so the gesture attaches to the
+  detail render container and resolves the span via `closest()`.
+  The listeners are registered non-passive because the fired
+  gesture's touchend must `preventDefault()` (killing the
+  synthesized click); Svelte 5 event attributes delegate to the
+  document, where touch listeners are passive and the call is
+  silently dropped. This is the Groceries rowTouchAction precedent -
+  converting the action to `ontouchstart={...}` attributes will
+  silently break the click suppression.
+- **The drawer is a read-only legend, not a second checkbox
+  surface.** Its rows carry no checked state and dispatch no
+  events; the grocery bridge (and cooking mode) remain the sole
+  writers for buyable/used state. The dedupe is by lowercased NAME
+  (first row wins) rather than the render's
+  `name|qty|unit|optional` key, so a sectioned recipe's twin rows
+  collapse into one legend row and the single highlight maps to one
+  row. Cooking mode's row-keyed used marks are unaffected - they key
+  the CHECKBOX rows, which the drawer never renders.

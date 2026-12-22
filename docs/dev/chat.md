@@ -658,6 +658,16 @@ A chat turn goes:
   the top bar that toggles it. Every diagnostic
   breadcrumb from any worker or tool surfaces there
   without needing devtools. See `./logging.md`.
+- **Cookbook** - the recipes top bar renders the tab's
+  copy-ID button and (mobile only) the clipboard-list
+  button that toggles the cooking drawer
+  (`cookingDrawer` rune, `src/lib/cooking-drawer.svelte.ts`);
+  `<IngredientsDrawer />` itself is mounted by
+  Cookbook.svelte, which owns the rows and the lifecycle
+  closes. The button gates on `drawerTab === 'recipes' &&
+  route.recipe` - the same branch as the copy button -
+  because Chat cannot see the parsed recipe cheaply. See
+  `./cookbook.md`, "Ingredients drawer".
 
 ## Gotchas
 

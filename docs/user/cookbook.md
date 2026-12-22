@@ -231,6 +231,31 @@ highlight; clicking the highlighted step again clears it. The
 highlight is local to your current view; switching to another recipe
 clears it automatically, and nothing is saved to the server.
 
+## The ingredients drawer (phones)
+
+While you're reading a recipe on a phone, the top bar has a
+clipboard-list button (left of the logs button). Tap it and a panel
+slides in from the right listing the recipe's ingredients with
+their amounts - one column, plain text, nothing to tap in it. The
+amounts follow the Recipe scale control, so a recipe scaled to 2x
+shows the doubled amounts. Close the drawer with the X or the
+dimmed background.
+
+Ingredient names written in the steps are underlined with a dashed
+line on your phone. **Press and hold** one (about half a second) and
+the drawer opens with that ingredient highlighted - "how much salt
+was in this step?" without scrolling up and losing your place. One
+ingredient is highlighted at a time, and closing the drawer clears
+the highlight (open it from the button for an unhighlighted list).
+
+The drawer is a reading aid only: it shows the recipe's own
+ingredient list and never changes anything. Checking ingredients
+off still happens on the recipe itself (see "Cooking mode" below
+and the grocery-list checkboxes).
+
+The feature is phone-only: on a desktop-sized window there's no
+button, no underlines, and no drawer.
+
 ## Cooking mode
 
 When you're actually cooking, click **Make this now** above the

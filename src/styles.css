@@ -3923,6 +3923,14 @@ button.top-bar-pinned {
   flex-shrink: 0;
 }
 
+/* Mobile-only top-bar button: hidden by default, restored inside the
+   720px block below - the inverse of the transcript-export-toggle
+   mobile-hide pattern. Carries the cooking-aid drawer toggle, which
+   does not exist on desktop. */
+button.recipes-ingredients-toggle {
+  display: none;
+}
+
 @media (max-width: 720px) {
   .top-bar-group {
     display: none;
@@ -3932,6 +3940,14 @@ button.top-bar-pinned {
      toggle would crowd the bar, so they hide here. */
   button.transcript-export-toggle {
     display: none;
+  }
+  /* Inverse of the mobile-hide pattern above: the recipe-ingredients
+     drawer toggle is a mobile-only control (the cooking-aid drawer
+     doesn't exist on desktop), so it hides by default and shows
+     only inside this block. Lives in the recipes top bar, left of
+     the logs toggle. */
+  button.recipes-ingredients-toggle {
+    display: inline-flex;
   }
   button.top-bar-overflow-btn {
     display: inline-flex;

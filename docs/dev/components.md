@@ -821,6 +821,24 @@ entries from
 
 Consumers: `Chat.svelte`.
 
+## `<IngredientsDrawer>`
+
+File: `src/components/IngredientsDrawer.svelte`.
+
+The cooking-aid drawer: the open recipe's ingredients as a
+static, display-only "map legend" (single column, nothing
+tappable), with the single "where was I" highlight on the
+long-pressed ingredient's row. Reads the `cookingDrawer` rune
+(`src/lib/cooking-drawer.svelte.ts`) for open/selection and
+renders the row descriptors Cookbook passes via the `rows`
+prop (built by `ingredientDrawerRows` in
+`src/lib/ui/cooking-drawer.ts` from the same scaled recipe the
+detail pane shows). Mobile-only feature; geometry mirrors the
+log drawer's mobile position. See `./cookbook.md`,
+"Ingredients drawer".
+
+Consumers: `Cookbook.svelte`.
+
 ## `<LibraryList>`
 
 File: `src/components/LibraryList.svelte`.
