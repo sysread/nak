@@ -7763,6 +7763,17 @@
               type="button"
               role="tab"
               class="thread grow"
+              class:active={drawerTab === 'samskara'}
+              aria-selected={drawerTab === 'samskara'}
+              onclick={() => onPickSamskaraTab()}
+              title="Samskara diagnostics - what the model has formed about you, and pipeline health"
+            >Samskara</button>
+          </div>
+          <div class="row thread-row">
+            <button
+              type="button"
+              role="tab"
+              class="thread grow"
               class:active={drawerTab === 'rules'}
               aria-selected={drawerTab === 'rules'}
               onclick={() => onPickRulesTab()}
@@ -7786,17 +7797,6 @@
               >Feedback</button>
             </div>
           {/if}
-          <div class="row thread-row">
-            <button
-              type="button"
-              role="tab"
-              class="thread grow"
-              class:active={drawerTab === 'samskara'}
-              aria-selected={drawerTab === 'samskara'}
-              onclick={() => onPickSamskaraTab()}
-              title="Samskara diagnostics - what the model has formed about you, and pipeline health"
-            >Samskara</button>
-          </div>
         </div>
       </header>
       {#if drawerTab === 'chats'}
