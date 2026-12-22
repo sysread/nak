@@ -4997,14 +4997,15 @@ button.top-bar-pinned {
 
 /* The default-page and diagnostic-modal card stacks - wiki + memory +
    rules changelog rows, the samskara diagnostics blocks, the seedling
-   inspector's intent cards, the intuition drive rows, and the bias
-   profile's row/observation/evidence/thread cards (classes live in
-   their component .svelte files; global CSS reaches them because
-   Svelte scoping only constrains a component's own selectors) - get
-   the same side-border treatment as assistant bubbles: informational
-   content, muted bar. Cards that already carry their own semantic
-   left bar (second-thoughts tone bodies, recall prompt/prose quotes,
-   bias evidence reasons) are deliberately absent - they had the idiom
+   inspector's intent cards, the intuition drive rows, the bias
+   profile's row/observation/evidence/thread cards, and the feedback
+   detail's reply cards (classes live in their component .svelte
+   files; global CSS reaches them because Svelte scoping only
+   constrains a component's own selectors) - get the same side-border
+   treatment as assistant bubbles: informational content, muted bar.
+   Cards that already carry their own semantic left bar
+   (second-thoughts tone bodies, recall prompt/prose quotes, bias
+   evidence reasons) are deliberately absent - they had the idiom
    before the terminal style existed and their colors are richer than
    anything a blanket rule could assign. */
 :root[data-style='terminal'] .wiki-changelog-row,
@@ -5018,7 +5019,8 @@ button.top-bar-pinned {
 :root[data-style='terminal'] .obs-card,
 :root[data-style='terminal'] .bias-evidence-item,
 :root[data-style='terminal'] .key-usage,
-:root[data-style='terminal'] .thread-row {
+:root[data-style='terminal'] .thread-row,
+:root[data-style='terminal'] .feedback-reply {
   border-left: 2px solid var(--muted);
 }
 

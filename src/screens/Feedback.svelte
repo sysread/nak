@@ -568,18 +568,18 @@
         </div>
         <p class="feedback-card-title">{r.title}</p>
         <div class="feedback-card-meta">
-          <span class="subtle feedback-card-kind">{r.kind}</span>
+          <span class="feedback-meta-label">{r.kind}</span>
           {#if statusChipLabel(r.status)}
             <span
               class="feedback-status-chip {statusChipClass(r.status)}"
             >{statusChipLabel(r.status)}</span>
           {/if}
-          <span class="subtle">filed {threadStampLabel(r.created_at)}</span>
+          <span class="feedback-meta-label">filed {threadStampLabel(r.created_at)}</span>
           {#if reportSeen}
-            <span class="subtle feedback-seen">{reportSeen}</span>
+            <span class="feedback-meta-label feedback-seen">{reportSeen}</span>
           {/if}
           {#if r.tool_name}
-            <span class="subtle">about {r.tool_name}</span>
+            <span class="feedback-meta-label">about {r.tool_name}</span>
           {/if}
         </div>
         <div class="feedback-card-section">
@@ -718,7 +718,7 @@
                 <span class="feedback-reply-author">{authorLabel(reply.author)}</span>
                 <span class="subtle">{threadStampLabel(reply.created_at)}</span>
                 {#if seen}
-                  <span class="subtle feedback-seen">{seen}</span>
+                  <span class="feedback-meta-label feedback-seen">{seen}</span>
                 {/if}
               </div>
               <div class="feedback-reply-body">
@@ -782,10 +782,16 @@
     flex-direction: column;
     gap: 0.5rem;
   }
+  /* Content pins the full-contrast foreground (--text): the muted
+     labels and headings around it read as structure, and the pin
+     keeps the report's own words at full strength even if a future
+     host inherits a dimmer color. The bodies below carry the same
+     pin. */
   .feedback-card-title {
     margin: 0;
     font-weight: 600;
     font-size: 1.05rem;
+    color: var(--text);
   }
   .feedback-card-meta {
     display: flex;
@@ -793,8 +799,18 @@
     gap: 0.5rem;
     align-items: center;
   }
-  .feedback-card-kind {
+  /* Meta stamps (kind / filed / about / the Seen-by-desk receipt)
+     read as micro-labels: muted, uppercase, letter-spaced - the same
+     label vocabulary as the rules panel's card headings
+     (.rules-card-heading). The uppercase transform is a no-op on the
+     stamps' date digits, so the tabular numerals stay aligned. */
+  .feedback-meta-label {
     flex-shrink: 0;
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
   }
   /* Status chip: tinted text on the shared chip fill (the same
      vocabulary the sidebar rows use; the class names come from
@@ -822,22 +838,30 @@
     flex-direction: column;
     gap: 0.25rem;
   }
+  /* Section headings read as structure: muted micro-caps (the rules
+     panel's heading treatment), so the full-contrast content under
+     them carries the page's visual weight. */
   .feedback-card-heading {
     margin: 0;
-    font-size: 0.85rem;
+    font-size: 0.8rem;
     font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
   }
   /* Markdown containers: the .md styles own whitespace and block
      spacing inside; these wrappers only guard overflow. (Notes -
      status + transition - stay plain text.) */
   .feedback-card-text {
     overflow-wrap: anywhere;
+    color: var(--text);
   }
   /* Plain-text note: a one-line why from the close/reopen input -
      no markdown, so a bare paragraph with the wrap guard. */
   .feedback-note-text {
     margin: 0;
     overflow-wrap: anywhere;
+    color: var(--text);
   }
   .feedback-card-actions {
     display: flex;
@@ -904,6 +928,7 @@
   }
   .feedback-reply-body {
     overflow-wrap: anywhere;
+    color: var(--text);
   }
   .feedback-reply-compose {
     display: flex;
@@ -932,6 +957,7 @@
   .feedback-transition-note {
     margin: 0;
     overflow-wrap: anywhere;
+    color: var(--text);
   }
   /* Filing form. Mirrors the rules edit form's footer layout: notice
      left, action buttons right. */

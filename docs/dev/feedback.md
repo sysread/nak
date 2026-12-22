@@ -294,6 +294,15 @@ The UI panel's readability fixes, decided 2026-12-18:
   word / kind / filed date as the meta line. A trailing accent dot
   marks a report with unseen activity (the live-refresh consumer
   below); opening the report clears it.
+- **Label/content color hierarchy** (report acf1d4b9): the detail
+  view's meta stamps (kind, filed, about, Seen-by-desk) and the
+  section headings render as muted uppercase micro-labels (the
+  `.rules-card-heading` vocabulary), while the title, the bodies,
+  and the notes pin `--text` at full contrast - structure recedes,
+  content pops. Status chips keep their semantic colors; bare
+  timestamps stay `.subtle`. In the terminal style the reply cards
+  join the informational-card side-bar family (styles.css terminal
+  deltas).
 
 ## Attachments (the filing form's screenshot + the chat-image copy)
 

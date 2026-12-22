@@ -104,7 +104,11 @@ reads while you have the report open.
 
 Report bodies and replies render as markdown (headings, lists,
 code blocks), and the page scrolls - the whole thread is reachable
-on a small screen.
+on a small screen. Within the report page the parts read at a
+glance: the stamps and section headers (kind, filed, Seen by desk,
+Thread, Status history) sit small, grey, and capitalized, while the
+report's words and every reply render at full contrast - the
+content stands apart from the surrounding chrome.
 
 ## Attaching a screenshot
 
