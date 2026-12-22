@@ -50,7 +50,12 @@ Three distinct injection surfaces:
   instructions matched per-turn (see `./rules.md`). Register is
   directive, not inner-life: rules are the user's standing
   instructions, so the block is a system-role message carrying a
-  `nak:rules` provenance comment instead of a `<think>` row. It
+  `nak:rules` provenance comment instead of a `<think>` row. Its
+  wording self-identifies the source (rules the user stated or
+  ratified, not inferred expectations) so the model can tell it
+  apart from the `<think>` chain's learned patterns
+  mid-conversation; see the Delineation sections of
+  [`./rules.md`](./rules.md) and [`./samskara.md`](./samskara.md). It
   splices FIRST at the metadata row's index so the `<think>` chain
   (spliced at the same index) lands after it - the chain keeps its
   documented recency position.

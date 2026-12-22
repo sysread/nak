@@ -509,6 +509,14 @@ describe('every tool available every turn', () => {
     const prompt = buildSystemPrompt();
     expect(prompt).toMatch(/saved rules are standing one-line instructions/i);
     expect(prompt).toMatch(/binding standing instructions from the user/i);
+    // The delineation beat: rules are user-ratified, distinct from the
+    // samskara <think> chain's inferred expectations; same-direction
+    // redundancy is expected, and an inferred pattern is not rule
+    // material (matches the rules tool description's teaching).
+    expect(prompt).toMatch(/user-issued and user-ratified/i);
+    expect(prompt).toMatch(/patterns you inferred on your own/i);
+    expect(prompt).toMatch(/expected redundancy/i);
+    expect(prompt).toMatch(/never rule material unless the user said it/i);
     expect(prompt).toMatch(/yields to the current request/i);
     expect(prompt).toMatch(/first-class default action/i);
     expect(prompt).toMatch(/corrects how you just behaved/i);

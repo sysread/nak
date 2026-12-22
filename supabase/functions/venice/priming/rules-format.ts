@@ -117,5 +117,8 @@ export function formatRulesBlock(rows: RuleFireRow[]): {
 }
 
 function framingLine(): string {
-  return 'The user\'s standing rules for this message (bound situations matched it):';
+  return (
+    'Standing rules (the user stated or ratified them; not your own ' +
+    'inferred expectations) that matched this message:'
+  );
 }

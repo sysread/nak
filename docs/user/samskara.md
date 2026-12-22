@@ -36,6 +36,20 @@ is:
 - **The pulse icon under a message** - the instincts that fired on a
   *single turn*.
 
+## Instincts and rules
+
+Samskara is not the only layer guiding a reply. Rules
+([Rules](./rules.md)) are standing instructions Nak follows
+because you said them or approved them; Samskara is what Nak
+noticed about you on its own. You never write an instinct and
+none waits for your approval - the opposite of Rules, where
+every line is yours to read, edit, pause, or delete.
+
+The two can shape the same reply in the same direction. That is
+expected, not a glitch: two views of the same preference. If
+they ever point different ways, the rule binds - it is your
+instruction; the instinct is only a hunch.
+
 ## The Samskara tab
 
 A tab in the conversation drawer (alongside Chats, Memories, Wiki, and

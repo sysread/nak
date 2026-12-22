@@ -210,7 +210,8 @@ in `docs/user/rules.md`. The dev side has six moving parts:
   `rules` modal value, and the `rule` param (deep-link contract:
   `?drawer=rules&rule=<id>`, never a bare `?rule=`).
 - `src/lib/chat/system-prompt.ts` - `RULES_BLOCK` (the injected-
-  block framing, the yield rule, the capture teaching with the
+  block framing, the rules-vs-samskara delineation, the yield
+  rule, the capture teaching with the
   routing tie-breaker and the closed write surfaces, the
   announce-writes rule) + the SKILLS_BLOCK routing split (the two
   blocks ship together: without the skills-side edit the model
@@ -479,9 +480,48 @@ summaries) after every run. A never-recorded stamp renders
 informational ("never recorded"); a 2h-old tick warns (missed
 hourly run), a 24h-old one alarms (dead cron).
 
+## Delineation: rules and samskara
+
+Two learned-preferences systems can inject overlapping guidance
+into one reply - deliberately. The split is RATIFICATION, and
+the overlap is accepted (same-direction redundancy, never
+contradiction):
+
+- **Rules** own explicit standing instructions. Every rule
+  entered the corpus because the user said it (chat capture) or
+  ratified it (drawer approval, or a live statement that
+  promoted a mined candidate). Register: directive - a
+  system-role block (wire row 4 in
+  [`./prompt-augmentation.md`](./prompt-augmentation.md)).
+- **Samskara** ([`./samskara.md`](./samskara.md)) owns patterns
+  inferred from behavior: substrate -> mints, with no user
+  ratification anywhere in the pipeline. Register: inner life -
+  `<think>` blocks (wire rows 6-7).
+
+A mined-and-approved rule and a minted samskara can state the
+same behavioral preference. That is accepted, not a bug: both
+push the same direction, so the redundancy costs tokens and
+nothing else; a contradiction requires the user to rule against
+their own observed pattern, which is exactly the yield rule
+working (the explicit instruction wins). Do NOT add cross-system
+dedup, suppression, or promotion logic - the trust models differ
+(rules: human ratification; samskara: judged evidence), and
+merging them breaks both.
+
+The delineation is stated in the LLM-facing surfaces as well:
+the rules tool description and RULES_BLOCK teach "rules are
+user-ratified; a merely-inferred pattern is not rule
+material", and each injected block self-identifies its source
+(the rules framing line says the rules were stated or ratified
+by the user; the samskara fire marker says its expectations are
+learned hunches, not rules the user stated).
+
 ## Interactions with other features
 
-- **Samskara** - the D3 shared-embed hoist: one `localEmbed` per
+- **Samskara** - the delineation above (the two systems'
+  ownership split and the accepted overlap); do not build
+  cross-system dedup or precedence on either side. Mechanically,
+  the D3 shared-embed hoist: one `localEmbed` per
   turn serves both fires; `queryFiredSamskaras` gained the
   optional precomputed embed; the fire-pair unit test pins the
   embed-reuse semantics. The rules fire adds one cheap RPC to the

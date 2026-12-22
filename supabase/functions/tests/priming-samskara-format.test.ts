@@ -6,6 +6,7 @@
 // that now runs it.
 import { assert, assertEquals } from 'jsr:@std/assert';
 import {
+  SAMSKARA_FIRE_THINK_MARKER,
   formatPrimingThinks,
   formatRefinementFireThink,
   type FireResult,
@@ -41,6 +42,14 @@ Deno.test('compound: null when summary empty/whitespace, trimmed when present', 
 Deno.test('fire: null when no fired rows', () => {
   assertEquals(formatPrimingThinks({ compoundSummary: null, fire: null }).fire, null);
   assertEquals(formatPrimingThinks({ compoundSummary: null, fire: result([]) }).fire, null);
+});
+
+Deno.test('fire marker self-identifies as inferred patterns, not user-stated rules', () => {
+  // The delineation contract (docs/dev/rules.md + samskara.md): the
+  // block must tell the model its source - learned hunches, distinct
+  // from the rules block's user-ratified standing instructions.
+  assert(SAMSKARA_FIRE_THINK_MARKER.includes('learned about this user on your own'));
+  assert(SAMSKARA_FIRE_THINK_MARKER.includes('not standing rules the user stated'));
 });
 
 Deno.test('fire: renders the orientation sentence + one bullet per fire', () => {

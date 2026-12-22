@@ -9,8 +9,10 @@
  *
  * Rules are one-line instructions for how Nak should behave with the
  * user, each bound to a situation - distinct from skills (task
- * guidance), memories (facts about the user), and custom prompts
- * (always-on persona). The matched subset is spliced into the turn
+ * guidance), memories (facts about the user), custom prompts
+ * (always-on persona), and the samskara instincts (patterns inferred
+ * from behavior, never ratified by the user; see docs/dev/rules.md's
+ * Delineation section). The matched subset is spliced into the turn
  * by the priming stage; the tool is the model's capture and
  * maintenance surface.
  *
@@ -59,7 +61,13 @@ export const rulesSchema = {
   description:
     "Read and maintain the user's saved rules: one-line standing " +
     'instructions for how Nak should behave with them, each bound to ' +
-    'a situation. One tool, one op. list: every rule. get: one rule ' +
+    'a situation. Rules hold what the user ratified - preferences ' +
+    'they stated or approved. They are distinct from the learned ' +
+    'expectations in your <think> blocks, which are patterns you ' +
+    'inferred on your own: same-direction guidance from both is ' +
+    'expected redundancy, not a conflict to reconcile, and a ' +
+    'pattern you merely inferred is never rule material unless the ' +
+    'user said it. One tool, one op. list: every rule. get: one rule ' +
     'by id. search: rules matching a phrase. save: create a rule, ' +
     'or update one by id (the create checks for a semantically ' +
     'existing rule first and returns it instead of duplicating; if ' +

@@ -47,7 +47,11 @@ Deno.test('formatRulesBlock renders the provenance comment, framing, and flatten
   const { body, rendered } = formatRulesBlock([row(), row({ statement: 's\nmulti\tline' })]);
   assert(body !== null);
   assert(body.startsWith(RULES_MARKER));
-  assert(body.includes('standing rules'));
+  // The framing line self-identifies the source: user-ratified rules,
+  // not the model's own inferred expectations (the samskara think
+  // blocks' register).
+  assert(body.includes('Standing rules'));
+  assert(body.includes('the user stated or ratified them'));
   assert(body.includes('- lead with the diff'));
   assert(body.includes('- s multi line'), 'newlines and tabs must collapse');
   assertEquals(rendered.length, 2);

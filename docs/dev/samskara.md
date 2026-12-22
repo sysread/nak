@@ -1543,6 +1543,39 @@ summarize. Oldest summary first, capped at
 selected - its summary stays as-is because there is nothing new
 to fold in.
 
+## Delineation: rules and samskara
+
+Samskara is one of two learned-preferences systems that can
+inject overlapping guidance into one reply - deliberately. The
+split is RATIFICATION, and the overlap is accepted
+(same-direction redundancy, never contradiction):
+
+- **Samskara** (this doc) owns patterns inferred from behavior:
+  substrate -> mints, with no user ratification anywhere in the
+  pipeline. Register: inner life - `<think>` blocks (wire rows
+  6-7 in [`./prompt-augmentation.md`](./prompt-augmentation.md)).
+- **Rules** ([`./rules.md`](./rules.md)) own explicit standing
+  instructions: every rule entered the corpus because the user
+  said it or ratified it. Register: directive - a system-role
+  block (wire row 4).
+
+A mined-and-approved rule and a minted samskara can state the
+same behavioral preference. That is accepted, not a bug: both
+push the same direction, so the redundancy costs tokens and
+nothing else; a contradiction requires the user to rule against
+their own observed pattern, which is exactly the yield rule
+working (the explicit instruction wins). Do NOT add cross-system
+dedup, suppression, or promotion logic - the trust models differ
+(rules: human ratification; samskara: judged evidence), and
+merging them breaks both.
+
+The delineation is stated in the LLM-facing surfaces as well:
+the samskara fire marker says its expectations are learned
+hunches, not rules the user stated; the rules framing line,
+RULES_BLOCK, and the rules tool description say the rules are
+user-ratified and that a merely-inferred pattern is not rule
+material.
+
 ## Interactions with other features
 
 - **Evaluation** - the :13 reap cron statement now orders
@@ -1557,7 +1590,9 @@ to fold in.
   a source missing from EMBED_SOURCES is the 2026-08 outage's
   failure shape, and the name-list test pins membership.
 
-- **Rules** (see `./rules.md`) - the D3 shared-embed hoist: the
+- **Rules** (see [`./rules.md`](./rules.md)) - the delineation
+  above (the two systems' ownership split and the accepted
+  overlap). Mechanically, the D3 shared-embed hoist: the
   think-chain stage starts ONE localEmbed call for the user text and
   hands the promise to both `fireSamskaras` and `fireRules`
   (`queryFiredSamskaras` takes the optional precomputed embed; the

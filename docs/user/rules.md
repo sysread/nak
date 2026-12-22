@@ -19,6 +19,27 @@ deliberate:
 - **Custom prompts** (Settings -> Prompts) - voice and persona
   shaping that ride every reply wholesale.
 
+## Rules and instincts
+
+Rules are not the only thing Nak learns. There is a second
+layer, Samskara ([Samskara](./samskara.md)): instincts Nak
+notices about you on its own, from watching your conversations.
+The difference:
+
+- **Rules** are instructions Nak follows because you said them
+  or approved them. Every rule is yours to read, edit, pause,
+  or delete.
+- **Samskara** is what Nak noticed about you on its own. You can
+  look at it, but you do not write it, and nothing in it waits
+  for your approval.
+
+Sometimes both shape the same reply in the same direction - a
+rule you set and an instinct Nak formed can agree. That is
+expected, not a glitch: two views of the same preference. And
+because a rule is your instruction while an instinct is only a
+hunch, the rule is the one that binds if they ever point
+different ways.
+
 ## How Nak uses rules
 
 Every message you send, Nak quietly matches your rules against
