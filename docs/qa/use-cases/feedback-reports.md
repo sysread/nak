@@ -287,6 +287,40 @@ the reports) while unhandled news exists, never consume it.
    refusal (arming asserts a handled queue); after handling,
    `arm` exits 0 with the arm line.
 
+### The desk-liveness pass (the drawer's heartbeat pill)
+
+Run with the local stack up. The pill reads ONLY
+`app_config.feedback_desk_last_seen`, so no report rows are
+needed; every state change is a SQL write to that one column.
+The desk CLI runs `NAK_TARGET=local`.
+
+1. Green: with the Feedback drawer open and the dev user on the
+   admin allowlist, run `NAK_TARGET=local mise run feedback poll`
+   (exit 1 quiet is the expected shape - the poll stamps the
+   heartbeat either way). Within one refresh tick the pill reads
+   "Desk on watch · seen just now" (or "seen N min ago") with the
+   green dot.
+2. Live refresh, then yellow: leave the drawer open and backdate
+   the stamp (`mise run dev-sql "update app_config set
+   feedback_desk_last_seen = now() - interval '25 minutes';"`) -
+   WITHOUT reloading, the open drawer's 60s tick flips the pill to
+   "Desk quiet · last seen 25 min ago" with the yellow dot (the
+   tick both re-reads and re-ages the label).
+3. Gray, both shapes: backdate past the window (`... - interval
+   '2 hours'`) - the next tick reads "No desk watching" with the
+   gray dot and shows NO time; then set the stamp null (`set
+   feedback_desk_last_seen = null`) - the same gray "never ran"
+   shape.
+4. Four theme arms at 390px: cycle dark/light x soft/terminal
+   with the pill visible in each band; the dot's computed
+   background is var(--ok) / var(--warn) / var(--muted) resolved
+   per arm and the three dots stay distinguishable (yellow keeps
+   contrast on the light arms - --warn is the dark #b45309 there,
+   not the samskara dot's hard-coded #f59e0b).
+5. Cleanup: restore the stamp (`update app_config set
+   feedback_desk_last_seen = now();`) - the desk's next poll keeps
+   it fresh anyway; no report rows were created.
+
 ## Expected
 
 - The report lands in `feedback_reports` with `user_id` = dev user,
@@ -323,6 +357,12 @@ the reports) while unhandled news exists, never consume it.
   receipts untouched); after the desk replies/sets on each, ack
   exits 0 and the watermark advances; a human-closed terminal
   report never blocks; arm refuses the same way.
+- The desk-liveness pass: a fresh stamp reads "Desk on watch" with
+  the green dot; a 25-minute-old stamp flips the open drawer to
+  "Desk quiet" (yellow) on its own tick, no reload; past the
+  window or null, the pill reads "No desk watching" (gray) and
+  shows no time; the three dots stay distinguishable across all
+  four theme arms at 390px.
 
 ## Results log
 
@@ -342,3 +382,4 @@ the reports) while unhandled news exists, never consume it.
 | 2026-12-21 | local stack + worktree Vite (:5173), Playwright attached as dev user (admin granted) | tab-order pre-squash (drawer strip reorder only) | PASS (drawer tab-strip order, both viewports). Change: the bottom three nav blocks in Chat.svelte moved Rules/Feedback/Samskara -> Samskara/Rules/Feedback - a pure 11-line block move (git diff: 11 ins / 11 del, all Samskara-block lines); the drawerTab union, the onPick* routers, and every `{:else if drawerTab === ...}` chain untouched. Order-semantics audit (the reorder is safe because nothing keys off markup order): drawerTab derives from `route.drawer ?? 'chats'` (URL identity, so deep links ?drawer=<name> and the default tab are order-independent); the tablist has NO arrow-key nav (the only ArrowUp/Down handler in the file is scoped to the conversation-search input); the tablist exists exactly once (no mobile twin - the mobile surface reuses the same sidebar-nav). LIVE desktop 1280x800: strip asserted Chats/Groceries/Recipes/Wiki/Library/Skills/Artifacts/Memories/Samskara/Rules/Feedback (Feedback visible, dev user in admin_user_ids); click-through of all three - ?drawer=samskara + active tab + Samskara panel (compound summary/pipeline health), ?drawer=rules + Rules panel, ?drawer=feedback + Feedback queue. LIVE 390x844: same strip order asserted; all three click-through again (URL, active state, panel visible with the right content). Console clean. Gate: mise run check exit 0 unpiped (functions-check + functions-test 1079 passed + vitest green inside). Side note (reported, unchanged): the strip is thematic, not chronological - the only placement fitting no obvious scheme is Skills (Oct) between Library (May) and Artifacts (Jun); plausibly paired with Artifacts, left alone per the no-other-changes instruction. A happy accident of the reorder: the admin-gated Feedback tab moving to LAST means the strip's visible tail no longer shifts between admin and non-admin accounts. Teardown: verified below. |
 | 2026-12-22 | local stack + worktree Vite (:5173), Playwright attached as dev user (admin granted), 390x844 viewport | feedback-color pre-squash (label/content color hierarchy) | PASS (all four theme arms). Change: the detail view's meta stamps (kind, filed, about, Seen-by-desk) and section headings render as muted uppercase micro-labels (.feedback-meta-label / .feedback-card-heading, the .rules-card-heading vocabulary); the title, bodies, and notes pin --text; status chips keep their semantic colors; bare timestamps stay .subtle; the terminal arm adds the reply cards to the informational-card 2px muted side-bar family (styles.css terminal deltas). Report seeded via SQL (bug 4c55088c, tool_name set, desk reply, two transitions, desk_seen_at stamped so every marker rendered); detail opened via the ?drawer=feedback&report=<id> deep link. LIVE getComputedStyle assertions at 390x844 on ALL FOUR arms: .feedback-meta-label color == --muted with textTransform uppercase (and the meta strip renders BUG / Open chip / FILED <stamp> / SEEN BY DESK <stamp> / ABOUT MEMORY_SEARCH - digits unaffected by the transform); .feedback-card-title, .feedback-card-text, .feedback-reply-body, .feedback-note-text color == --text in every arm; label color != body color in every arm (the distinction itself); open chip == --warn; .feedback-card-heading muted + uppercase; terminal arms: .feedback-reply border-left 2px solid --muted, soft arms stay 1px. Viewport screenshots eyeballed on light/soft, dark/terminal, and light/terminal: the hierarchy reads (labels recede, content pops), no contrast loss, reply card's left bar visible in terminal. Console clean. Cleanup: probe row deleted (replies + transitions cascade verified 0); QA screenshots parked in scratch/qa-artifacts (gitignored). STACK LEFT RUNNING deliberately: a foreign "zz ack-refusal probe" report row (filed_by=nak) landed mid-window from another session's live QA - teardown is that session's to run (my browser verified down: zero ms-playwright processes). |
 | 2026-12-22 | local stack (schema applied fresh at bring-up), desk CLI only, no browser | ack-refusal pre-squash (the ack-swallow fix, report acf1d4b9) | Ack-refusal pass, all 4 steps P. (1) Refusal: open probe seeded, OLD watermark written by hand; `ack` exit 1 naming `[00000000] zz ack-refusal probe` with the handle-first instruction; watermark file byte-identical after; `desk_seen_at` still null (no receipt forged either). (2) Handle + consume: desk `reply` exit 0, then `ack` exit 0 - watermark advanced to the queue's newest news, `desk_seen_at` stamped. (3) Human-closed exception: `done` report seeded with an account-actor transition, old watermark restored; `ack` exit 0 (terminal rows never block). (4) Arm refuses too: `arm` exit 1 naming the unhandled probe; after a desk reply, `arm` exit 0 with the arm line ("Queue quiet: 2 open, 0 in_progress" - both open reports desk-handled, the gate correctly not counting them). Unit layer: 56 tests green incl. the executed truth table (unhandled/desk-replied/human-closed/reopened/model-replied-after-desk) and both CLI exit paths against the sandboxed cwd (symlinked scripts, shimmed `supabase status`). Cleanup: probe rows deleted, cascade verified 0. |
+| 2026-12-22 | local stack (fresh bring-up) + worktree Vite (:5173), harness Playwright MCP as dev user (admin granted), 390x844 | desk-liveness pre-squash (0792f1ee + docs) | Desk-liveness pass, all 4 steps P, driven through the harness Playwright MCP (the repo Playwright's pinned browser revision was missing from the cache - note for next session: the MCP browser works; a scratch .mjs against node_modules' @playwright does not unless `playwright install` runs). (1) GREEN: a real `NAK_TARGET=local feedback poll` (exit 1 quiet - still stamps, age verified 4s in psql) rendered "Desk on watch · seen 1 min ago", dot rgb(21,128,61) = --ok, pill visible at 390px. (2) YELLOW via LIVE TICK: backdating the stamp 25 min while the drawer stayed open flipped the pill to "Desk quiet · last seen 25 min ago" (dot rgb(180,83,9) = light --warn #b45309) on the open panel's own 60s tick - no reload. (3) GRAY stale (2h backdate): "No desk watching", dot = --muted, NO time shown; GRAY absent (stamp nulled + drawer remount): identical honest shape. (4) All four theme arms sampled (colorMode/uiStyle written into profiles.settings via SQL + reload): dark/soft #22c55e/#eab308/#8b94a3, dark/terminal #22c55e/#eab308/#909090 (terminal overrides --muted only), light/soft #15803d/#b45309/#52525b, light/terminal #15803d/#b45309/#4f4f4f - three pairwise-distinct dot colors per arm; the yellow-on-light worry is moot because light --warn is dark amber #b45309 (the samskara dot's hard-coded #f59e0b would have washed out). Screenshots eyeballed (yellow + gray on light/soft): the pill reads at a glance above the panel content. Console clean (0 errors across 40 messages). Cleanup: stamp restored to now(); no report rows created (the pill reads only app_config). Teardown VERIFIED by process/port checks: dev-local + vite + functions pids killed (the mise wrapper survived the first kill - the doc's gotcha again - SIGKILL on the node pid landed), supabase stop, ports 54321/54322/5173 silent, 0 supabase containers, 0 playwright/chrome processes. |

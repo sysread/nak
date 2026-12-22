@@ -12,6 +12,8 @@
  * different vocabulary ('account' / 'desk') with its own label map.
  */
 import {
+  DESK_ALIVE_WINDOW_MINUTES,
+  DESK_POLL_FRESH_MINUTES,
   MAX_FEEDBACK_BODY_CHARS,
   MAX_FEEDBACK_REPLY_BODY_CHARS,
   MAX_FEEDBACK_STATUS_NOTE_CHARS,
@@ -389,6 +391,90 @@ export function hasUnseenFeedbackActivity(
   unseen: string[]
 ): boolean {
   return unseen.includes(reportId);
+}
+
+// ---------------------------------------------------------------
+// Desk liveness (the drawer heartbeat pill)
+// ---------------------------------------------------------------
+
+/** Refresh cadence for the Feedback panel's desk-liveness read.
+ * The heartbeat itself only moves at the desk's poll cadence, so a
+ * minute-grained re-read is all the honesty the pill needs. */
+export const DESK_REFRESH_MS = 60_000;
+
+/** The indicator's three states: actively watching (green), inside
+ * the alive window but past the poll cadence (yellow), or stale /
+ * never stamped (gray). */
+export type DeskLivenessState = 'watching' | 'quiet' | 'unattended';
+
+export interface DeskLivenessVerdict {
+  state: DeskLivenessState;
+  /** The full label the row renders next to the dot. */
+  label: string;
+}
+
+/** Minute-precise "N min ago" fragment for the pill label, or
+ * "just now" inside the first minute - a sub-minute age rendering
+ * as "0 min ago" would read as a rounding lie. */
+function minutesAgoLabel(ageMs: number): string {
+  const minutes = Math.max(0, Math.floor(ageMs / 60_000));
+  return minutes === 0 ? 'just now' : `${minutes} min ago`;
+}
+
+/**
+ * The desk-liveness verdict for the Feedback drawer's indicator,
+ * from the heartbeat the desk CLI's poll/ack/arm cycle stamps
+ * (app_config.feedback_desk_last_seen). Three bands:
+ *
+ *   - watching (green): under DESK_POLL_FRESH_MINUTES old - the
+ *     desk's poll cadence is beating.
+ *   - quiet (yellow): under DESK_ALIVE_WINDOW_MINUTES (the same
+ *     window the edge tool's intake_status op uses, imported from
+ *     the canonical constants so the two surfaces cannot drift)
+ *     but past the poll cadence - the machine may be napping.
+ *   - unattended (gray): older than that, or no stamp at all.
+ *
+ * Honest-absence posture (the intake_status op's contract): a
+ * missing, empty, or unparseable stamp renders "No desk watching" -
+ * never a stale time dressed up as live, and a failed read degrades
+ * to the same gray rather than showing alive on uncertainty.
+ * `nowMs` is injectable so the truth table is pin-able in tests.
+ */
+export function deskLiveness(
+  lastSeen: string | null | undefined,
+  nowMs: number = Date.now()
+): DeskLivenessVerdict {
+  const ABSENT: DeskLivenessVerdict = {
+    state: 'unattended',
+    label: 'No desk watching',
+  };
+  if (!lastSeen) return ABSENT;
+  // Normalize pg's text rendering of a timestamptz ('2026-12-22
+  // 10:00:00+00' - space separator, two-digit offset) into the shape
+  // Date.parse accepts. The same column can be read through the CLI's
+  // SQL path or PostgREST, and the edge tool's intakeStatusOp carries
+  // the identical normalization (feedback-ops.ts normalizeTs) - a
+  // stamp that parses there must parse here.
+  const normalized = lastSeen
+    .replace(' ', 'T')
+    .replace(/([+-]\d{2})$/, '$1:00');
+  const then = Date.parse(normalized);
+  if (Number.isNaN(then)) return ABSENT;
+  const ageMs = nowMs - then;
+  const aliveMs = DESK_ALIVE_WINDOW_MINUTES * 60_000;
+  if (ageMs < DESK_POLL_FRESH_MINUTES * 60_000) {
+    return {
+      state: 'watching',
+      label: `Desk on watch · seen ${minutesAgoLabel(ageMs)}`,
+    };
+  }
+  if (ageMs < aliveMs) {
+    return {
+      state: 'quiet',
+      label: `Desk quiet · last seen ${minutesAgoLabel(ageMs)}`,
+    };
+  }
+  return ABSENT;
 }
 
 // ---------------------------------------------------------------

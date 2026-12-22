@@ -641,6 +641,14 @@ every update) so it's covered here rather than in its own file.
   `updateActiveSessions` in `supabase/settings.ts` for the
   read-modify-write every session-map writer must use. Rides the
   same coercer + merge-RPC contract as every other field.
+- **Feedback reports** (`./feedback.md`) - the Feedback drawer's
+  desk-liveness indicator reads the desk's heartbeat through the
+  settings slice's `getFeedbackDeskLastSeen`
+  (`app_config.feedback_desk_last_seen`, the same advisory
+  app_config read pattern as the price caps and the admin
+  allowlist). A settings-slice change that touches the app_config
+  reads must keep the stamp column decoupled from
+  `venice_api_key`'s secrecy contract.
 - **Speech** (`./speech.md`) - the AI pane's "Read replies aloud"
   subsection writes `speechVoiceUri` through the standard auto-apply
   contract (`persistSpeechVoiceUri`); the assistant-message speaker

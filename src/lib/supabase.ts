@@ -365,6 +365,10 @@ export class SupabaseService {
     return settingsApi.getIsAdmin(this.client);
   }
 
+  async getFeedbackDeskLastSeen(): Promise<string | null> {
+    return settingsApi.getFeedbackDeskLastSeen(this.client);
+  }
+
   async fetchUsage(opts: UsageRequestOptions = {}): Promise<UsageModelBucket[]> {
     return veniceProxyApi.fetchUsage(this.client, opts);
   }

@@ -329,6 +329,54 @@ The UI panel's readability fixes, decided 2026-12-18:
   join the informational-card side-bar family (styles.css terminal
   deltas).
 
+## The desk-liveness indicator (the drawer's heartbeat pill)
+
+At the top of the Feedback panel a small status row answers "is
+anyone watching the queue right now?" - the browser-side consumer
+of the same heartbeat the intake_status op reads. Three bands:
+
+- **Green, "Desk on watch · seen N min ago"** - the heartbeat is
+  under `DESK_POLL_FRESH_MINUTES` (15) old: the desk's poll
+  cadence is beating.
+- **Yellow, "Desk quiet · last seen N min ago"** - under
+  `DESK_ALIVE_WINDOW_MINUTES` (45) but past the poll cadence: the
+  machine may be napping. This is the SAME 45-minute window the
+  edge tool's `intakeStatusOp` uses
+  (`supabase/functions/venice/tools/feedback-ops.ts:736-778`),
+  imported from the canonical constants file (`src/lib/feedback.ts`)
+  rather than copied - the parity pin
+  (`tests/feedback-limits-parity.test.ts`) keeps the Deno mirror
+  honest, and the verdict helper cannot drift from the op.
+- **Gray, "No desk watching"** - older than the window, or no
+  stamp at all. Absence reads as absence (Jeff's ruling: gray, not
+  red - it is not an alarm), and the label never shows a stale
+  time dressed up as live.
+
+Mechanics:
+
+- **The signal** - `app_config.feedback_desk_last_seen`, stamped
+  by every desk poll/ack/arm (`buildHeartbeatSql`); the desk's
+  10-minute automation keeps it fresh while Jeff's machine is
+  awake (see "Unattended operation" below).
+- **The read** - `getFeedbackDeskLastSeen` in the settings slice
+  (`src/lib/supabase/settings.ts`), delegated one-for-one through
+  the facade; the price-caps/admin-allowlist read pattern
+  (selects only the stamp column, never `venice_api_key`). Any
+  error or missing row returns null, which the pill renders as
+  the gray state: a failed read degrades to honest absence, never
+  to a live-looking guess.
+- **The verdict** - `deskLiveness(lastSeen, nowMs)` in
+  `src/lib/ui/feedback.ts` (pure, injectable clock, truth-table
+  tested with both band boundaries pinned). It normalizes pg's
+  two-digit-offset text form the same way the edge op's
+  `normalizeTs` does, so a stamp that parses there parses here.
+- **The refresh** - read on panel mount + every `DESK_REFRESH_MS`
+  (60s) via `setInterval`, cleared when the panel unmounts (the
+  drawer tab's `{:else if}` chain destroys the panel on tab
+  switch). No realtime: the stamp only moves at the desk's poll
+  cadence, so a minute-grained re-read is all the honesty the
+  pill needs.
+
 ## Attachments (the filing form's screenshot + the chat-image copy)
 
 Design decided 2026-12-18 (report a93ef0dc's third ask). One
@@ -547,6 +595,12 @@ a desk read adds nothing Jeff hasn't seen.
   the desk_seen receipt refreshes the open detail only and never
   marks unseen). See `logging.md` and "Notifications on
   feedback events" above.
+- **Settings** - the desk-liveness indicator reads its heartbeat
+  through the settings slice's `getFeedbackDeskLastSeen`
+  (`src/lib/supabase/settings.ts`, the same app_config
+  advisory-read pattern as the price caps and the admin allowlist).
+  The settings slice is the only coupling - no settings BLOB key
+  is involved. See `./settings.md`.
 
 ## Gotchas
 

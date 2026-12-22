@@ -86,7 +86,18 @@ popup fired.
 ## The Feedback screen
 
 The drawer's Feedback tab is the administrator's window on the
-queue. The list reads like an issues list: each row shows a status
+queue. At the top of the screen a small status pill shows whether
+the desk is watching the queue right now. A green dot with
+"Desk on watch · seen 2 min ago" means the desk is actively
+checking in. A yellow dot with "Desk quiet" means it checked in
+recently but has gone still - the desk watches the queue while
+your machine is awake, so a nap or a closed laptop shows up here
+as quiet, not as a problem. A gray dot with "No desk watching"
+means there is no live desk on the queue: nothing is broken, but
+new reports will wait until the desk wakes up. The pill refreshes
+about once a minute while the screen is open.
+
+The list reads like an issues list: each row shows a status
 dot, the report's title, and (under it) the status, the kind, and
 the day it was filed. The screen is live: when the desk replies or
 moves a report's status, the open report and its list row update

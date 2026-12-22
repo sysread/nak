@@ -97,6 +97,31 @@ export async function getIsAdmin(client: SupabaseClient): Promise<boolean> {
 }
 
 /**
+ * Read the feedback desk's heartbeat (app_config.
+ * feedback_desk_last_seen) for the Feedback drawer's liveness
+ * indicator. The desk CLI's poll/ack/arm cycle stamps it; the panel
+ * derives green/yellow/gray from its age. Selects only the stamp
+ * column - never venice_api_key - for the same reason getPriceCaps
+ * and getIsAdmin do. Returns null on any error or an unstamped row:
+ * the read is advisory, and the indicator's honest-absence posture
+ * renders null as "No desk watching" rather than showing a live-looking
+ * state on uncertainty.
+ */
+export async function getFeedbackDeskLastSeen(
+  client: SupabaseClient
+): Promise<string | null> {
+  const { data, error } = await client
+    .from('app_config')
+    .select('feedback_desk_last_seen')
+    .eq('id', true)
+    .maybeSingle();
+  if (error || !data) return null;
+  const stamp = (data as { feedback_desk_last_seen?: unknown } | null)
+    ?.feedback_desk_last_seen;
+  return typeof stamp === 'string' && stamp.length > 0 ? stamp : null;
+}
+
+/**
  * Read the project-global model_feature_rejections table: wire fields
  * (e.g. 'venice_parameters.disable_thinking') that a model's backend
  * rejects with strict validation, discovered and recorded at runtime

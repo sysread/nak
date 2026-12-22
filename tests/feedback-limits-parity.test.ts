@@ -31,7 +31,7 @@ const EXPECTED_KEYS = [
   'MAX_FEEDBACK_TOOL_NAME_CHARS',
 ];
 
-const CANONICAL_EXTRAS: string[] = [];
+const CANONICAL_EXTRAS: string[] = ['DESK_POLL_FRESH_MINUTES'];
 
 describe('feedback limits Deno-island mirror', () => {
   it('exports the same constant set as the canonical file', () => {

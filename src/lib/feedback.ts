@@ -41,6 +41,15 @@ export const FEEDBACK_LIST_LIMIT = 50;
  * omission). */
 export const DESK_ALIVE_WINDOW_MINUTES = 45;
 
+/** How fresh a heartbeat must be for the drawer's desk-liveness
+ * indicator to read as actively on watch (green). Inside this window
+ * the desk's poll cadence is beating; between this and
+ * DESK_ALIVE_WINDOW_MINUTES the heartbeat is aging toward stale and
+ * the indicator shows the quiet band (yellow). UI-display knowledge
+ * only - the edge tool has no reason to know it, which is why this
+ * rides CANONICAL_EXTRAS in the parity pin instead of the mirror. */
+export const DESK_POLL_FRESH_MINUTES = 15;
+
 /** Valid kind values (mirrors the DB check constraint; the schema's
  * op enum validates against this before the edge tool runs). */
 export const FEEDBACK_KINDS = ['bug', 'friction', 'idea'] as const;

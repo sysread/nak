@@ -16,6 +16,7 @@ import {
   authorLabel,
   clearFeedbackUnseen,
   closeFeedbackPayload,
+  deskLiveness,
   deskSeenMarker,
   feedbackActionNotice,
   feedbackAttachmentFileError,
@@ -520,5 +521,108 @@ describe('unseen-activity indicators (the log-relay nav dot)', () => {
     expect(hasUnseenFeedbackActivity('a', ['a', 'b'])).toBe(true);
     expect(hasUnseenFeedbackActivity('c', ['a', 'b'])).toBe(false);
     expect(hasUnseenFeedbackActivity('a', [])).toBe(false);
+  });
+});
+
+describe('deskLiveness (the drawer heartbeat pill)', () => {
+  const NOW = Date.parse('2026-12-22T10:00:00Z');
+  const min = (n: number) => n * 60_000;
+
+  // Absence is the honest state: no stamp yet, an empty value, or a
+  // string Date.parse rejects all read as "No desk watching" - never
+  // as a live-looking time, never as an error.
+  it('reads absent / unparseable stamps as unattended', () => {
+    for (const stamp of [null, undefined, '', 'not a date']) {
+      const v = deskLiveness(stamp, NOW);
+      expect(v.state).toBe('unattended');
+      expect(v.label).toBe('No desk watching');
+    }
+  });
+
+  it('green band: a fresh heartbeat reads as on watch', () => {
+    expect(deskLiveness(new Date(NOW - min(2)).toISOString(), NOW)).toEqual({
+      state: 'watching',
+      label: 'Desk on watch · seen 2 min ago',
+    });
+    // Sub-minute age is minute-precision honest: "just now", not 0.
+    expect(deskLiveness(new Date(NOW - 30_000).toISOString(), NOW)).toEqual({
+      state: 'watching',
+      label: 'Desk on watch · seen just now',
+    });
+    expect(
+      deskLiveness(new Date(NOW - min(14)).toISOString(), NOW).state
+    ).toBe('watching');
+  });
+
+  it('the 15-minute boundary: exactly 15 min is already quiet', () => {
+    expect(
+      deskLiveness(new Date(NOW - min(15)).toISOString(), NOW)
+    ).toEqual({
+      state: 'quiet',
+      label: 'Desk quiet · last seen 15 min ago',
+    });
+    expect(
+      deskLiveness(new Date(NOW - min(15) + 1).toISOString(), NOW).state
+    ).toBe('watching');
+  });
+
+  it('yellow band: inside the alive window but past the poll cadence', () => {
+    expect(deskLiveness(new Date(NOW - min(23)).toISOString(), NOW)).toEqual({
+      state: 'quiet',
+      label: 'Desk quiet · last seen 23 min ago',
+    });
+    expect(
+      deskLiveness(new Date(NOW - min(44)).toISOString(), NOW).state
+    ).toBe('quiet');
+  });
+
+  it('the 45-minute boundary: exactly 45 min is already unattended', () => {
+    expect(deskLiveness(new Date(NOW - min(45)).toISOString(), NOW)).toEqual({
+      state: 'unattended',
+      label: 'No desk watching',
+    });
+    expect(
+      deskLiveness(new Date(NOW - min(45) + 1).toISOString(), NOW).state
+    ).toBe('quiet');
+  });
+
+  it('minute precision floors: 2.9 min reads as 2 min ago', () => {
+    expect(
+      deskLiveness(new Date(NOW - min(2) - 54_000).toISOString(), NOW).label
+    ).toBe('Desk on watch · seen 2 min ago');
+  });
+
+  it('a singular minute reads "1 min ago"', () => {
+    expect(
+      deskLiveness(new Date(NOW - min(1)).toISOString(), NOW).label
+    ).toBe('Desk on watch · seen 1 min ago');
+  });
+
+  it('parses the pg two-digit-offset text form (the edge op normalizeTs shape)', () => {
+    // The stamp's CLI/psql rendering ('+00', space separator) must not
+    // read as absent - feedback-ops.ts normalizeTs is the precedent.
+    expect(deskLiveness('2026-12-22 09:58:00+00', NOW).state).toBe('watching');
+    expect(deskLiveness('2026-12-22 09:35:00+00', NOW).state).toBe('quiet');
+  });
+
+  it('a future stamp (clock skew) reads as on watch, just now', () => {
+    expect(deskLiveness(new Date(NOW + min(5)).toISOString(), NOW)).toEqual({
+      state: 'watching',
+      label: 'Desk on watch · seen just now',
+    });
+  });
+
+  // Wiring pin (the ordering-guardrail pattern): the row, the refresh
+  // cadence, and the facade call live in the template/effect, so the
+  // source is read directly.
+  it('wires the verdict, the 60s refresh, and the facade read into the panel', () => {
+    const panel = readFileSync(
+      new URL('../src/screens/Feedback.svelte', import.meta.url),
+      'utf8'
+    );
+    expect(panel).toContain('deskLiveness(');
+    expect(panel).toContain('DESK_REFRESH_MS');
+    expect(panel).toContain('getFeedbackDeskLastSeen()');
+    expect(panel).toContain('{deskVerdict.label}');
   });
 });

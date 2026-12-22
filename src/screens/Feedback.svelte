@@ -51,6 +51,7 @@
   import {
     actorLabel,
     authorLabel,
+    deskLiveness,
     deskSeenMarker,
     feedbackActionNotice,
     feedbackAttachmentFileError,
@@ -61,6 +62,7 @@
     statusChipClass,
     statusChipLabel,
     threadStampLabel,
+    DESK_REFRESH_MS,
     type FeedbackAction,
     type FeedbackActionState,
     type FeedbackPanelSurface,
@@ -111,6 +113,39 @@
     if (!app.supabase) return;
     if (feedbackStore.loaded || feedbackStore.loading) return;
     void runFeedbackSearch(app.supabase);
+  });
+
+  // --- Desk liveness (the heartbeat pill) ---------------------------
+
+  // Is the intake desk watching the queue? Reads the heartbeat the
+  // desk CLI's poll/ack/arm cycle stamps (app_config.
+  // feedback_desk_last_seen) on mount and every DESK_REFRESH_MS while
+  // the panel is mounted (the drawer tab's {:else if} chain destroys
+  // the panel on tab switch, which clears the interval). The verdict
+  // is deskLiveness's (pure, tested); deskNow is state so each
+  // refresh re-derives the minute-precise label even when the stamp
+  // has not moved. A failed read leaves the stamp null - the gray
+  // "No desk watching" state, never a live-looking guess.
+  let deskLastSeen = $state<string | null>(null);
+  let deskNow = $state(Date.now());
+  const deskVerdict = $derived(deskLiveness(deskLastSeen, deskNow));
+  $effect(() => {
+    const supabase = app.supabase;
+    if (!supabase) return;
+    let cancelled = false;
+    const read = (): void => {
+      void supabase.getFeedbackDeskLastSeen().then((stamp) => {
+        if (cancelled) return;
+        deskLastSeen = stamp;
+        deskNow = Date.now();
+      });
+    };
+    read();
+    const timer = setInterval(read, DESK_REFRESH_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
   });
 
   // --- Panel surface + ephemeral form state -------------------------
@@ -405,6 +440,21 @@
 
 <ScreenShell label="Feedback">
   <div class="feedback-body">
+    <!-- Desk liveness: the heartbeat pill (the samskara health
+         headline's dot idiom). Green = the desk's poll cadence is
+         beating; yellow = inside the alive window but quiet; gray =
+         no desk watching (stale or never stamped). Deliberately NOT
+         role="status": the label re-renders every 60s and a live
+         region would announce it each minute - the text is plain,
+         navigable content, not an announcement. -->
+    <div
+      class="desk-liveness"
+      data-state={deskVerdict.state}
+    >
+      <span class="desk-dot" aria-hidden="true"></span>
+      <span class="desk-liveness-label">{deskVerdict.label}</span>
+    </div>
+
     {#if feedbackStore.error}
       <p class="error">{feedbackStore.error}</p>
     {/if}
@@ -770,6 +820,45 @@
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
+  }
+  /* Desk-liveness pill: dot + label on the status-chip fill (the
+     .feedback-status-chip vocabulary). The dot carries the state
+     color; the label reads at the meta size. Yellow uses var(--warn)
+     rather than the samskara panel's hard-coded amber - the light
+     theme's --warn (#b45309) keeps contrast on the light arms where
+     #f59e0b washes out. Terminal arms do not override --ok/--warn/
+     --muted, so all four theme arms get the same three dot colors
+     with mode-appropriate contrast. */
+  .desk-liveness {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    align-self: flex-start;
+    padding: 0.2rem 0.6rem;
+    border-radius: var(--radius-pill);
+    background: var(--chip-bg, rgba(128, 128, 128, 0.18));
+    font-size: 0.78rem;
+    color: var(--text);
+  }
+  .desk-dot {
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: var(--radius-round);
+    flex-shrink: 0;
+    background: var(--muted);
+  }
+  .desk-liveness[data-state='watching'] .desk-dot {
+    background: var(--ok, #22c55e);
+  }
+  .desk-liveness[data-state='quiet'] .desk-dot {
+    background: var(--warn, #eab308);
+  }
+  .desk-liveness[data-state='unattended'] {
+    color: var(--muted);
+  }
+  .desk-liveness-label {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }
   .feedback-landing-actions {
     display: flex;
