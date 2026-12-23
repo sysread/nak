@@ -1,13 +1,19 @@
 /**
  * UI-behavior primitives for the ActivityCard's collapsed summary
- * line - the one-line state of a delivered tool round ("✓
- * thought, memory_search ×2, wiki_search · 800 ms"). Pure functions
+ * line - the one-line state of a delivered tool round ("thought,
+ * memory_search ×2, wiki_search · 800 ms"). Pure functions
  * only - no runes, no Svelte imports, no DOM. The companion
  * `src/components/ActivityCard.svelte` composes these with its own
  * reactivity and the markup.
  *
- * The shapes here pin the state-and-transition matrix in
- * docs/dev/plans/activity-card-plan.md:
+ * The collapsed row carries no status glyph: the card-level status
+ * (pending/ok/error) is redundant with the per-call rows' own glyphs
+ * inside the expanded body, and the glyph's fixed width budget
+ * flipped borderline enumerations into wrapping the pill + chevron
+ * tail to a second line on phones. Liveness reads from the activity
+ * sentence and the ticking pill; failure reads from the failed note.
+ * The `state` field stays in the summary contract as the matrix's
+ * vocabulary (docs/dev/plans/activity-card-plan.md):
  *
  *   - State precedence is pending > error > ok, so a round with a
  *     failed call and an in-flight call stays `live` until nothing
@@ -27,15 +33,13 @@
  */
 import type { OpenAIToolCall } from '../tools';
 import type { Message } from '../supabase';
-import { activityFor, statusFor, type CallTiming, type Status } from './tool-calls';
+import { activityFor, statusFor, type CallTiming } from './tool-calls';
 
 /** The collapsed card's state - the matrix's non-overlay rows. */
 export type ActivityState = 'live' | 'done-ok' | 'done-ok-cold' | 'done-error';
 
 export interface ActivitySummary {
   state: ActivityState;
-  /** Maps to the summary glyph: ↻ (pending), ✓ (ok), ✗ (error). */
-  glyph: Status;
   /**
    * The collapsed line's text: the live activity sentence while any
    * call is pending, otherwise the count phrase (tool names with
@@ -144,7 +148,6 @@ export function buildActivitySummary(
     const pending = calls[pendingIdx];
     return {
       state: 'live',
-      glyph: 'pending',
       phrase: activityFor(pending) ?? pending.function.name,
       pill: hasTimings ? totalPill(calls, timings, nowMs) : null,
       failedNote: null,
@@ -154,7 +157,6 @@ export function buildActivitySummary(
   if (failedCount > 0) {
     return {
       state: 'done-error',
-      glyph: 'error',
       phrase: withRoundCount(countPhrase(calls, withThought), roundCount),
       pill: hasTimings ? totalPill(calls, timings, nowMs) : null,
       failedNote: `${failedCount} failed`,
@@ -163,7 +165,6 @@ export function buildActivitySummary(
 
   return {
     state: hasTimings ? 'done-ok' : 'done-ok-cold',
-    glyph: 'ok',
     phrase: withRoundCount(countPhrase(calls, withThought), roundCount),
     pill: hasTimings ? totalPill(calls, timings, nowMs) : null,
     failedNote: null,

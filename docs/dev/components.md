@@ -425,18 +425,22 @@ completion round, or the consecutive rounds of one user turn merged
 into one card (the merge lives in `src/lib/ui/message-blocks.ts`;
 this component takes the concatenated call list and a round count) -
 rendered inside the tool-group bubble via AssistantBody's `children`
-snippet. Collapsed by default to ONE summary line: status glyph
-(aggregated across the card's calls - spinner while any call is
-in flight), a count phrase (a leading `thought` entry when the
+snippet. Collapsed by default to ONE summary line: a count phrase (a
+leading `thought` entry when the
 card's rounds thought - the same repeat-count rule as the tools, so
 a single trace elides the count - then tool names with
 repeat counts, or the total past three distinct names; the
 thought entry survives that fallback; a "N rounds" suffix appears
 when the card spans more than one round), a total duration
 pill (first tool start to last tool end across the merged rounds),
-and a "N failed" note on error. While the card's calls
-are dispatching the summary stays live: the spinner plus the
-first still-pending call's activity sentence, advancing as calls
+and a "N failed" note on error. No status glyph on the summary row:
+the card-level status is redundant with the per-call rows' glyphs
+inside the expanded body, and the glyph's fixed width budget
+wrapped borderline enumerations on phones (measured at 390px: a
+40-char summary fits one line only without it). While the card's
+calls are dispatching the summary stays live: the first
+still-pending call's activity sentence under the running duration
+pill, advancing as calls
 complete (the live sentence never lists the thought entry - it
 is a "happening now" sentence, not an inventory).
 
@@ -446,7 +450,8 @@ per-call-row idiom: tap it to slide the reasoning block-quote
 open, tap the block-quote to collapse it back - the disclosure is
 self-collapsing, so a click inside it never also collapses the
 card), then one row per
-call: status glyph, tool name, duration or live-ticker pill.
+call: status glyph (the per-call status the summary row no longer
+carries), tool name, duration or live-ticker pill.
 Clicking a row expands
 into a detail panel with the arguments and result. Clicking
 anywhere on the expanded body outside the reasoning disclosure

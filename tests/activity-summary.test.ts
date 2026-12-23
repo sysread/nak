@@ -42,7 +42,7 @@ describe('buildActivitySummary state precedence', () => {
     };
     const s = buildActivitySummary(calls, {}, timings, true, 200);
     expect(s.state).toBe('live');
-    expect(s.glyph).toBe('pending');
+    expect('glyph' in s).toBe(false);
   });
 
   it('is done-error once nothing is pending and a call failed', () => {
@@ -53,7 +53,7 @@ describe('buildActivitySummary state precedence', () => {
     };
     const s = buildActivitySummary(calls, {}, timings, false, 0);
     expect(s.state).toBe('done-error');
-    expect(s.glyph).toBe('error');
+    expect('glyph' in s).toBe(false);
     expect(s.failedNote).toBe('1 failed');
   });
 
@@ -64,7 +64,7 @@ describe('buildActivitySummary state precedence', () => {
     };
     const s = buildActivitySummary(calls, {}, timings, false, 0);
     expect(s.state).toBe('done-ok');
-    expect(s.glyph).toBe('ok');
+    expect('glyph' in s).toBe(false);
   });
 
   it('is done-ok-cold when there are no timings (history render)', () => {
@@ -275,6 +275,47 @@ describe('buildActivitySummary failed note', () => {
     };
     const s = buildActivitySummary(calls, {}, timings, false, 0);
     expect(s.failedNote).toBe('2 failed');
+  });
+});
+
+describe('buildActivitySummary glyph absence', () => {
+  // The collapsed row carries no status glyph: the card-level status
+  // is redundant with the per-call rows' glyphs inside the expanded
+  // body, and the glyph's fixed width budget wrapped borderline
+  // enumerations on phones (the tail stranded to a second line).
+  // Liveness reads from the activity sentence + ticking pill;
+  // failure reads from the failed note.
+  it('carries no glyph in any state', () => {
+    // live
+    const live = buildActivitySummary(
+      [makeCall('c1')],
+      {},
+      { c1: { startedAt: 0 } },
+      true,
+      100
+    );
+    expect('glyph' in live).toBe(false);
+    // done-ok (session timings)
+    const ok = buildActivitySummary(
+      [makeCall('c1')],
+      {},
+      { c1: { startedAt: 0, endedAt: 10 } },
+      false,
+      0
+    );
+    expect('glyph' in ok).toBe(false);
+    // done-ok-cold (history render)
+    const cold = buildActivitySummary([makeCall('c1')], { c1: okResult() }, {}, false, 0);
+    expect('glyph' in cold).toBe(false);
+    // done-error
+    const err = buildActivitySummary(
+      [makeCall('c1')],
+      { c1: { content: '{"error":"boom"}' } as Message },
+      {},
+      false,
+      0
+    );
+    expect('glyph' in err).toBe(false);
   });
 });
 

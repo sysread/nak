@@ -6,22 +6,23 @@
    * src/lib/ui/message-blocks.ts; this component just takes the
    * concatenated call list, the merged result map, and the round
    * count). Replaces the old always-expanded ToolCalls card: a
-   * single summary line (status glyph + count phrase + duration pill
-   * + failed note + chevron) that expands in place into the round's
+   * single summary line (count phrase + duration pill + failed note
+   * + chevron - no status glyph; per-call status lives on the rows
+   * inside the expanded body) that expands in place into the round's
    * reasoning trace and the per-call rows. The collapsed shapes and
    * transitions are pinned by the state matrix in
    * docs/dev/plans/activity-card-plan.md; the summary builder is the
    * pure module src/lib/ui/activity-summary.ts.
    *
-   *   [spinner] Searching your memories for notes about the dishwasher
-   *   [✓] memory_search ×2, wiki_search        [800 ms] [▾]
+   *   memory_search ×2, wiki_search        [800 ms] [▾]
    *
    * Collapsed by default, always - including at the round-handoff
    * moment (the old round-handoff pin that delivered panels open is
    * retired). A tap is sticky: no automation opens or closes the card
    * after delivery. While the round's calls are still dispatching the
-   * summary stays live (spinner + current activity sentence ticking
-   * over), so the collapsed card still reads as "working".
+   * summary stays live (the current activity sentence ticking over
+   * under the running duration pill), so the collapsed card still
+   * reads as "working".
    *
    * Per-call rows keep their own expand/collapse (arguments + result
    * detail panels), unchanged from the ToolCalls card this component
@@ -156,15 +157,14 @@
     aria-label={open ? 'Hide tool activity' : 'Show tool activity'}
     title={open ? 'Hide tool activity' : 'Show tool activity'}
   >
-    <span class="tool-status status-{summary.glyph}" aria-hidden="true">
-      {#if summary.glyph === 'pending'}
-        ↻
-      {:else if summary.glyph === 'ok'}
-        ✓
-      {:else}
-        ✗
-      {/if}
-    </span>
+    <!-- No status glyph on this row: the card-level status is
+         redundant with the per-call rows' own glyphs (inside the
+         expanded body), and the glyph's fixed width budget flipped
+         borderline enumerations into wrapping the tail to a second
+         line on phones (measured 390px: a 40-char summary fits one
+         line only without it). Liveness while dispatching reads from
+         the activity sentence + the ticking pill; failure reads from
+         the failed note. -->
     <!-- The phrase (count list or live activity sentence) takes the
          remaining width and wraps freely; the pill + chevron group
          wraps as ONE unit to a second line on narrow viewports
