@@ -99,7 +99,8 @@ about once a minute while the screen is open.
 
 The list reads like an issues list: each row shows a status
 dot, the report's title, and (under it) the status, the kind, and
-the day it was filed. The screen is live: when the desk replies or
+the day it was filed - all times shown in your device's time
+zone. The screen is live: when the desk replies or
 moves a report's status, the open report and its list row update
 on their own, and a report with activity you haven't opened yet
 carries a small accent dot on its row until you open it.

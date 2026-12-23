@@ -66,34 +66,81 @@ export function feedbackEmptyMessage(query: string): string {
 }
 
 /**
- * Shared UTC stamp renderer behind filedDateLabel and
- * threadStampLabel - one formatting source so the list's minute
- * form and the thread's seconds form can never drift apart.
+ * Shared stamp renderer behind filedDateLabel and threadStampLabel -
+ * one formatting source so the list's minute form and the thread's
+ * seconds form can never drift apart. Numeric parts only,
+ * hand-padded - locale-independent by construction.
+ *
+ * Display zone: the browser's LOCAL zone (Jeff's 2026-12-23 ruling,
+ * report 70a316ab). The conversion is strictly display-time - the
+ * stored values stay UTC, and every comparison in this module
+ * (deskSeenMarker's watermark check, deskLiveness's age math) runs
+ * on parsed Date instants, never on rendered strings, so no
+ * converted datetime can feed a comparison. The `timeZone` parameter
+ * exists for TEST DETERMINISM: an unzoned stamp flips by machine
+ * (the reason these renders were pinned to UTC before the ruling -
+ * the followups-inspector precedent), so a test pins the exact
+ * string by passing an IANA zone ('UTC', 'America/Denver') and keeps
+ * a separate default-vs-local-zone assertion for the production
+ * path. Production calls omit the parameter.
  */
-function utcStamp(iso: string, withSeconds: boolean): string {
+const stampFormatters = new Map<string, Intl.DateTimeFormat>();
+function stampFormatter(timeZone?: string): Intl.DateTimeFormat {
+  const key = timeZone ?? '(local)';
+  let fmt = stampFormatters.get(key);
+  if (!fmt) {
+    // h23: a 0-23 hour clock. The 12-hour default would render
+    // midnight as "12" and stamp the thread with am/pm ambiguity.
+    fmt = new Intl.DateTimeFormat('en-US', {
+      ...(timeZone ? { timeZone } : {}),
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    stampFormatters.set(key, fmt);
+  }
+  return fmt;
+}
+
+function stampLabel(iso: string, withSeconds: boolean, timeZone?: string): string {
   const at = Date.parse(iso);
   if (Number.isNaN(at)) return '';
-  const d = new Date(at);
+  const parts = stampFormatter(timeZone).formatToParts(at);
+  const num = (type: string): number => {
+    const part = parts.find((p) => p.type === type);
+    return part ? Number(part.value) : NaN;
+  };
   const pad = (n: number) => String(n).padStart(2, '0');
-  const seconds = withSeconds ? `:${pad(d.getUTCSeconds())}` : '';
+  const [year, month, day, hour, minute, second] = [
+    num('year'),
+    num('month'),
+    num('day'),
+    num('hour'),
+    num('minute'),
+    num('second'),
+  ];
+  if ([year, month, day, hour, minute, second].some(Number.isNaN)) return '';
+  const seconds = withSeconds ? `:${pad(second)}` : '';
   return (
-    `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}` +
-    ` ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}${seconds}`
+    `${year}-${pad(month)}-${pad(day)}` +
+    ` ${pad(hour)}:${pad(minute)}${seconds}`
   );
 }
 
 /**
  * "2026-12-17 10:00" stamp for the sidebar's list rows - the compact
  * form; the detail page's filed line and every thread row carry
- * seconds instead (see threadStampLabel). Locale independent by
- * construction (numeric parts, hand-padded) and rendered in UTC so a
- * pinning test can't flip between a UTC CI runner and a local machine
- * west of it (the followups-inspector precedent). Empty string for an
- * unparseable stamp - the caller renders nothing rather than a
- * misleading epoch.
+ * seconds instead (see threadStampLabel). Rendered in the browser's
+ * LOCAL time zone (see stampLabel for the ruling and the test
+ * determinism note). Empty string for an unparseable stamp - the
+ * caller renders nothing rather than a misleading epoch.
  */
-export function filedDateLabel(iso: string): string {
-  return utcStamp(iso, false);
+export function filedDateLabel(iso: string, timeZone?: string): string {
+  return stampLabel(iso, false, timeZone);
 }
 
 /**
@@ -105,12 +152,13 @@ export function filedDateLabel(iso: string): string {
  * newest-first and a minute-precision stamp cannot tell the pair
  * apart; seconds everywhere the order must read truthfully (report
  * 20ac0d7e - Jeff's pick over conditional widening: simpler, and no
- * mixed-precision display). Rendered in UTC (the followups-inspector
- * precedent). Empty string for an unparseable stamp - the caller
- * renders nothing rather than a misleading epoch.
+ * mixed-precision display). Rendered in the browser's LOCAL time
+ * zone (see stampLabel for the ruling and the test determinism
+ * note). Empty string for an unparseable stamp - the caller renders
+ * nothing rather than a misleading epoch.
  */
-export function threadStampLabel(iso: string): string {
-  return utcStamp(iso, true);
+export function threadStampLabel(iso: string, timeZone?: string): string {
+  return stampLabel(iso, true, timeZone);
 }
 
 // ---------------------------------------------------------------

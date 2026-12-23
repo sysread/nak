@@ -329,6 +329,21 @@ The UI panel's readability fixes, decided 2026-12-18:
   join the informational-card side-bar family (styles.css terminal
   deltas).
 
+**Stamp display zone** (report 70a316ab): every feedback stamp -
+the sidebar's filed date, the detail's filed line, thread
+timestamps, transition stamps, the Seen-by-desk marker - renders in
+the browser's LOCAL time zone (Jeff's 2026-12-23 ruling; previously
+UTC). The conversion is strictly display-time: stored values stay
+UTC, and the comparison surfaces (`deskSeenMarker`'s watermark
+check, `deskLiveness`'s age math) run on parsed Date instants,
+never on rendered strings. The formatters (`filedDateLabel` /
+`threadStampLabel`) take an optional IANA `timeZone` parameter that
+exists only for test determinism: production omits it, tests pin
+exact strings with `'UTC'` or `'America/Denver'` and assert the
+default path against the runtime's own resolved zone (see
+src/lib/ui/feedback.ts). The desk-liveness pill's "seen N min ago"
+is relative, so it needs no zone.
+
 ## The desk-liveness indicator (the drawer's heartbeat pill)
 
 At the top of the Feedback panel a small status row answers "is

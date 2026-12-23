@@ -1,8 +1,9 @@
 /**
  * Coverage for the feedback UI's pure primitives (src/lib/ui/
  * feedback.ts): the author/actor label maps, status chip labels and
- * classes, list-row formatting, the thread stamp (seconds-always),
- * the op-payload builders, the form
+ * classes, list-row formatting, the thread stamp (seconds-always,
+ * rendered in the browser's local zone - the timeZone parameter is
+ * the test-determinism pin), the op-payload builders, the form
  * validators, and the lost-race classifier the store's close/reopen
  * path keys on. Plain vitest, node env - no mount, no DOM. (The
  * stamp-split wiring pin reads the two templates' sources - the
@@ -131,18 +132,70 @@ describe('list-row formatting', () => {
   });
 
   it('formats a full date-time stamp, empty for an unparseable stamp', () => {
-    expect(filedDateLabel('2026-12-17T10:00:00Z')).toBe('2026-12-17 10:00');
-    expect(filedDateLabel('2027-01-05T08:07:00Z')).toBe('2027-01-05 08:07');
+    // The 'UTC' argument is the determinism pin (the helpers default
+    // to the browser's local zone in production - see the
+    // stamp-display-zone describe below).
+    expect(filedDateLabel('2026-12-17T10:00:00Z', 'UTC')).toBe(
+      '2026-12-17 10:00'
+    );
+    expect(filedDateLabel('2027-01-05T08:07:00Z', 'UTC')).toBe(
+      '2027-01-05 08:07'
+    );
     expect(filedDateLabel('not a date')).toBe('');
+    expect(filedDateLabel('not a date', 'UTC')).toBe('');
   });
 });
 
 describe('thread stamp (seconds-always)', () => {
   it('renders every thread stamp with seconds, empty for an unparseable stamp', () => {
-    expect(threadStampLabel('2026-12-18T10:00:30Z')).toBe(
+    expect(threadStampLabel('2026-12-18T10:00:30Z', 'UTC')).toBe(
       '2026-12-18 10:00:30'
     );
     expect(threadStampLabel('not a date')).toBe('');
+  });
+});
+
+describe('stamp display zone (2026-12-23 ruling, report 70a316ab)', () => {
+  // Jeff's ruling: feedback datetimes render in the browser's LOCAL
+  // time zone (he is on Mountain); the conversion is strictly
+  // display-time - stored values stay UTC and no rendered string ever
+  // feeds a comparison (deskSeenMarker compares parsed instants,
+  // deskLiveness compares elapsed ms). The followups-inspector
+  // determinism problem is solved the param way: the default path
+  // cannot be pinned as a literal string (it flips by machine), so
+  // each default-path assertion pairs the default call against the
+  // SAME iso rendered through the runtime's own resolved zone - and
+  // the exact-string pins all pass an IANA zone explicitly.
+  const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+  it('the default (production) path renders in the runtime local zone', () => {
+    const iso = '2026-12-17T10:00:00Z';
+    expect(filedDateLabel(iso)).toBe(filedDateLabel(iso, localZone));
+    expect(threadStampLabel(iso)).toBe(threadStampLabel(iso, localZone));
+  });
+
+  it('converts into the requested zone (Mountain standard, UTC-7 in December)', () => {
+    expect(filedDateLabel('2026-12-17T10:00:00Z', 'America/Denver')).toBe(
+      '2026-12-17 03:00'
+    );
+    expect(threadStampLabel('2026-12-17T10:00:30Z', 'America/Denver')).toBe(
+      '2026-12-17 03:00:30'
+    );
+  });
+
+  it('honors DST inside a named zone (Mountain daylight, UTC-6 in July)', () => {
+    expect(filedDateLabel('2026-07-01T10:00:00Z', 'America/Denver')).toBe(
+      '2026-07-01 04:00'
+    );
+  });
+
+  it('a UTC pin reproduces the pre-ruling string form', () => {
+    expect(filedDateLabel('2026-12-17T10:00:00Z', 'UTC')).toBe(
+      '2026-12-17 10:00'
+    );
+    expect(threadStampLabel('2026-12-18T10:00:30Z', 'UTC')).toBe(
+      '2026-12-18 10:00:30'
+    );
   });
 });
 
@@ -155,13 +208,17 @@ describe('stamp precision split (2026-12-21 ruling)', () => {
   it('the two forms diverge on a same-minute pair', () => {
     const first = '2026-12-18T10:00:30Z';
     const second = '2026-12-18T10:00:59Z';
-    expect(threadStampLabel(first)).not.toBe(threadStampLabel(second));
-    expect(filedDateLabel(first)).toBe(filedDateLabel(second));
+    expect(threadStampLabel(first, 'UTC')).not.toBe(
+      threadStampLabel(second, 'UTC')
+    );
+    expect(filedDateLabel(first, 'UTC')).toBe(filedDateLabel(second, 'UTC'));
   });
 
   it('the sidebar form is the detail form minus seconds', () => {
-    expect(filedDateLabel('2026-12-18T10:00:30Z')).toBe('2026-12-18 10:00');
-    expect(threadStampLabel('2026-12-18T10:00:30Z')).toBe(
+    expect(filedDateLabel('2026-12-18T10:00:30Z', 'UTC')).toBe(
+      '2026-12-18 10:00'
+    );
+    expect(threadStampLabel('2026-12-18T10:00:30Z', 'UTC')).toBe(
       '2026-12-18 10:00:30'
     );
   });
@@ -471,14 +528,20 @@ describe('action notice', () => {
 
 describe('desk read receipts', () => {
   it('marks a message at or before the watermark, in filedDateLabel form', () => {
+    // The marker's stamp text is filedDateLabel's output verbatim, so
+    // the label is pinned by composition (it renders in the local
+    // zone in production; pinning a literal here would pin a zone).
+    // The COMPARISON above the label is instant-space: created_at vs
+    // desk_seen_at as parsed Dates - the ruling's "no converted
+    // datetime feeds a comparison" constraint.
     expect(
       deskSeenMarker('2026-12-17T10:00:00Z', '2026-12-17T10:05:00Z')
-    ).toBe('Seen by desk 2026-12-17 10:05');
+    ).toBe(`Seen by desk ${filedDateLabel('2026-12-17T10:05:00Z')}`);
     // Exactly at the stamp qualifies (created_at <= desk_seen_at): the
     // desk's read landed in the same minute the message was written.
     expect(
       deskSeenMarker('2026-12-17T10:05:00Z', '2026-12-17T10:05:00Z')
-    ).toBe('Seen by desk 2026-12-17 10:05');
+    ).toBe(`Seen by desk ${filedDateLabel('2026-12-17T10:05:00Z')}`);
   });
 
   it('renders nothing without a stamp - the desk has never read', () => {
