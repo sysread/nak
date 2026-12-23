@@ -84,7 +84,8 @@ export const recipesSchema = {
     'tappable: a long-press on an ingredient mention (dotted ' +
     'underline) opens the ingredients drawer - desktop renders ' +
     'none of this. A mention links only where the step prose uses ' +
-    "the ingredient's exact name (whole word, plural-tolerant); a " +
+    "the ingredient's exact name (whole word, plural-tolerant; " +
+    'display-only meta like "(optional)" is ignored for matching); a ' +
     'paraphrase stays plain text. The drawer dedupes rows by name, ' +
     'so an inline cross-reference to an ingredient also declared in ' +
     'a declaration block never double-counts it. The star rating is ' +
