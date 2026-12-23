@@ -1559,6 +1559,24 @@
     white-space: nowrap;
   }
 
+  /* Mobile: the header row's space-between turns hostile on a narrow
+     card. The confidence chip + tag + timestamp keep their natural
+     width (nowrap, unshrinkable), so the break-anywhere label absorbs
+     the entire width deficit and collapses toward min-content - one
+     broken fragment per line - while the leftover width is paid out
+     as giant gaps between the chips. Stack instead: the label takes
+     a full line of its own, and the chip group + timestamp share the
+     line below. Desktop keeps the single-line header. */
+  @media (max-width: 720px) {
+    .memory-header-row {
+      flex-wrap: wrap;
+      row-gap: 0.25rem;
+    }
+    .memory-card-label {
+      flex: 1 1 100%;
+    }
+  }
+
   .memory-card-data {
     margin: 0 0 0.6rem;
     font-size: 0.9rem;
