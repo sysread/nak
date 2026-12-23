@@ -102,8 +102,9 @@ and read; the family accounts get the tool declared on the wire
   and the queue state prints; register the watcher right after).
   The desk's reads stamp the report's
   `desk_seen_at` receipt (get/next per report; ack/arm for every
-  report with unseen activity) - the UI's "Seen by desk" markers,
-  which land LIVE: an advancing read emits a quiet desk-seen event
+  report with unseen activity) - the UI's desk-read receipts (the
+  report card's "Seen by desk" marker, the reply cards' "Read:"
+  line), which land LIVE: an advancing read emits a quiet desk-seen event
   on the log relay (never for a read that advances nothing).
   Ids accept the full uuid or a hex PREFIX (the short id list
   prints): exactly one match proceeds, several list and bail, none
@@ -141,8 +142,9 @@ and read; the family accounts get the tool declared on the wire
 - **`desk_seen_at` - the read-receipt watermark** (feature
   4dc3ef40). ONE nullable timestamptz on the report, advanced to
   now() by every desk-side read; the UI derives per-message
-  "Seen by desk" markers from it (message `created_at <=
-  desk_seen_at`). Design (b) of the two shapes the feature brief
+  read receipts from it (message `created_at <=
+  desk_seen_at`; the reply cards render them as a "Read:" meta
+  line, the report card inline as "Seen by desk"). Design (b) of the two shapes the feature brief
   outlined - chosen over (a), a per-reply `read_at` column stamped
   in bulk at desk-read time: a bulk stamp writes N reply rows to
   encode one fact (all stamps in one pass are identical), needs a
@@ -217,8 +219,12 @@ and read; the family accounts get the tool declared on the wire
   reporter's account is never claim-blocked; the read paths show
   claimed-by + expiry.
 - **The read receipt**: a desk-side read of a report advances its
-  `desk_seen_at` watermark (see Data model), and the UI renders
-  "Seen by desk" on thread messages at or before it. The CLI's
+  `desk_seen_at` watermark (see Data model), and the UI renders the
+  receipt on thread messages at or before it - the report card's
+  inline "Seen by desk" marker and the reply cards' stacked
+  From / Sent / Read meta lines (the "Read:" row carries the
+  receipt stamp; deskSeenMarker returns the bare stamp so the two
+  renderings share one qualification). The CLI's
   `get` prints the reply thread for the same reason it stamps: the
   desk otherwise had no CLI path to a CLOSED report's thread at
   all (next only reads the oldest open report) - the exact thread

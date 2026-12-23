@@ -380,16 +380,18 @@ export function feedbackGovernFormError(
 // ---------------------------------------------------------------
 
 /**
- * The "Seen by desk" marker for one thread message, or null when the
- * message does not qualify. The desk's read paths stamp ONE
+ * The desk-read receipt stamp for one thread message, or null when
+ * the message does not qualify. The desk's read paths stamp ONE
  * desk_seen_at watermark on the report (the schema's column comment
  * has the design note); a message qualifies when its created_at is
  * at or before that stamp. No stamp yet (the desk has never read the
  * report - including every row filed before the column existed), an
  * unparseable value, or a message newer than the stamp all render
  * nothing: an absent receipt is the honest state, never a faked one.
- * The stamp text reuses filedDateLabel's format so a marker reads
- * like every other timestamp in the panel.
+ * The return value is the bare seen-at stamp in filedDateLabel's
+ * format - the caller supplies the wording ("Seen by desk" on the
+ * report card's meta row, "Read:" on the reply cards' stacked meta
+ * lines), so one qualification feeds both renderings.
  */
 export function deskSeenMarker(
   messageCreatedAt: string,
@@ -400,7 +402,7 @@ export function deskSeenMarker(
   const seen = Date.parse(deskSeenAt);
   if (Number.isNaN(at) || Number.isNaN(seen)) return null;
   if (at > seen) return null;
-  return `Seen by desk ${filedDateLabel(deskSeenAt)}`;
+  return filedDateLabel(deskSeenAt);
 }
 
 // ---------------------------------------------------------------

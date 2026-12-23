@@ -528,20 +528,22 @@ describe('action notice', () => {
 
 describe('desk read receipts', () => {
   it('marks a message at or before the watermark, in filedDateLabel form', () => {
-    // The marker's stamp text is filedDateLabel's output verbatim, so
+    // The receipt's stamp text is filedDateLabel's output verbatim, so
     // the label is pinned by composition (it renders in the local
     // zone in production; pinning a literal here would pin a zone).
     // The COMPARISON above the label is instant-space: created_at vs
     // desk_seen_at as parsed Dates - the ruling's "no converted
-    // datetime feeds a comparison" constraint.
+    // datetime feeds a comparison" constraint. The wording around the
+    // stamp ("Seen by desk" on the report card, "Read:" on the reply
+    // cards) is the markup's job.
     expect(
       deskSeenMarker('2026-12-17T10:00:00Z', '2026-12-17T10:05:00Z')
-    ).toBe(`Seen by desk ${filedDateLabel('2026-12-17T10:05:00Z')}`);
+    ).toBe(filedDateLabel('2026-12-17T10:05:00Z'));
     // Exactly at the stamp qualifies (created_at <= desk_seen_at): the
     // desk's read landed in the same minute the message was written.
     expect(
       deskSeenMarker('2026-12-17T10:05:00Z', '2026-12-17T10:05:00Z')
-    ).toBe(`Seen by desk ${filedDateLabel('2026-12-17T10:05:00Z')}`);
+    ).toBe(filedDateLabel('2026-12-17T10:05:00Z'));
   });
 
   it('renders nothing without a stamp - the desk has never read', () => {

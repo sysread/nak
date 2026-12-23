@@ -608,7 +608,7 @@
           {/if}
           <span class="feedback-meta-label">filed {threadStampLabel(r.created_at)}</span>
           {#if reportSeen}
-            <span class="feedback-meta-label feedback-seen">{reportSeen}</span>
+            <span class="feedback-meta-label feedback-seen">Seen by desk {reportSeen}</span>
           {/if}
           {#if r.tool_name}
             <span class="feedback-meta-label">about {r.tool_name}</span>
@@ -746,11 +746,25 @@
           {#each replies as reply (reply.id)}
             {@const seen = deskSeenMarker(reply.created_at, r.desk_seen_at)}
             <div class="feedback-reply" data-reply-id={reply.id}>
+              <!-- Stacked labeled meta lines (From / Sent / Read): one
+                   fact per line, so a narrow column never wraps a
+                   stamp mid-value the way the single inline meta row
+                   did. Every author gets the same shape; the Read row
+                   renders only when the desk receipt qualifies. -->
               <div class="feedback-reply-meta">
-                <span class="feedback-reply-author">{authorLabel(reply.author)}</span>
-                <span class="subtle">{threadStampLabel(reply.created_at)}</span>
+                <div class="feedback-reply-meta-row">
+                  <span class="feedback-meta-label">From:</span>
+                  <span class="feedback-reply-author">{authorLabel(reply.author)}</span>
+                </div>
+                <div class="feedback-reply-meta-row">
+                  <span class="feedback-meta-label">Sent:</span>
+                  <span class="feedback-reply-stamp">{threadStampLabel(reply.created_at)}</span>
+                </div>
                 {#if seen}
-                  <span class="feedback-meta-label feedback-seen">{seen}</span>
+                  <div class="feedback-reply-meta-row">
+                    <span class="feedback-meta-label">Read:</span>
+                    <span class="feedback-reply-stamp feedback-seen">{seen}</span>
+                  </div>
                 {/if}
               </div>
               <div class="feedback-reply-body">
@@ -967,9 +981,9 @@
     border-radius: 0.5rem;
   }
   /* Thread: the composer sits above newest-first replies (the ops
-     query's order, rendered as-is), each with its author + date
-     line. The author label is the attribution display (You / Nak /
-     Desk). */
+     query's order, rendered as-is), each with its stacked From /
+     Sent / Read meta lines. The author label is the attribution
+     display (You / Nak / Desk). */
   .feedback-thread {
     display: flex;
     flex-direction: column;
@@ -983,13 +997,32 @@
     border: 1px solid var(--border, rgba(128, 128, 128, 0.3));
     border-radius: 0.5rem;
   }
+  /* Stacked labeled meta lines (From / Sent / Read): a column of
+     label/value rows instead of the old single inline row, which
+     wrapped its stamps mid-value in narrow columns. One fact per
+     line keeps every stamp whole at any width. */
   .feedback-reply-meta {
     display: flex;
-    gap: 0.5rem;
+    flex-direction: column;
+    gap: 0.1rem;
+  }
+  .feedback-reply-meta-row {
+    display: flex;
+    gap: 0.4rem;
     align-items: baseline;
   }
-  /* The desk's read receipt: same tabular numerals as the other
-     stamps so the columns align when a meta line wraps. */
+  /* The Sent/Read stamp values: muted, tabular numerals so the
+     stamps align down the column across replies. (The old value was
+     the .subtle utility, whose 1rem bottom margin is a paragraph
+     rhythm, not a meta-row one.) */
+  .feedback-reply-stamp {
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+  }
+  /* The desk's read receipt (the report card's inline marker and the
+     reply cards' Read row): same tabular numerals as the other
+     stamps so the columns align. */
   .feedback-seen {
     font-variant-numeric: tabular-nums;
   }

@@ -46,11 +46,11 @@ can ask "did anything come of that idea I had?" and it can check
 the queue.
 
 Every desk read leaves a receipt: once the desk has read a report,
-its thread messages show a small **Seen by desk** stamp - the time
-of the desk's last read. A message you filed after the desk's last
-read shows no stamp until the desk reads the thread again. A
-missing stamp means exactly that - not read yet; it never means
-your message was lost.
+its thread messages show a small **Read** line - the time of the
+desk's last read. A message you filed after the desk's last read
+shows no line until the desk reads the thread again. A missing line
+means exactly that - not read yet; it never means your message was
+lost.
 
 The full loop can run without leaving Nak: when the desk fixes a
 bug it tells you on the thread, and if you reply "have it merged,
@@ -116,17 +116,19 @@ reply thread, and the status history; on a phone, a "Back to
 reports" button at the top of the report returns to the list.
 The report's filed stamp there keeps full precision (down to
 the second); the list rows stay compact.
-Each thread message the desk has read carries its **Seen by desk**
-receipt, and the stamp appears live - no reopen needed when the desk
-reads while you have the report open.
+Each thread message carries its own labeled meta lines - who sent
+it and when, and a **Read** line with the desk's receipt when the
+desk has read past it - and the stamp appears live - no reopen
+needed when the desk reads while you have the report open.
 
 Report bodies and replies render as markdown (headings, lists,
 code blocks), and the page scrolls - the whole thread is reachable
 on a small screen. Within the report page the parts read at a
-glance: the stamps and section headers (kind, filed, Seen by desk,
-Thread, Status history) sit small, grey, and capitalized, while the
-report's words and every reply render at full contrast - the
-content stands apart from the surrounding chrome.
+glance: the labels and section headers (kind, filed, Seen by desk,
+from, sent, read, Thread, Status history) sit small, grey, and
+capitalized, while the report's words and every reply render at
+full contrast - the content stands apart from the surrounding
+chrome.
 
 ## Attaching a screenshot
 
