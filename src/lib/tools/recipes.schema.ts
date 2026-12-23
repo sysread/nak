@@ -80,7 +80,15 @@ export const recipesSchema = {
     'same view the cook sees in the detail pane. CHECK it against ' +
     'your intent (sections where you wrote them, ingredients ' +
     'captured, timers listed) and fix + resave when it reads ' +
-    'differently than you meant. The star rating is the user\'s own ' +
+    'differently than you meant. On a phone the rendered recipe is ' +
+    'tappable: a long-press on an ingredient mention (dotted ' +
+    'underline) opens the ingredients drawer - desktop renders ' +
+    'none of this. A mention links only where the step prose uses ' +
+    "the ingredient's exact name (whole word, plural-tolerant); a " +
+    'paraphrase stays plain text. The drawer dedupes rows by name, ' +
+    'so an inline cross-reference to an ingredient also declared in ' +
+    'a declaration block never double-counts it. The star rating is ' +
+    "the user's own " +
     'verdict and is ' +
     'NOT editable here - only they can set or clear it, from the ' +
     'recipe card; save never touches photos (the recipe_photos ' +
