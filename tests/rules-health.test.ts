@@ -18,6 +18,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  RULES_HEALTH_REFRESH_MS,
   RULES_HEALTH_THRESHOLDS,
   drainRows,
   fireRows,
@@ -27,6 +28,7 @@ import {
   rulesHealthHeadline,
   rulesOverallSeverity,
   ruleCountPhrase,
+  startRulesHealthAutoRefresh,
   sweepStaleness,
   sweepTickTake,
   workerRows,
@@ -261,6 +263,92 @@ describe('rulesHealthSnapshot wrapper', () => {
       rpc: vi.fn(async () => ({ data: null, error: { message: 'permission denied' } })),
     } as unknown as SupabaseClient;
     await expect(rulesHealthSnapshot(client)).rejects.toThrow('permission denied');
+  });
+});
+
+// --- auto-refresh loop -----------------------------------------------------------
+
+/** Hand-rolled handle collection for the refresh loop: the test
+ *  drives the interval callback and the visibility listeners
+ *  directly, so the cadence assertions need no fake timers. */
+function refreshHarness(visible: () => boolean = () => true) {
+  const tick: Array<() => void> = [];
+  const listeners: Array<() => void> = [];
+  let cleared = 0;
+  return {
+    refresh: vi.fn(),
+    fireTick: () => tick.forEach((fn) => fn()),
+    fireVisibility: () => listeners.forEach((fn) => fn()),
+    get listenerCount() {
+      return listeners.length;
+    },
+    get tickCount() {
+      return tick.length;
+    },
+    get clearedCount() {
+      return cleared;
+    },
+    handles: {
+      setInterval: (fn: () => void) => {
+        tick.push(fn);
+        return tick.length - 1;
+      },
+      clearInterval: (handle: unknown) => {
+        delete tick[handle as number];
+        cleared += 1;
+      },
+      onVisibilityChange: (fn: () => void) => {
+        listeners.push(fn);
+        return () => {
+          listeners.splice(listeners.indexOf(fn), 1);
+        };
+      },
+      isVisible: visible,
+    },
+  };
+}
+
+describe('startRulesHealthAutoRefresh', () => {
+  it('pins the desk-pill cadence: one interval at 30s, no immediate fetch', () => {
+    // The mount fetch is the panel's first paint; the loop only
+    // schedules. 30s mirrors DESK_REFRESH_MS in ui/feedback (shared
+    // number, not a shared contract).
+    const h = refreshHarness();
+    startRulesHealthAutoRefresh(h.refresh, h.handles);
+    expect(RULES_HEALTH_REFRESH_MS).toBe(30_000);
+    expect(h.tickCount).toBe(1);
+    expect(h.refresh).not.toHaveBeenCalled();
+  });
+
+  it('each interval tick refetches', () => {
+    const h = refreshHarness();
+    startRulesHealthAutoRefresh(h.refresh, h.handles);
+    h.fireTick();
+    h.fireTick();
+    expect(h.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it('a visibility transition refetches only on becoming visible', () => {
+    let visible = false;
+    const h = refreshHarness(() => visible);
+    startRulesHealthAutoRefresh(h.refresh, h.handles);
+    h.fireVisibility();
+    expect(h.refresh).not.toHaveBeenCalled();
+    visible = true;
+    h.fireVisibility();
+    expect(h.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('stop tears down the interval and the visibility listener', () => {
+    const h = refreshHarness();
+    const stop = startRulesHealthAutoRefresh(h.refresh, h.handles);
+    expect(h.listenerCount).toBe(1);
+    stop();
+    expect(h.clearedCount).toBe(1);
+    h.fireTick();
+    h.fireVisibility();
+    expect(h.refresh).not.toHaveBeenCalled();
+    expect(h.listenerCount).toBe(0);
   });
 });
 

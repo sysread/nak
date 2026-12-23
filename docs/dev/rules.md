@@ -183,9 +183,12 @@ in `docs/user/rules.md`. The dev side has six moving parts:
     Health panel's twin): the pending-drain buckets, the judging
     ledger, worker health, and fires, all severity-classified. The
     component is glue; every row assembly, threshold, and label
-    lives in the pure module. The class vocabulary deliberately
-    matches SamskaraHealthPanel's so styles.css' terminal-style
-    overrides apply unmodified.
+    lives in the pure module, as does the background refresh loop
+    (`startRulesHealthAutoRefresh`: 30s interval + a
+    visibilitychange refetch; the component wires the browser
+    handles). The class vocabulary deliberately matches
+    SamskaraHealthPanel's so styles.css' terminal-style overrides
+    apply unmodified.
 - `src/lib/ui/rules-list.ts` - sidebar primitives (the 200ms
   debounce declared locally by convention, row snippet, empty
   messages).
@@ -479,6 +482,20 @@ app_config singleton (`rules_last_sweep_tick_at` +
 summaries) after every run. A never-recorded stamp renders
 informational ("never recorded"); a 2h-old tick warns (missed
 hourly run), a 24h-old one alarms (dead cron).
+
+The page refreshes itself. One fetch on mount paints it, then a
+background loop refetches every 30 seconds while the panel is
+mounted, plus once more on every visibilitychange-back-to-visible
+(a tab returning from the background should not wait out the
+remaining interval to learn the pipeline drained). The loop lives
+in `startRulesHealthAutoRefresh` (`src/lib/ui/rules-health.ts`,
+injectable handles, unit-pinned cadence) and its 30s constant
+mirrors the desk-liveness pill's `DESK_REFRESH_MS` - the same
+number, deliberately not imported, since the two surfaces share a
+value and not a contract. Background ticks refetch silently: no
+loading state, and a failed read keeps the prior cards on screen
+(the next tick retries); only a page with nothing to show reports
+the error.
 
 ## Delineation: rules and samskara
 

@@ -902,7 +902,12 @@ drain (six mutually exclusive buckets), the judging ledger, worker
 health (sweep stamp, stuck claims, the reaper's take), and fires.
 One `rules_health_snapshot` RPC backs the whole page; composition
 only - every row assembly, threshold, and label lives in
-`src/lib/ui/rules-health.ts`.
+`src/lib/ui/rules-health.ts`. The page self-refreshes while
+mounted: a 30s interval plus a refetch when the document becomes
+visible again, both wired by the pure module's
+`startRulesHealthAutoRefresh` (the mount fetch and the Refresh
+button keep the loading state; background ticks refetch silently
+and keep the prior cards on a failed read).
 
 Consumers: `Rules.svelte`.
 

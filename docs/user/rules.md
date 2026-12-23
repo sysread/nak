@@ -125,7 +125,9 @@ page (below); click a rule to read or edit it.
   what it did, plus any stuck workers); and fire totals.
   Each row carries a green/amber/red dot when it needs
   attention; the headline at the top summarizes the worst
-  of them. Refresh re-reads everything.
+  of them. Refresh re-reads everything immediately; the page
+  also re-reads itself every 30 seconds while it is open,
+  and once more whenever you return to the tab.
 - **Changelog** - the top-bar clock action: every create,
   edit, confirm, push-back, and delete, newest first, each
   with the note explaining what happened. Click an entry to

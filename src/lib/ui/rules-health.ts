@@ -12,6 +12,11 @@
  * classify a count against a [warn, alarm] pair, and this module only
  * owns rules' own thresholds and row assembly.
  *
+ * The panel's background refresh also lives here
+ * (`startRulesHealthAutoRefresh`) - the timer + visibility wiring
+ * takes its browser handles as parameters, so the module stays
+ * runnable from tests without a DOM.
+ *
  * The stats come from the `rules_health_snapshot` RPC (one row, live);
  * every constant here mirrors a machine constant - MIN_AGE_HOURS (48),
  * ATTEMPT_BUDGET (8), the reaper's 30-day grace, CLAIMS_PER_TICK (4) -
@@ -36,6 +41,52 @@ export const RULES_HEALTH_THRESHOLDS = {
    *  2h-old tick is a missed run and a 24h-old one is a dead cron. */
   sweepStaleHours: [2, 24],
 } as const satisfies Record<string, readonly [number, number]>;
+
+/**
+ * The diagnostics page's auto-refresh cadence: 30 seconds, the same
+ * number the desk-liveness pill adopted (DESK_REFRESH_MS in
+ * ./feedback). Pinned here rather than imported because the two
+ * surfaces share a value, not a contract - either may change its
+ * cadence without owing the other a test break.
+ */
+export const RULES_HEALTH_REFRESH_MS = 30_000;
+
+/** The browser facilities the refresh loop needs, injectable so the
+ *  loop is unit-testable without a DOM. */
+export interface RulesHealthRefreshHandles {
+  setInterval: (fn: () => void, ms: number) => unknown;
+  clearInterval: (handle: unknown) => void;
+  /** Subscribe to document visibility transitions; the callback
+   *  fires on every one, the loop filters to visible. Returns the
+   *  unsubscribe. */
+  onVisibilityChange: (listener: () => void) => () => void;
+  isVisible: () => boolean;
+}
+
+/**
+ * The health panel's background refresh: one interval tick and one
+ * refetch on every visibilitychange-back-to-visible, until the
+ * returned stop function runs. It does NOT fetch immediately - the
+ * caller's mount fetch is the first paint. The visibility refetch
+ * exists because a tab returning from the background should not
+ * wait out the remaining interval to learn the pipeline drained;
+ * a drawer-tab switch away unmounts the panel entirely, so the
+ * stop + remount fetch covers that path.
+ */
+export function startRulesHealthAutoRefresh(
+  refresh: () => void,
+  handles: RulesHealthRefreshHandles,
+): () => void {
+  const timer = handles.setInterval(refresh, RULES_HEALTH_REFRESH_MS);
+  const onVisibility = (): void => {
+    if (handles.isVisible()) refresh();
+  };
+  const unlisten = handles.onVisibilityChange(onVisibility);
+  return () => {
+    handles.clearInterval(timer);
+    unlisten();
+  };
+}
 
 /** One labelled row in a health card. `sev` lights the row's dot;
  *  informational rows carry no severity and render no dot. */

@@ -5,7 +5,9 @@
    * the rules twin of SamskaraHealthPanel (the Rules drawer tab's
    * DEFAULT landing page). One snapshot call
    * (`rules_health_snapshot`) backs the whole page; no stored history,
-   * everything recomputes live on open and on Refresh.
+   * everything recomputes live on open, on Refresh, and on the
+   * background refresh ticks (the 30s interval + visibility-return
+   * refetch from `$lib/ui/rules-health`).
    *
    * Composition only: the drain-bucket / ledger / worker / fire row
    * assembly, the severity thresholds, and the sweep-staleness bands
@@ -26,6 +28,7 @@
     rulesHealthHeadline,
     rulesOverallSeverity,
     ruleCountPhrase,
+    startRulesHealthAutoRefresh,
     workerRows,
   } from '$lib/ui/rules-health';
   import type { RulesHealthSnapshot } from '$lib/supabase';
@@ -34,26 +37,57 @@
   let error = $state<string | null>(null);
   let snap = $state<RulesHealthSnapshot | null>(null);
 
-  async function load(): Promise<void> {
+  /**
+   * Fetch a fresh snapshot. The mount fetch and the Refresh button
+   * show the loading state; the background refresh ticks (the
+   * auto-refresh loop below) pass `background` so the cards do not
+   * blank out for every tick, and a failed tick keeps the prior
+   * cards on screen - a transient blip should not blank a working
+   * page, and the next tick retries. A background failure with
+   * nothing to show yet (the mount fetch never landed) reports the
+   * error as usual.
+   */
+  async function load(background = false): Promise<void> {
     if (!app.supabase) {
       error = 'Not connected to Supabase yet.';
       loading = false;
       return;
     }
-    loading = true;
+    if (!background) loading = true;
     error = null;
     const sb = app.supabase;
     try {
       snap = await sb.rulesHealthSnapshot();
     } catch (err) {
-      error = err instanceof Error ? err.message : String(err);
+      if (!background || !snap) {
+        error = err instanceof Error ? err.message : String(err);
+      }
     } finally {
-      loading = false;
+      if (!background) loading = false;
     }
   }
 
   onMount(() => {
     void load();
+    // The snapshot is live-recomputed per read, so a long-open tab
+    // otherwise pins its mount-time verdict over a pipeline that has
+    // since drained. Refresh on the 30s interval plus on every
+    // return to a visible tab; the returned stop tears both down on
+    // unmount (a drawer-tab switch away and back refetches via the
+    // fresh mount). Same shape as the desk-liveness watch's poll
+    // plus the update poller's visibilitychange catch-up.
+    return startRulesHealthAutoRefresh(
+      () => void load(true),
+      {
+        setInterval: (fn, ms) => window.setInterval(fn, ms),
+        clearInterval: (handle) => window.clearInterval(handle as number),
+        onVisibilityChange: (listener) => {
+          document.addEventListener('visibilitychange', listener);
+          return () => document.removeEventListener('visibilitychange', listener);
+        },
+        isVisible: () => document.visibilityState === 'visible',
+      },
+    );
   });
 
   const population = $derived(snap ? populationRows(snap) : []);
