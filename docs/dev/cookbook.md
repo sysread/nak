@@ -406,7 +406,8 @@ error copy, the photo-draft
 - `recipeToPlainText(title: string, recipe: Recipe): string` - AnyList-friendly export. Title + ingredients list + numbered
   instructions. Cookware omitted by design (shopping-list apps don't
   accept pots as items).
-- `recipeToMarkdown(title, recipe, { source?, sourceUrl? }): string`
+- `recipeToMarkdown(title, recipe, { source?, sourceUrl?,
+  ingredientMentionMarks? }): string`
   - human-readable markdown export aimed at notes apps and issue
   trackers. Same structural pieces as the plain-text export plus a
   source link, `>> key: value` metadata as bolded bullets, and the
@@ -426,6 +427,20 @@ error copy, the photo-draft
   read-path normalization to replicate. A render can never throw
   (the parser never throws; the renderer is pure string building),
   so the preview adds no failure mode to the write path.
+- **Model-side mention markers.** The preview turns on
+  `ingredientMentionMarks`, which appends a trailing `[ing]` marker
+  (space-separated from the word) to every ingredient-name mention
+  in the instruction prose (the
+  `markIngredientMentions` matcher - the raw-text twin of the HTML
+  linkify pass: whole word, longest name first, plural consumed,
+  possessive `'s` left outside, names from the same
+  `dedupeIngredientRowsByName` list). The marker shows the model
+  which words are tappable mentions on a phone. Model-side only:
+  the user-facing exports (Copy-as-Markdown, the Records ZIP) leave
+  the flag off and render byte-identical to before, and the app's
+  HTML path (the `.cook-ing-mention` spans + long-press) is
+  untouched. The tool schema's description carries the legend, so
+  the model knows the marker's meaning without guessing.
 - `MAX_RECIPE_COOKLANG_CHARS = 20_000`, `MAX_RECIPE_TITLE_CHARS = 160`
   - shared between the tools and the panel so schema validation
   agrees everywhere.

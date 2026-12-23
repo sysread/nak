@@ -267,6 +267,7 @@ Deno.test('get with preview:true nests rendered_markdown under recipe', async ()
     recipeToMarkdown('Sourdough', parseCooklang(PREVIEW_ROW.cooklang), {
       source: 'NYT',
       sourceUrl: 'https://cooking.example/sourdough',
+      ingredientMentionMarks: true,
     }),
   );
 });

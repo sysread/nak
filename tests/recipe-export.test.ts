@@ -73,6 +73,13 @@ describe('buildRecipeMarkdown', () => {
     expect(buildRecipeMarkdown(makeRecipe())).toMatch(/^# Sourdough/);
   });
 
+  it('carries no model-preview [ing] markers (the mention-mark flag is edge-side only)', () => {
+    const recipe = makeRecipe({ cooklang: '@salt{1%tsp}\n\nSeason with salt.' });
+    const md = buildRecipeMarkdown(recipe);
+    expect(md).toContain('Season with salt.');
+    expect(md).not.toContain('[ing]');
+  });
+
   it('carries the source line when set', () => {
     const md = buildRecipeMarkdown(makeRecipe({ source: 'NYT', source_url: 'https://x' }));
     expect(md).toContain('Source: [NYT](https://x)');

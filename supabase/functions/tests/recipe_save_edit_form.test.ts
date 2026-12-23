@@ -208,6 +208,7 @@ Deno.test('recipe_update renders the preview from the echoed row, not the patch'
     recipeToMarkdown('Meatballs', parseCooklang(storedCooklang), {
       source: 'NYT',
       sourceUrl: 'https://cooking.example/x',
+      ingredientMentionMarks: true,
     }),
   );
 });
@@ -232,6 +233,8 @@ Deno.test('recipe_update preview follows a cooklang patch', async () => {
   )) as Record<string, unknown>;
   assertEquals(
     out.rendered_markdown,
-    recipeToMarkdown('Meatballs', parseCooklang(newBody)),
+    recipeToMarkdown('Meatballs', parseCooklang(newBody), {
+      ingredientMentionMarks: true,
+    }),
   );
 });

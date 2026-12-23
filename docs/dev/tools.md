@@ -203,7 +203,9 @@ surface lives in the always-on set above.
   save / delete - the browse ops are read-only but ride here; save
   responses carry `rendered_markdown`, a preview of how the shared
   renderer will present the recipe, so the model can check its own
-  Cooklang; get supports `preview: true` for the same field on
+  Cooklang - the preview also marks the tappable ingredient mentions
+  with a space-separated `[ing]` suffix, a model-side-only view the
+  user-facing exports omit; get supports `preview: true` for the same field on
   demand), the
   photo combination tool (`recipe_photos` - attach / remove /
   reorder / label behind one op enum), and the cooking log (the `recipe_records` combination tool:

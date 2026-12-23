@@ -81,6 +81,11 @@ function renderPreview(row: {
   return recipeToMarkdown(row.title as string, parseCooklang(row.cooklang as string), {
     source: row.source as string | null,
     sourceUrl: row.source_url as string | null,
+    // Model-side only: the preview marks the tappable ingredient
+    // mentions with ` [ing]` so the model can see which words the
+    // phone's linkify pass would have spanned. The user-facing
+    // markdown exports leave the flag off and render without markers.
+    ingredientMentionMarks: true,
   });
 }
 

@@ -86,7 +86,10 @@ export const recipesSchema = {
     'none of this. A mention links only where the step prose uses ' +
     "the ingredient's exact name (whole word, plural-tolerant; " +
     'display-only meta like "(optional)" is ignored for matching); a ' +
-    'paraphrase stays plain text. The drawer dedupes rows by name, ' +
+    'paraphrase stays plain text. In rendered_markdown the linked ' +
+    'mentions carry a trailing `[ing]` marker - those exact words ' +
+    'are the tappable set, and an unmarked word (a paraphrase) is ' +
+    'not tappable even when it names an ingredient. The drawer dedupes rows by name, ' +
     'so an inline cross-reference to an ingredient also declared in ' +
     'a declaration block never double-counts it. The star rating is ' +
     "the user's own " +

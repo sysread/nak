@@ -242,6 +242,51 @@ function linkifyTextRun(text: string, names: string[]): string {
   );
 }
 
+/**
+ * Append a citation-style marker to ingredient-name mentions in RAW
+ * markdown text - the model-side twin of the HTML linkify pass. The
+ * recipes tool's rendered_markdown preview opts in via
+ * `recipeToMarkdown`'s `ingredientMentionMarks` flag so the chat model
+ * can see which words in a rendered recipe are tappable ingredient
+ * mentions on a phone: the app's HTML path wraps the same matches in
+ * `.cook-ing-mention` spans, and this plain-text projection marks them
+ * with a visible suffix instead.
+ *
+ * Matching rules are the HTML matcher's (see `linkifyTextRun`): whole
+ * word only, case-insensitive, longest name first, plural s/es
+ * consumed into the match, possessive `'s` left outside. Two deltas
+ * from the HTML pass: the text is RAW (no esc() - markdown carries
+ * entities verbatim) and the marker is a suffix rather than a span. A
+ * bracket marker was chosen over an `[name](#ingredients)` anchor link
+ * because the markdown projection has no anchors to link to and the
+ * model reads the bracket as data, not markup - `[ing]` stays literal
+ * markdown (no `(...)` follows it and no reference definition exists).
+ *
+ * The names come from the same deduped row list the HTML path uses
+ * (`dedupeIngredientRowsByName`), so both projections agree on which
+ * mentions linked. Pinned by `tests/cooklang-mentions.test.ts`.
+ */
+export function markIngredientMentions(text: string, names: string[]): string {
+  if (names.length === 0) return text;
+  // Longest first so the alternation prefers the longest name at any
+  // start position (JS alternation is leftmost-first, not longest).
+  const sorted = [...names].sort((a, b) => b.length - a.length);
+  const pattern = sorted
+    .map((name) => `${escapeRegExp(name)}(?:es|s)?(?![\\w])`)
+    .join('|');
+  return text.replace(
+    new RegExp(pattern, 'gi'),
+    (match: string, offset: number, whole: string): string => {
+      // Left word guard (the right guard is the regex's lookahead):
+      // a preceding word character means this hit sits inside a
+      // larger word ("salting") and is not a mention.
+      const before = offset === 0 ? '' : whole[offset - 1]!;
+      if (before.length > 0 && /\w/.test(before)) return match;
+      return `${match} [ing]`;
+    }
+  );
+}
+
 function formatQtyUnit(qty: string | null, unit: string | null): string {
   if (qty && unit) return `${qty} ${unit}`;
   if (qty) return qty;
@@ -1167,23 +1212,30 @@ export function recipeToPlainText(title: string, recipe: Recipe): string {
  * without the blank line it would lazy-continue onto the last bullet.
  * A step that opens with bullets gets a bare `N.` marker with the
  * bullets indented beneath.
+ *
+ * `markNames` (non-null only when the host opts in via
+ * `recipeToMarkdown`'s `ingredientMentionMarks`) appends the ` [ing]`
+ * marker to ingredient-name mentions in prose AND bullet items - the
+ * same surfaces the HTML `stepListItem` linkifies. The Timers block's
+ * context line deliberately skips the pass, mirroring the HTML path.
  */
-function markdownStepLines(num: number, text: string): string[] {
+function markdownStepLines(num: number, text: string, markNames: string[] | null): string[] {
+  const mark = (s: string) => (markNames ? markIngredientMentions(s, markNames) : s);
   const blocks = stepBlocks(text);
   if (blocks.length === 0) return [`${num}.`];
   const lines: string[] = [];
   const first = blocks[0]!;
   if (first.kind === 'prose') {
-    lines.push(`${num}. ${first.text}`);
+    lines.push(`${num}. ${mark(first.text)}`);
   } else {
     lines.push(`${num}.`);
-    for (const item of first.items) lines.push(`    - ${item}`);
+    for (const item of first.items) lines.push(`    - ${mark(item)}`);
   }
   for (const block of blocks.slice(1)) {
     if (block.kind === 'prose') {
-      lines.push('', `    ${block.text}`);
+      lines.push('', `    ${mark(block.text)}`);
     } else {
-      for (const item of block.items) lines.push(`    - ${item}`);
+      for (const item of block.items) lines.push(`    - ${mark(item)}`);
     }
   }
   return lines;
@@ -1241,8 +1293,27 @@ function markdownStepLines(num: number, text: string): string[] {
 export function recipeToMarkdown(
   title: string,
   recipe: Recipe,
-  options: { source?: string | null; sourceUrl?: string | null } = {},
+  options: {
+    source?: string | null;
+    sourceUrl?: string | null;
+    /**
+     * Mark ingredient-name mentions in the instruction prose with a
+     * trailing ` [ing]` suffix (see `markIngredientMentions`), so the
+     * recipes tool's rendered_markdown preview shows the model which
+     * words are tappable mentions on a phone. Off by default: the
+     * user-facing exports (Copy-as-Markdown, the Records ZIP) pass
+     * nothing and render without markers.
+     */
+    ingredientMentionMarks?: boolean;
+  } = {},
 ): string {
+  // The marked mentions match the same deduped row list the HTML
+  // mention path uses, so the model's view and the phone's tap targets
+  // name the same set (see `dedupeIngredientRowsByName`).
+  const markNames =
+    options.ingredientMentionMarks === true
+      ? dedupeIngredientRowsByName(recipe).map((ing) => ing.name)
+      : null;
   const lines: string[] = [];
 
   if (title.trim().length > 0) {
@@ -1351,7 +1422,7 @@ export function recipeToMarkdown(
     lines.push('## Instructions', '');
     if (recipe.sections.length === 0) {
       instructionSteps.forEach((step, i) => {
-        lines.push(...markdownStepLines(i + 1, step.text));
+        lines.push(...markdownStepLines(i + 1, step.text, markNames));
       });
     } else {
       for (const bucket of groupStepsBySection(recipe)) {
@@ -1362,7 +1433,7 @@ export function recipeToMarkdown(
           lines.push(`${prefix} ${bucket.name}`, '');
         }
         bucketInstructions.forEach((step, i) => {
-          lines.push(...markdownStepLines(i + 1, step.text));
+          lines.push(...markdownStepLines(i + 1, step.text, markNames));
         });
         lines.push('');
       }

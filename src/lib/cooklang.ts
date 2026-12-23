@@ -30,6 +30,7 @@ export {
   ingredientRowsForRecipe,
   dedupeIngredientRowsByName,
   linkifyIngredientMentions,
+  markIngredientMentions,
   formatQtyUnit,
 } from '$shared/cooklang-render';
 export type { RecipeHtmlOptions, RecipeTocSection, RecipeTocEntry } from '$shared/cooklang-render';

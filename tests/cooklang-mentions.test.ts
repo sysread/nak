@@ -15,7 +15,9 @@ import { describe, it, expect } from 'vitest';
 import {
   parseCooklang,
   recipeToHtml,
+  recipeToMarkdown,
   linkifyIngredientMentions,
+  markIngredientMentions,
   dedupeIngredientRowsByName,
 } from '../src/lib/cooklang';
 
@@ -230,5 +232,129 @@ describe('dedupeIngredientRowsByName', () => {
   it('keeps distinct names distinct', () => {
     const recipe = parseCooklang(['@salt{1%tsp}', '@pepper{2%tsp}'].join('\n'));
     expect(dedupeIngredientRowsByName(recipe)).toHaveLength(2);
+  });
+});
+
+// The markdown-side marker: `markIngredientMentions` is the model-side
+// twin of the HTML linkify pass - same matching rules, but the match is
+// marked with a visible ` [ing]` suffix instead of a span (the
+// rendered_markdown preview is plain text; a bracket marker states its
+// own meaning, while an anchor link would point at a heading the
+// markdown projection never anchors).
+
+describe('markIngredientMentions — matching rules (HTML-matcher parity)', () => {
+  it('appends the marker to a whole-word match, preserving prose casing', () => {
+    expect(markIngredientMentions('Season with Salt.', ['salt'])).toBe(
+      'Season with Salt [ing].'
+    );
+  });
+
+  it('leaves an unlinked paraphrase unmarked', () => {
+    expect(markIngredientMentions('Keep salting as you go.', ['salt'])).toBe(
+      'Keep salting as you go.'
+    );
+    expect(markIngredientMentions('Add a pinch of seasoning.', ['salt'])).toBe(
+      'Add a pinch of seasoning.'
+    );
+  });
+
+  it('marks the plural form whole, like the HTML span consumes it', () => {
+    expect(markIngredientMentions('Whisk the eggs.', ['egg'])).toBe(
+      'Whisk the eggs [ing].'
+    );
+    expect(markIngredientMentions('Crush the tomatoes.', ['tomato'])).toBe(
+      'Crush the tomatoes [ing].'
+    );
+  });
+
+  it("leaves a possessive 's outside the marked word", () => {
+    expect(markIngredientMentions("Taste the sauce's heat.", ['sauce'])).toBe(
+      "Taste the sauce [ing]'s heat."
+    );
+  });
+
+  it('picks the longest name at overlapping positions', () => {
+    expect(markIngredientMentions('Stir in tomato paste.', ['tomato', 'tomato paste'])).toBe(
+      'Stir in tomato paste [ing].'
+    );
+  });
+
+  it('marks every occurrence', () => {
+    expect(markIngredientMentions('Add salt, then more salt.', ['salt'])).toBe(
+      'Add salt [ing], then more salt [ing].'
+    );
+  });
+
+  it('returns the input unchanged for an empty name list', () => {
+    expect(markIngredientMentions('Season with salt.', [])).toBe('Season with salt.');
+  });
+});
+
+describe('recipeToMarkdown ingredientMentionMarks option', () => {
+  const src = [
+    '>> servings: 2',
+    '',
+    '@salt{1%tsp}',
+    '@black pepper{1%tsp}',
+    '',
+    'Season the sauce with salt and black pepper, then taste.',
+    'Keep salting as you go.',
+  ].join('\n');
+
+  it('is off by default: the markdown carries no markers', () => {
+    const md = recipeToMarkdown('Test', parseCooklang(src));
+    expect(md).not.toContain('[ing]');
+  });
+
+  it('marks exact-name mentions in step prose when on', () => {
+    const md = recipeToMarkdown('Test', parseCooklang(src), {
+      ingredientMentionMarks: true,
+    });
+    expect(md).toContain(
+      '1. Season the sauce with salt [ing] and black pepper [ing], then taste.'
+    );
+    // The near-collision stays plain text.
+    expect(md).toContain('2. Keep salting as you go.');
+  });
+
+  it('marks mentions inside bullet sub-lists (the HTML path marks them too)', () => {
+    const bulleted = [
+      '@salt{1%tsp}',
+      '',
+      'Prep the aromatics.',
+      '- toast the salt',
+      '- grind the pepper',
+    ].join('\n');
+    const md = recipeToMarkdown('Test', parseCooklang(bulleted), {
+      ingredientMentionMarks: true,
+    });
+    expect(md).toContain('- toast the salt [ing]');
+  });
+
+  it('never marks the Ingredients block itself', () => {
+    const md = recipeToMarkdown('Test', parseCooklang(src), {
+      ingredientMentionMarks: true,
+    });
+    // Exact-line assertions: the ingredient bullets stay bare even
+    // though their names appear (marked) in the step prose.
+    expect(md).toMatch(/^- 1 tsp salt$/m);
+    expect(md).toMatch(/^- 1 tsp black pepper$/m);
+  });
+
+  it('leaves the Timers context line plain (mentions live in steps only)', () => {
+    const withTimer = `${src}\n\nSimmer ~{20%minutes} until the salt dissolves.`;
+    const md = recipeToMarkdown('Test', parseCooklang(withTimer), {
+      ingredientMentionMarks: true,
+    });
+    const timersBlock = md.slice(md.indexOf('## Timers'), md.indexOf('## Instructions') + 1);
+    expect(timersBlock).not.toContain('[ing]');
+  });
+
+  it('matches a name split across a hard-wrapped step after the join', () => {
+    const wrapped = ['@salt{1%tsp}', '', 'Season well with', '> salt to taste.'].join('\n');
+    const md = recipeToMarkdown('Test', parseCooklang(wrapped), {
+      ingredientMentionMarks: true,
+    });
+    expect(md).toContain('1. Season well with salt [ing] to taste.');
   });
 });

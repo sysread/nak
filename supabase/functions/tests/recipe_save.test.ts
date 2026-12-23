@@ -137,7 +137,9 @@ Deno.test('create response carries rendered_markdown rendered from the read-back
   // output over the same source - not a reimplementation.
   assertEquals(
     out.rendered_markdown,
-    recipeToMarkdown('Meatballs', parseCooklang(ARGS.cooklang)),
+    recipeToMarkdown('Meatballs', parseCooklang(ARGS.cooklang), {
+      ingredientMentionMarks: true,
+    }),
   );
   // The response shape gains ONLY the preview; the render inputs
   // (cooklang, source) are not echoed into the response.
@@ -156,6 +158,7 @@ Deno.test('create with source provenance renders it into the preview', async () 
     recipeToMarkdown('Meatballs', parseCooklang(ARGS.cooklang), {
       source: 'NYT Cooking',
       sourceUrl: 'https://cooking.example/x',
+      ingredientMentionMarks: true,
     }),
   );
 });
@@ -170,6 +173,8 @@ Deno.test('natural-key matched update carries the preview too', async () => {
   )) as Record<string, unknown>;
   assertEquals(
     out.rendered_markdown,
-    recipeToMarkdown('meatballs', parseCooklang('Mix @pork{500%g}.')),
+    recipeToMarkdown('meatballs', parseCooklang('Mix @pork{500%g}.'), {
+      ingredientMentionMarks: true,
+    }),
   );
 });
