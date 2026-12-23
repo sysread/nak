@@ -1,8 +1,9 @@
 /**
  * The single source of truth for the diagnostic-pill column - the
- * recall / intuition / bias / samskara-mood / intents glance cues that
- * sit bottom-right of the messages pane on desktop and inside the
- * composer's drop-up "wharf" on mobile.
+ * recall / intuition / bias / samskara-mood / rules / intents glance
+ * cues plus the admin's desk-liveness dot, sitting bottom-right of
+ * the messages pane on desktop and inside the composer's drop-up
+ * "wharf" on mobile.
  *
  * Both surfaces are rendered by `src/components/DiagnosticPills.svelte`,
  * which loops the ordered `DIAGNOSTIC_PILLS` array below. Because both
@@ -22,7 +23,8 @@
 import type { ContextRecallPayload } from '../context-recall';
 import type { IntuitionPayload } from '../intuition';
 import type { FiredRulePayload } from '../venice';
-import type { Modal } from '../routing.svelte';
+import type { DrawerTab, Modal } from '../routing.svelte';
+import type { DeskLivenessVerdict } from './feedback';
 import { DEFAULT_EMOJI, type MoodVisual } from './samskara-toasts';
 
 /**
@@ -59,7 +61,23 @@ export interface DiagnosticPillContext {
    */
   rulesEnabled: boolean;
   rulesFired: RulesPillState;
+  /**
+   * The desk-liveness verdict from the shared watch store, or null
+   * when the watch is not running (not signed in as an admin). The
+   * desk pill is present only for a running watch - a non-admin gets
+   * no slot at all, not a permanent gray one.
+   */
+  deskVerdict: DeskLivenessVerdict | null;
 }
+
+/**
+ * What a pill's click navigates to: a modal overlay patch or a
+ * drawer-tab patch (the desk pill is the first drawer target - its
+ * diagnostics live in the Feedback drawer tab).
+ */
+export type DiagnosticPillTarget =
+  | { modal: Modal }
+  | { drawer: DrawerTab };
 
 export type DiagnosticPillId =
   | 'recall'
@@ -67,25 +85,37 @@ export type DiagnosticPillId =
   | 'bias'
   | 'samskara'
   | 'rules'
-  | 'intents';
+  | 'intents'
+  | 'desk';
 
 export interface DiagnosticPillDescriptor {
   id: DiagnosticPillId;
-  /** Diagnostics modal this pill opens via `navigate({ modal })`. */
-  modal: Modal;
+  /** Route patch this pill opens via `navigate(target)`. */
+  target: DiagnosticPillTarget;
   /** Whether the pill occupies a slot at all. recall/bias/intents
    *  are always present (recall merely renders disabled when its
    *  payload is missing; the intents pill hosts follow-ups too,
    *  which every account has); intuition is present only when the
    *  settings toggle is on; samskara and rules are present only on
-   *  an active thread. */
+   *  an active thread; desk only while the liveness watch runs. */
   present: (ctx: DiagnosticPillContext) => boolean;
   /** Whether the pill is interactive. A present-but-disabled pill still
    *  holds its slot but ignores clicks (no data to open yet). */
   enabled: (ctx: DiagnosticPillContext) => boolean;
   /** The glyph to show. Static for most; derived from the live mood for
-   *  samskara. */
-  emoji: (ctx: DiagnosticPillContext) => string;
+   *  samskara. Optional: a dot pill renders `dot` instead (see below)
+   *  and carries no emoji. */
+  emoji?: (ctx: DiagnosticPillContext) => string;
+  /**
+   * The dot's data-state value, for pills whose glyph is a theme-
+   * aware colored dot rather than an emoji. When present, the
+   * component renders `<span class="diag-dot" data-state=...>`
+   * instead of the emoji span. The desk pill is the only user: its
+   * three dot colors are the same theme vars the Feedback panel's
+   * pill uses, so the surfaces cannot disagree about what green
+   * means.
+   */
+  dot?: (ctx: DiagnosticPillContext) => string;
   /** tooltip / `title` text. */
   title: (ctx: DiagnosticPillContext) => string;
   /** `aria-label` - distinct from title so the no-data state reads
@@ -99,16 +129,18 @@ function recallHasData(ctx: DiagnosticPillContext): boolean {
 }
 
 /**
- * The pills, in column order top-to-bottom: recall at the top, intents
- * at the bottom (directly above the scroll-to-bottom arrow). The rules
- * pill sits with the other per-turn payload pills. The mobile
- * wharf reads the same order top-to-bottom. Changing this order is the
- * one edit that reorders BOTH surfaces.
+ * The pills, in column order top-to-bottom: recall at the top, the
+ * admin's desk-liveness dot at the bottom (the operational status
+ * cue sits closest to the scroll-to-bottom arrow; the per-turn
+ * conversation diagnostics cluster above it). The rules pill sits
+ * with the other per-turn payload pills. The mobile wharf reads the
+ * same order top-to-bottom. Changing this order is the one edit
+ * that reorders BOTH surfaces.
  */
 export const DIAGNOSTIC_PILLS: readonly DiagnosticPillDescriptor[] = [
   {
     id: 'recall',
-    modal: 'recall',
+    target: { modal: 'recall' },
     present: () => true,
     enabled: recallHasData,
     emoji: () => '\u{1F4A1}', // electric light bulb
@@ -123,7 +155,7 @@ export const DIAGNOSTIC_PILLS: readonly DiagnosticPillDescriptor[] = [
   },
   {
     id: 'intuition',
-    modal: 'intuition',
+    target: { modal: 'intuition' },
     // Present only when the user's intuition setting is on - a
     // permanently faded pill would promise data that never arrives.
     // The samskara precedent below drops the slot the same way; the
@@ -142,7 +174,7 @@ export const DIAGNOSTIC_PILLS: readonly DiagnosticPillDescriptor[] = [
   },
   {
     id: 'bias',
-    modal: 'bias-profile',
+    target: { modal: 'bias-profile' },
     // Always present and enabled: the modal carries useful chrome (the
     // full bias catalog with priors) even before the worker has observed
     // anything, so there's never a "no data" disabled state.
@@ -154,7 +186,7 @@ export const DIAGNOSTIC_PILLS: readonly DiagnosticPillDescriptor[] = [
   },
   {
     id: 'samskara',
-    modal: 'samskara-mood',
+    target: { modal: 'samskara-mood' },
     // Present only on an active thread. moodVisual is null exactly when
     // there's no cid to scope a mood to (brand-new-chat screen), so the
     // glance would be lying - suppress it. On both surfaces.
@@ -175,7 +207,7 @@ export const DIAGNOSTIC_PILLS: readonly DiagnosticPillDescriptor[] = [
   },
   {
     id: 'rules',
-    modal: 'rules',
+    target: { modal: 'rules' },
     // Present on an active thread (per-turn diagnostics need a turn to
     // describe), absent on the brand-new-chat screen. Disabled until
     // this turn's rules_fired event publishes the rendered set - the
@@ -201,7 +233,7 @@ export const DIAGNOSTIC_PILLS: readonly DiagnosticPillDescriptor[] = [
   },
   {
     id: 'intents',
-    modal: 'intents',
+    target: { modal: 'intents' },
     // Always present: the modal hosts follow-ups (pending questions Nak
     // saved to ask later) for every account, alongside the opt-in
     // working intentions. The copy adapts so a user who never enabled
@@ -217,6 +249,32 @@ export const DIAGNOSTIC_PILLS: readonly DiagnosticPillDescriptor[] = [
       ctx.intentsEnabled
         ? 'Open working intentions and follow-ups inspector'
         : 'Open follow-ups inspector',
+  },
+  {
+    id: 'desk',
+    // The one drawer target: the desk-liveness diagnostics live in
+    // the Feedback drawer tab, so the pill routes there directly.
+    target: { drawer: 'feedback' },
+    // Present only while the liveness watch runs - a signed-in admin.
+    // The Feedback tab is admin-gated, so the liveness is admin-only
+    // info: a non-admin gets no slot at all, not a permanent gray
+    // one. ALWAYS-show otherwise: the dot renders in all three states
+    // (green/yellow/gray) because the green IS the reassurance -
+    // gating it to "interesting" states would hide the signal.
+    present: (ctx) => ctx.deskVerdict !== null,
+    enabled: () => true,
+    // A dot, not an emoji: the component renders a theme-aware
+    // data-state dot using the same --ok/--warn/--muted vars as the
+    // Feedback panel's pill, so all surfaces agree on the colors.
+    dot: (ctx) => ctx.deskVerdict?.state ?? 'unattended',
+    title: (ctx) =>
+      ctx.deskVerdict !== null
+        ? `${ctx.deskVerdict.label} - view the Feedback queue`
+        : 'Desk watch status unknown',
+    ariaLabel: (ctx) =>
+      ctx.deskVerdict !== null
+        ? `Desk watch status: ${ctx.deskVerdict.label}. Open the Feedback tab.`
+        : 'Open the Feedback tab',
   },
 ];
 

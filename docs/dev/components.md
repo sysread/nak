@@ -1034,6 +1034,21 @@ showing a subtle color and label for the current detected state.
 
 Consumers: `DiagnosticPills.svelte`.
 
+## `<FeedbackDeskWatch>`
+
+File: `src/components/FeedbackDeskWatch.svelte`.
+
+Headless (renders nothing) single poller of the feedback desk's
+heartbeat. Mounted once in Chat.svelte's signed-in branch, outside
+the chats/artifacts gate, so the 30s poll survives drawer tab
+switches; gated on `app.supabase && app.isAdmin` (the liveness is
+admin-only info). Writes the shared `deskLivenessWatch` rune store
+(`src/lib/desk-liveness.svelte.ts`); a failed read records null -
+the honest gray.
+
+Consumers of the store: `DiagnosticPills.svelte` (the registry's
+desk dot, both surfaces), `Feedback.svelte` (the panel's top pill).
+
 ## `<CohortPanel>`
 
 File: `src/components/CohortPanel.svelte`.

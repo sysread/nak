@@ -48,10 +48,10 @@
   } from '$lib/feedback';
   import { formatBytes } from '$lib/attachments';
   import ScreenShell from '../components/ScreenShell.svelte';
+  import { deskLivenessWatch } from '$lib/desk-liveness.svelte';
   import {
     actorLabel,
     authorLabel,
-    deskLiveness,
     deskSeenMarker,
     feedbackActionNotice,
     feedbackAttachmentFileError,
@@ -62,7 +62,6 @@
     statusChipClass,
     statusChipLabel,
     threadStampLabel,
-    DESK_REFRESH_MS,
     type FeedbackAction,
     type FeedbackActionState,
     type FeedbackPanelSurface,
@@ -117,36 +116,17 @@
 
   // --- Desk liveness (the heartbeat pill) ---------------------------
 
-  // Is the intake desk watching the queue? Reads the heartbeat the
-  // desk CLI's poll/ack/arm cycle stamps (app_config.
-  // feedback_desk_last_seen) on mount and every DESK_REFRESH_MS while
-  // the panel is mounted (the drawer tab's {:else if} chain destroys
-  // the panel on tab switch, which clears the interval). The verdict
-  // is deskLiveness's (pure, tested); deskNow is state so each
-  // refresh re-derives the minute-precise label even when the stamp
-  // has not moved. A failed read leaves the stamp null - the gray
-  // "No desk watching" state, never a live-looking guess.
-  let deskLastSeen = $state<string | null>(null);
-  let deskNow = $state(Date.now());
-  const deskVerdict = $derived(deskLiveness(deskLastSeen, deskNow));
-  $effect(() => {
-    const supabase = app.supabase;
-    if (!supabase) return;
-    let cancelled = false;
-    const read = (): void => {
-      void supabase.getFeedbackDeskLastSeen().then((stamp) => {
-        if (cancelled) return;
-        deskLastSeen = stamp;
-        deskNow = Date.now();
-      });
-    };
-    read();
-    const timer = setInterval(read, DESK_REFRESH_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  });
+  // Is the intake desk watching the queue? Read from the SHARED
+  // deskLivenessWatch store: the single poller is the headless
+  // FeedbackDeskWatch mounted once in Chat.svelte's signed-in branch,
+  // so the read survives drawer tab switches and this panel runs no
+  // interval of its own (report fae3a7a4's mounted-only lifecycle
+  // gap). The verdict is deskLiveness's (pure, tested), applied
+  // inside the store; a failed read arrives as a null stamp - the
+  // gray "No desk watching" state, never a live-looking guess.
+  // verdict is null only while the watch is not running; the panel
+  // renders for admins, whose watch is always on, so the guard below
+  // is a hairline for that ordering, not a steady state.
 
   // --- Panel surface + ephemeral form state -------------------------
 
@@ -444,16 +424,18 @@
          headline's dot idiom). Green = the desk's poll cadence is
          beating; yellow = inside the alive window but quiet; gray =
          no desk watching (stale or never stamped). Deliberately NOT
-         role="status": the label re-renders every 60s and a live
-         region would announce it each minute - the text is plain,
+         role="status": the label re-renders every 30s and a live
+         region would announce it each tick - the text is plain,
          navigable content, not an announcement. -->
-    <div
-      class="desk-liveness"
-      data-state={deskVerdict.state}
-    >
-      <span class="desk-dot" aria-hidden="true"></span>
-      <span class="desk-liveness-label">{deskVerdict.label}</span>
-    </div>
+    {#if deskLivenessWatch.verdict}
+      <div
+        class="desk-liveness"
+        data-state={deskLivenessWatch.verdict.state}
+      >
+        <span class="desk-dot" aria-hidden="true"></span>
+        <span class="desk-liveness-label">{deskLivenessWatch.verdict.label}</span>
+      </div>
+    {/if}
 
     {#if feedbackStore.error}
       <p class="error">{feedbackStore.error}</p>

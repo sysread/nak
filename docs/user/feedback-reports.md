@@ -95,7 +95,13 @@ your machine is awake, so a nap or a closed laptop shows up here
 as quiet, not as a problem. A gray dot with "No desk watching"
 means there is no live desk on the queue: nothing is broken, but
 new reports will wait until the desk wakes up. The pill refreshes
-about once a minute while the screen is open.
+about every half minute.
+
+The same status also lives outside the tab: on a desktop-sized
+window a matching dot sits at the bottom of the small icon column
+at the chat's bottom-right (and in the mobile diagnostics menu),
+so you can see at a glance that the desk is on watch without
+opening this tab. Tapping it brings you here.
 
 The list reads like an issues list: each row shows a status
 dot, the report's title, and (under it) the status, the kind, and

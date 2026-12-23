@@ -23,6 +23,7 @@ import { resetUsage } from '../usage-store.svelte';
 import { resetCatalog } from '../models-catalog.svelte';
 import { resetImageCatalog } from '../image-models-catalog.svelte';
 import { resetEditImageCatalog } from '../edit-image-models-catalog.svelte';
+import { deskLivenessWatch } from '../desk-liveness.svelte';
 import { detectTimezone } from '../timezone';
 import { seedModelProfiles } from '../models';
 import { DEFAULT_LOG_LEVEL } from '../logger.svelte';
@@ -209,6 +210,10 @@ export function enterSetup(): void {
  */
 export function resetForSignOut(): void {
   resetSessionCaches();
+  // The desk-liveness watch store is module state (not on `app`), so
+  // it needs an explicit reset here - a stale green verdict must
+  // never cross a sign-out into the next account.
+  deskLivenessWatch.reset();
   seedProfileDefaults();
   // systemPrompts is reset here but not in activate(): sign-out must
   // never leak the previous account's prompt library across a

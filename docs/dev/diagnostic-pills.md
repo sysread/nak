@@ -6,7 +6,9 @@ The diagnostic pills are the small glance cues that open each
 background feature's diagnostics window (the features that run
 subconsciously, outside the visible conversation): **recall**,
 **intuition**, **bias**, **samskara mood**, **rules**, and
-**intents**.
+**intents** - plus, for the administrator account, the **desk
+liveness** dot (the feedback intake desk's heartbeat, which is an
+operational status rather than a per-turn diagnostic).
 They appear in a fixed top-to-bottom order on two surfaces:
 
 - **Desktop** - a vertical column floating at the bottom-right
@@ -59,6 +61,18 @@ single component renders both surfaces from it, so the two
   `current` (valence/confidence/tier) feeds the mood dot shown
   inside the samskara diagnostics modal; `visual`
   (glyph/label + transition id) feeds the pill.
+- `src/lib/desk-liveness.svelte.ts` - the shared desk-liveness
+  store (the same pill-and-modal rune pattern). Holds the watch's
+  active flag, the last heartbeat stamp, and the read clock;
+  `verdict` applies `deskLiveness()` (from `src/lib/ui/feedback.ts`)
+  over them. Written only by the watch component below.
+- `src/components/FeedbackDeskWatch.svelte` - headless single
+  poller of the desk heartbeat (`app_config.
+  feedback_desk_last_seen`), mounted once in Chat.svelte's
+  signed-in branch. Every 30 seconds it records whatever the read
+  returned - including null on a failed read, which degrades both
+  renders to the gray "No desk watching" state rather than a stale
+  stamp.
 
 ## Entry points
 
@@ -76,7 +90,11 @@ Two mounts, not one instance, because the surfaces need
 different DOM parents - a single Svelte instance renders into
 one place in the tree. Each mount carries a comment pointing at
 the other. `SamskaraMoodSync` is mounted once next to the
-desktop pills.
+desktop pills. `FeedbackDeskWatch` is mounted ONCE in
+Chat.svelte's signed-in branch, OUTSIDE the chats/artifacts gate
+that scopes the pill surfaces - so its poll survives drawer tab
+switches while the pills themselves only render on the
+chats/artifacts tabs (see Gotchas).
 
 ## Layout model
 
@@ -108,9 +126,14 @@ Mobile order is plain DOM order from the same registry loop.
   toggle - it stopped being gated when its
   modal grew the follow-ups section (every account has
   follow-ups); the toggle now only switches the pill's copy and
-  which sections the modal render.
-- **Each pill opens `navigate({ modal })`** with its registry
-  `modal`.
+  which sections the modal render. The desk pill is present only
+  while the liveness watch runs (a signed-in admin; `deskVerdict
+  !== null`) and then shows in ALL three states - green is the
+  reassurance, so it is never gated away; gray is honest absence.
+- **Each pill opens `navigate(target)`** with its registry
+  `target`: a modal patch for the six diagnostics pills, the
+  `{ drawer: 'feedback' }` patch for the desk pill (its
+  diagnostics live in the Feedback drawer tab).
 
 ## Interactions
 
@@ -151,6 +174,12 @@ Mobile order is plain DOM order from the same registry loop.
   seedling (the working-intentions entry);
   the shared modal shows follow-ups for everyone and adds the
   working-intentions section when `app.intentsEnabled`.
+- **Feedback** ([feedback.md](./feedback.md)) - the desk pill reads
+  the shared `deskLivenessWatch` store (single writer: the headless
+  `FeedbackDeskWatch` poller, 30s cadence, admin-gated) and applies
+  the SAME `deskLiveness()` verdict the Feedback panel's top pill
+  renders - one verdict source, three renders. Tapping opens the
+  Feedback drawer tab.
 - **Chat** ([chat.md](./chat.md)) - owns the two mount sites,
   the payload `$derived`s passed in, and the mobile
   `composerDiagWharfOpen` state + `closeMenus` coordination.
@@ -178,7 +207,20 @@ Mobile order is plain DOM order from the same registry loop.
   `MoodVisual`). Left named as-is to avoid churn; don't go
   looking for toast UI behind it.
 - **The mobile wharf shares the `composer-wharf-slide`
-  keyframe** with the model picker's wharf menu (the slide-up
+   keyframe** with the model picker's wharf menu (the slide-up
   panel under the model button), which is why that
   one keyframe stays global in `styles.css` while the rest of
   the wharf styling is scoped inside `DiagnosticPills.svelte`.
+- **The desk pill's poller is NOT here.** `FeedbackDeskWatch` is
+  mounted once in Chat.svelte's signed-in branch (outside the
+  chats/artifacts gate); putting the poll in this component would
+  run it twice (both mounts) and die on tab switches. The pill
+  surfaces themselves render only on the chats/artifacts tabs -
+  on other drawer tabs neither surface exists and the watch keeps
+  polling in the background, so the Feedback tab's arrival always
+  shows a fresh verdict.
+- **The desk pill's dot is attribute-only.** The desktop column is
+  an `aria-live` region, but the dot carries no text and only its
+  `data-state`/`title` attributes change - nothing for the live
+  region to announce each tick, matching the Feedback pill's
+  no-`role="status"` ruling.

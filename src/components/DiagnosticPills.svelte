@@ -28,6 +28,7 @@
   import { app } from '$lib/state.svelte';
   import { moodState } from '$lib/samskara/mood.svelte';
   import { rulesFiredState } from '$lib/rules-fired.svelte';
+  import { deskLivenessWatch } from '$lib/desk-liveness.svelte';
   import {
     visibleDiagnosticPills,
     type DiagnosticPillContext,
@@ -70,6 +71,11 @@
       threadId: rulesFiredState.threadId,
       rules: rulesFiredState.rules,
     },
+    // The desk-liveness rune is the third pure-reader store input
+    // (mood + fired rules above). Its single writer is the headless
+    // FeedbackDeskWatch mounted once in Chat.svelte - this mount
+    // never polls.
+    deskVerdict: deskLivenessWatch.verdict,
   });
 
   const pills = $derived(visibleDiagnosticPills(ctx));
@@ -103,12 +109,16 @@
         title={d.title(ctx)}
         aria-label={d.ariaLabel(ctx)}
         onclick={() => {
-          if (enabled) navigate({ modal: d.modal });
+          if (enabled) navigate(d.target);
         }}
         in:fly={{ x: 24, duration: FLY_IN_MS, easing: cubicOut }}
         out:fly={{ x: 24, duration: FLY_OUT_MS, easing: cubicOut }}
       >
-        <span class="emoji" aria-hidden="true">{d.emoji(ctx)}</span>
+        {#if d.dot}
+          <span class="diag-dot" data-state={d.dot(ctx)} aria-hidden="true"></span>
+        {:else}
+          <span class="emoji" aria-hidden="true">{d.emoji?.(ctx)}</span>
+        {/if}
       </button>
     {/each}
   </div>
@@ -161,10 +171,14 @@
           aria-label={d.ariaLabel(ctx)}
           onclick={() => {
             onClose?.();
-            navigate({ modal: d.modal });
+            navigate(d.target);
           }}
         >
-          <span class="emoji" aria-hidden="true">{d.emoji(ctx)}</span>
+          {#if d.dot}
+            <span class="diag-dot" data-state={d.dot(ctx)} aria-hidden="true"></span>
+          {:else}
+            <span class="emoji" aria-hidden="true">{d.emoji?.(ctx)}</span>
+          {/if}
         </button>
       {/each}
     </div>
@@ -236,6 +250,24 @@
        no U+FE0F needed; the font hint still helps older Android WebView
        where the system emoji font isn't reached by the default cascade. */
     font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+  }
+
+  /* The dot pill's glyph (the desk-liveness pill, currently the only
+     user): the same theme-aware colors the Feedback panel's pill dot
+     uses, so every surface agrees on what green/yellow/gray mean.
+     Default is the muted "no desk watching" state; the data-state
+     attribute picks green/yellow. */
+  .diag-dot {
+    width: 0.7rem;
+    height: 0.7rem;
+    border-radius: var(--radius-round);
+    background: var(--muted);
+  }
+  .diag-dot[data-state='watching'] {
+    background: var(--ok, #22c55e);
+  }
+  .diag-dot[data-state='quiet'] {
+    background: var(--warn, #eab308);
   }
 
   /* ---- Mobile drop-up wharf -----------------------------------------

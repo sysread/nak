@@ -445,10 +445,11 @@ export function hasUnseenFeedbackActivity(
 // Desk liveness (the drawer heartbeat pill)
 // ---------------------------------------------------------------
 
-/** Refresh cadence for the Feedback panel's desk-liveness read.
- * The heartbeat itself only moves at the desk's poll cadence, so a
- * minute-grained re-read is all the honesty the pill needs. */
-export const DESK_REFRESH_MS = 60_000;
+/** Refresh cadence for the desk-liveness read (the shared watch
+ * store's poller). The heartbeat itself only moves at the desk's
+ * poll cadence, so a half-minute re-read is all the honesty the
+ * pill needs. */
+export const DESK_REFRESH_MS = 30_000;
 
 /** The indicator's three states: actively watching (green), inside
  * the alive window but past the poll cadence (yellow), or stale /

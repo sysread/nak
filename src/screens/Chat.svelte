@@ -162,6 +162,7 @@
   import LibraryList from '../components/LibraryList.svelte';
   import ArtifactsList from '../components/ArtifactsList.svelte';
   import DiagnosticPills from '../components/DiagnosticPills.svelte';
+  import FeedbackDeskWatch from '../components/FeedbackDeskWatch.svelte';
   import OfflineBanner from '../components/OfflineBanner.svelte';
   import SamskaraMoodSync from '../components/SamskaraMoodSync.svelte';
   import TopicsFilter from '../components/TopicsFilter.svelte';
@@ -10205,6 +10206,14 @@
   {#if ExtractedTextDrawerComp}
     <ExtractedTextDrawerComp />
   {/if}
+  <!-- FeedbackDeskWatch: the headless single poller of the desk
+       heartbeat (the deskLivenessWatch store's only writer). Mounted
+       here - inside the signed-in branch, outside the
+       chats/artifacts gate that scopes the pill surfaces - so the
+       poll survives every drawer tab switch; the desk-liveness
+       renders (the registry pill + the Feedback panel's) are pure
+       readers. -->
+  <FeedbackDeskWatch />
   <!-- SamskaraMoodSync and IntuitionPill mount inside .messages-wrap
        (see above) so they share a coordinate system with the
        scroll-to-bottom arrow and stack as a vertical column at the

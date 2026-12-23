@@ -348,7 +348,9 @@ is relative, so it needs no zone.
 
 At the top of the Feedback panel a small status row answers "is
 anyone watching the queue right now?" - the browser-side consumer
-of the same heartbeat the intake_status op reads. Three bands:
+of the same heartbeat the intake_status op reads. The same verdict
+also renders as a dot in the diagnostic-pills registry (see
+"Cross-surface" below). Three bands:
 
 - **Green, "Desk on watch · seen N min ago"** - the heartbeat is
   under `DESK_POLL_FRESH_MINUTES` (15) old: the desk's poll
@@ -385,12 +387,34 @@ Mechanics:
   tested with both band boundaries pinned). It normalizes pg's
   two-digit-offset text form the same way the edge op's
   `normalizeTs` does, so a stamp that parses there parses here.
-- **The refresh** - read on panel mount + every `DESK_REFRESH_MS`
-  (60s) via `setInterval`, cleared when the panel unmounts (the
-  drawer tab's `{:else if}` chain destroys the panel on tab
-  switch). No realtime: the stamp only moves at the desk's poll
-  cadence, so a minute-grained re-read is all the honesty the
-  pill needs.
+- **The refresh** - the headless `FeedbackDeskWatch` poller
+  (mounted once in Chat.svelte's signed-in branch) reads on start
+  and every `DESK_REFRESH_MS` (30s), recording into the shared
+  `deskLivenessWatch` rune store (`src/lib/desk-liveness.svelte.ts`)
+  - including null on a failed read, which degrades to the gray
+  state rather than a stale stamp. This panel reads the store and
+  runs no interval of its own: the mounted-only lifecycle was
+  report fae3a7a4's real gap (the drawer tab's `{:else if}` chain
+  destroys the panel on tab switch, which used to kill the poll).
+  The poll is gated on `app.supabase && app.isAdmin` - non-admins
+  neither poll nor see a pill. No realtime: the stamp only moves at
+  the desk's poll cadence, so a half-minute re-read is all the
+  honesty the pill needs.
+
+### Cross-surface (the registry's desk pill)
+
+The same verdict also renders as a DOT in the diagnostic-pills
+registry - the bottom slot of the desktop column (and the mobile
+wharf), admin accounts only, present in ALL three states (the
+green is the reassurance; gray is honest absence, never an alarm).
+It reuses the exact `deskLiveness()` verdict and the same
+theme-aware dot colors (`--ok` / `--warn` / `--muted`), and taps
+through to this tab. Visibility follows the pill surfaces: the
+desktop column lives in the chats/artifacts tabs' main panel, so
+on other drawer tabs the dot is absent while the poll keeps
+running - returning to this tab (or the chats tab) shows a fresh
+verdict immediately. See `./diagnostic-pills.md` for the registry
+mechanics.
 
 ## Attachments (the filing form's screenshot + the chat-image copy)
 
@@ -616,6 +640,18 @@ a desk read adds nothing Jeff hasn't seen.
   advisory-read pattern as the price caps and the admin allowlist).
   The settings slice is the only coupling - no settings BLOB key
   is involved. See `./settings.md`.
+- **Diagnostic pills** - the desk-liveness verdict's second home:
+  the diagnostic-pills registry renders a desk dot (bottom slot of
+  the desktop column and the mobile wharf, admin accounts only)
+  from the shared `deskLivenessWatch` rune store. The store's ONLY
+  writer is the headless `FeedbackDeskWatch` poller mounted once in
+  Chat.svelte's signed-in branch (30s cadence, `DESK_REFRESH_MS`);
+  this panel's top pill reads the same store and runs no poller of
+  its own - one verdict source (`deskLiveness()` in
+  `src/lib/ui/feedback.ts`), three renders. The registry pill opens
+  THIS tab (`navigate({ drawer: 'feedback' })` - the first
+  drawer-target pill in the registry). See
+  `./diagnostic-pills.md`.
 
 ## Gotchas
 

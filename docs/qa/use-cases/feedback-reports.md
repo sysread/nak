@@ -307,7 +307,7 @@ The desk CLI runs `NAK_TARGET=local`.
 2. Live refresh, then yellow: leave the drawer open and backdate
    the stamp (`mise run dev-sql "update app_config set
    feedback_desk_last_seen = now() - interval '25 minutes';"`) -
-   WITHOUT reloading, the open drawer's 60s tick flips the pill to
+   WITHOUT reloading, the open drawer's 30s tick flips the pill to
    "Desk quiet · last seen 25 min ago" with the yellow dot (the
    tick both re-reads and re-ages the label).
 3. Gray, both shapes: backdate past the window (`... - interval
@@ -324,6 +324,41 @@ The desk CLI runs `NAK_TARGET=local`.
 5. Cleanup: restore the stamp (`update app_config set
    feedback_desk_last_seen = now();`) - the desk's next poll keeps
    it fresh anyway; no report rows were created.
+
+### The registry-pill pass (the desk dot's second home)
+
+Runs on the same stack and SQL writes as the desk-liveness pass;
+the surface under test is the diagnostic-pills registry's desk
+pill (desktop column + mobile wharf), which reads the same
+shared store. The dev user must be on the local admin allowlist
+(the watch polls only for admins).
+
+1. Desktop, green at the bottom slot: signed in as the admin on
+   the chats tab with a fresh stamp, the bottom-right column's
+   lowest pill is the desk dot at `bottom: 3.6rem`,
+   `data-state="watching"`, green (--ok), title carrying the
+   same verdict wording as the panel's pill.
+2. Live tick from a NON-Feedback tab: backdate the stamp
+   (`... - interval '25 minutes'`) while the CHATS tab is open -
+   WITHOUT reloading, the column dot flips to `quiet` yellow on
+   the watch's 30s tick, and the label re-ages in the tooltip
+   (this is report fae3a7a4's fixed behavior: the poll no longer
+   lives only while the Feedback panel is mounted). A 2-hour or
+   null stamp reads the gray `unattended` state; a restored
+   fresh stamp returns green on the next tick.
+3. Wharf + tap-through: at 390px, open the composer's
+   diagnostics wharf (the three-dot trigger); the desk tile is
+   last, dot state matching the desktop column; tapping it
+   navigates to `?drawer=feedback`, where the panel's top pill
+   shows the same fresh verdict (the shared store's, not a
+   first-read gray).
+4. Theme arms: sample the wharf dot's computed colors per arm -
+   the registry dot resolves the same --ok/--warn/--muted vars as
+   the panel pill, so the arms match the desk-liveness pass's
+   sampled values (dark/soft green #22c55e, dark/terminal yellow
+   #eab308 + terminal-gray #909090, light/soft green #15803d +
+   amber #b45309 + gray #52525b, light/terminal gray #4f4f4f).
+5. Cleanup: restore the stamp and the default theme arm.
 
 ## Expected
 
@@ -367,6 +402,13 @@ The desk CLI runs `NAK_TARGET=local`.
   window or null, the pill reads "No desk watching" (gray) and
   shows no time; the three dots stay distinguishable across all
   four theme arms at 390px.
+- The registry-pill pass: the desk dot is the column's lowest pill
+  (3.6rem) on the chats tab, present in all three states; a
+  backdated stamp flips it on the 30s tick from a non-Feedback tab
+  with no reload; the wharf tile matches and taps through to the
+  Feedback tab whose pill reads the same fresh verdict; the dot's
+  colors resolve the same theme vars as the panel pill in all four
+  arms.
 
 ## Results log
 
@@ -388,3 +430,4 @@ The desk CLI runs `NAK_TARGET=local`.
 | 2026-12-22 | local stack (schema applied fresh at bring-up), desk CLI only, no browser | ack-refusal pre-squash (the ack-swallow fix, report acf1d4b9) | Ack-refusal pass, all 4 steps P. (1) Refusal: open probe seeded, OLD watermark written by hand; `ack` exit 1 naming `[00000000] zz ack-refusal probe` with the handle-first instruction; watermark file byte-identical after; `desk_seen_at` still null (no receipt forged either). (2) Handle + consume: desk `reply` exit 0, then `ack` exit 0 - watermark advanced to the queue's newest news, `desk_seen_at` stamped. (3) Human-closed exception: `done` report seeded with an account-actor transition, old watermark restored; `ack` exit 0 (terminal rows never block). (4) Arm refuses too: `arm` exit 1 naming the unhandled probe; after a desk reply, `arm` exit 0 with the arm line ("Queue quiet: 2 open, 0 in_progress" - both open reports desk-handled, the gate correctly not counting them). Unit layer: 56 tests green incl. the executed truth table (unhandled/desk-replied/human-closed/reopened/model-replied-after-desk) and both CLI exit paths against the sandboxed cwd (symlinked scripts, shimmed `supabase status`). Cleanup: probe rows deleted, cascade verified 0. |
 | 2026-12-22 | local stack (fresh bring-up) + worktree Vite (:5173), harness Playwright MCP as dev user (admin granted), 390x844 | desk-liveness pre-squash (0792f1ee + docs) | Desk-liveness pass, all 4 steps P, driven through the harness Playwright MCP (the repo Playwright's pinned browser revision was missing from the cache - note for next session: the MCP browser works; a scratch .mjs against node_modules' @playwright does not unless `playwright install` runs). (1) GREEN: a real `NAK_TARGET=local feedback poll` (exit 1 quiet - still stamps, age verified 4s in psql) rendered "Desk on watch · seen 1 min ago", dot rgb(21,128,61) = --ok, pill visible at 390px. (2) YELLOW via LIVE TICK: backdating the stamp 25 min while the drawer stayed open flipped the pill to "Desk quiet · last seen 25 min ago" (dot rgb(180,83,9) = light --warn #b45309) on the open panel's own 60s tick - no reload. (3) GRAY stale (2h backdate): "No desk watching", dot = --muted, NO time shown; GRAY absent (stamp nulled + drawer remount): identical honest shape. (4) All four theme arms sampled (colorMode/uiStyle written into profiles.settings via SQL + reload): dark/soft #22c55e/#eab308/#8b94a3, dark/terminal #22c55e/#eab308/#909090 (terminal overrides --muted only), light/soft #15803d/#b45309/#52525b, light/terminal #15803d/#b45309/#4f4f4f - three pairwise-distinct dot colors per arm; the yellow-on-light worry is moot because light --warn is dark amber #b45309 (the samskara dot's hard-coded #f59e0b would have washed out). Screenshots eyeballed (yellow + gray on light/soft): the pill reads at a glance above the panel content. Console clean (0 errors across 40 messages). Cleanup: stamp restored to now(); no report rows created (the pill reads only app_config). Teardown VERIFIED by process/port checks: dev-local + vite + functions pids killed (the mise wrapper survived the first kill - the doc's gotcha again - SIGKILL on the node pid landed), supabase stop, ports 54321/54322/5173 silent, 0 supabase containers, 0 playwright/chrome processes. |
 | 2026-12-23 | local stack (shared, pre-running) + local-stamps worktree Vite (:5177), isolated headless Chrome-for-Testing (the shared Playwright browser was in use by another session) | local-stamps pre-squash | PASS (stamp display zone, all four theme arms, 8/8 checks each, console clean). Jeff's 2026-12-23 ruling (report 70a316ab): feedback datetimes render in the browser's LOCAL zone; the conversion is strictly display-time - stored/compared values stay UTC. Probe seeded via SQL (created_at 2026-12-23T18:30:45.123Z, desk reply 18:31:20.5Z, desk transition 18:32:10Z; browser page zone America/Denver): sidebar row "filed 2026-12-23 11:30" (minute, MST), detail meta "FILED 2026-12-23 11:30:45" (seconds), thread reply stamp 11:31:20, status history "Desk - 2026-12-23 11:32:10" - each the stored UTC value minus 7h, cross-checked as literal strings; ZERO "18:30" (the UTC form) anywhere in the detail card + thread. Seen-by-desk marker chased the LIVE watermark: the desk watcher re-stamped desk_seen_at (20:24Z) mid-run and even replied "handled by the ack-gate test" on the probe - the desk is alive on this stack - so the marker was asserted against the current watermark per run (rendered 2026-12-23 13:24 MST). Liveness pill stayed relative ("Desk on watch · seen N min ago") - no zone involved. Unit: tests/feedback-ui.test.ts - the formatters take an optional IANA timeZone param (the determinism pin; production omits it = local): UTC + America/Denver pins incl. a DST case, the default path paired against the runtime's own resolved zone, the precision-split pins re-zoned, deskSeenMarker pinned by composition (no zone literal). Cleanup: probe row deleted (replies + transitions cascade verified 0), profiles.settings restored (captured pre-run), the QA Vite killed and :5177 verified silent, shared stack left running (not this session's window). |
+| 2026-12-23 | local stack (restored from backup) + worktree Vite (:5175), harness Playwright MCP as dev user (admin granted via dev-sql) | registry-pill pre-squash (fae3a7a4: shared watch store + registry desk dot + 30s cadence) | Registry-pill pass, all 4 steps P, driven through the harness Playwright MCP. (1) GREEN bottom slot: on the chats tab (desktop 1280x800) the column's lowest pill is the desk dot at bottom 3.6rem, data-state=watching, bg rgb(21,128,61) = light --ok #15803d, title "Desk on watch · seen just now - view the Feedback queue"; samskara/rules correctly absent on the new-chat screen. (2) LIVE TICK from a NON-Feedback tab: backdated the stamp 25 min while the CHATS tab stayed open - within one 30s tick the dot flipped to quiet / rgb(180,83,9) = light --warn #b45309, label re-aged to "last seen 25 min ago", NO reload (navigation entry count stayed 1) - fae3a7a4's mounted-only lifecycle fixed at the source; 2h backdate -> unattended gray rgb(82,82,91) (--muted), null stamp -> identical honest gray, restored fresh stamp -> green again on the next tick; the Feedback tab's top pill reads the same store (fresh verdict on arrival, no first-read gray beat) and the pill click navigates to ?drawer=feedback. (3) WHARF + TAP-THROUGH at 390x844: wharf open shows the desk tile last with the same state; tap -> ?drawer=feedback + panel pill "Desk on watch · seen 1 min ago". (4) THEME ARMS at 390px (wharf dot sampled per arm): dark/soft green rgb(34,197,94) #22c55e; dark/terminal yellow rgb(234,179,8) #eab308 + gray rgb(144,144,144) #909090 (terminal overrides --muted only); light/soft green rgb(21,128,61) + yellow rgb(180,83,9) #b45309 + gray rgb(82,82,91) #52525b; light/terminal green + same amber + gray rgb(79,79,79) #4f4f4f - three pairwise-distinct colors per sampled arm, values matching the desk-liveness pass's pinned panel-pill vars (the registry dot uses the same vars by construction). Console clean (0 errors, 4 messages). Cleanup: stamp restored to now(), settings restored to dark/soft; no report rows created. Teardown VERIFIED by process/port checks: browser closed (no chromium pids), dev-stop ran (supabase stop; the still-running dev-start then completed its own documented teardown), ports 54321/54322/5175 silent, supabase status errors on the missing container. Note for the next session: the shared local stack is tug-of-war prone - another worktree session's teardown stopped the containers under this session's first dev-start (which then ran its own teardown); check the stack before assuming a bring-up survived. |

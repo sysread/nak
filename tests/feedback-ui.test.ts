@@ -675,17 +675,43 @@ describe('deskLiveness (the drawer heartbeat pill)', () => {
     });
   });
 
-  // Wiring pin (the ordering-guardrail pattern): the row, the refresh
-  // cadence, and the facade call live in the template/effect, so the
-  // source is read directly.
-  it('wires the verdict, the 60s refresh, and the facade read into the panel', () => {
+  // Wiring pin (the ordering-guardrail pattern): the panel now READS
+  // the shared watch store instead of polling; the facade call and the
+  // cadence constant live in the watch component's source. The source
+  // is read directly.
+  it('wires the panel to the shared watch store, with no poller of its own', () => {
     const panel = readFileSync(
       new URL('../src/screens/Feedback.svelte', import.meta.url),
       'utf8'
     );
-    expect(panel).toContain('deskLiveness(');
-    expect(panel).toContain('DESK_REFRESH_MS');
-    expect(panel).toContain('getFeedbackDeskLastSeen()');
-    expect(panel).toContain('{deskVerdict.label}');
+    expect(panel).toContain('deskLivenessWatch.verdict.label');
+    expect(panel).not.toContain('setInterval');
+    expect(panel).not.toContain('DESK_REFRESH_MS');
+  });
+
+  it('wires the 30s cadence and the facade read into the watch component', () => {
+    const watch = readFileSync(
+      new URL('../src/components/FeedbackDeskWatch.svelte', import.meta.url),
+      'utf8'
+    );
+    expect(watch).toContain('getFeedbackDeskLastSeen()');
+    expect(watch).toContain('DESK_REFRESH_MS');
+    expect(watch).toContain('deskLivenessWatch.record(');
+  });
+
+  it('bumps the refresh cadence to 30s', () => {
+    const ui = readFileSync(
+      new URL('../src/lib/ui/feedback.ts', import.meta.url),
+      'utf8'
+    );
+    expect(ui).toContain('export const DESK_REFRESH_MS = 30_000;');
+  });
+
+  it('mounts the watch exactly once, in the signed-in branch', () => {
+    const chat = readFileSync(
+      new URL('../src/screens/Chat.svelte', import.meta.url),
+      'utf8'
+    );
+    expect(chat.split('<FeedbackDeskWatch').length - 1).toBe(1);
   });
 });
