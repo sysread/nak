@@ -70,7 +70,7 @@ describe('buildMessageBlocks - plain rows', () => {
 });
 
 describe('buildMessageBlocks - tool folding', () => {
-  it('folds tool-result rows under their assistant parent as one tool-group', () => {
+  it('folds tool-result rows under their assistant parent as one tool-group round', () => {
     const a = msg({
       id: 'a1',
       content: '',
@@ -82,7 +82,10 @@ describe('buildMessageBlocks - tool folding', () => {
     expect(blocks).toHaveLength(1);
     const group = blocks[0];
     if (group.kind !== 'tool-group') throw new Error('expected tool-group');
-    expect(group.assistant.tool_calls).toHaveLength(2);
+    expect(group.rounds).toHaveLength(1);
+    expect(group.rounds[0].assistant.tool_calls).toHaveLength(2);
+    expect(group.rounds[0].resultsByCallId).toEqual({ c1: r1, c2: r2 });
+    expect(group.calls).toEqual([call('c1', 'web_search'), call('c2', 'memory_recall')]);
     expect(group.resultsByCallId).toEqual({ c1: r1, c2: r2 });
   });
 
@@ -109,7 +112,231 @@ describe('buildMessageBlocks - tool folding', () => {
     expect(a.tool_calls).toHaveLength(2);
     const group = blocks.find((b) => b.kind === 'tool-group');
     if (!group || group.kind !== 'tool-group') throw new Error('expected tool-group');
-    expect(group.assistant.tool_calls).toEqual([calls[1]]);
+    expect(group.rounds[0].assistant.tool_calls).toEqual([calls[1]]);
+  });
+});
+
+describe('buildMessageBlocks - multi-round merge', () => {
+  /** One completion round: an assistant-with-tool-calls row + its results. */
+  function round(
+    id: string,
+    calls: OpenAIToolCall[],
+    results: Array<[string, string]> = [],
+    over: Partial<Message> = {}
+  ): Message[] {
+    const a = msg({ id, tool_calls: calls, ...over });
+    const rows = results.map(([callId, content], i) =>
+      msg({ id: `${id}-r${i}`, role: 'tool', tool_call_id: callId, content })
+    );
+    return [a, ...rows];
+  }
+
+  it('folds ALL consecutive rounds between the user message and the final prose into ONE card', () => {
+    const u = msg({ id: 'u1', role: 'user', content: 'go' });
+    const messages = [
+      u,
+      ...round('a1', [call('c1', 'web_search')], [['c1', '{"ok":1}']]),
+      ...round('a2', [call('c2', 'memory_recall')], [['c2', '{"ok":2}']]),
+      ...round('a3', [call('c3', 'read_file'), call('c4', 'read_file')], [['c3', '{}'], ['c4', '{}']]),
+      msg({ id: 'final', content: 'the answer' }),
+    ];
+    const blocks = buildMessageBlocks(messages);
+    expect(blocks.map((b) => b.kind)).toEqual(['plain', 'tool-group', 'plain']);
+    const group = blocks[1];
+    if (group.kind !== 'tool-group') throw new Error('expected tool-group');
+    expect(group.rounds.map((r) => r.assistant.id)).toEqual(['a1', 'a2', 'a3']);
+    expect(group.roundCount).toBe(3);
+    expect(group.calls.map((c) => c.id)).toEqual(['c1', 'c2', 'c3', 'c4']);
+    expect(Object.keys(group.resultsByCallId)).toEqual(['c1', 'c2', 'c3', 'c4']);
+  });
+
+  it('merges an in-flight tail stretch with no terminal prose yet (streaming)', () => {
+    const u = msg({ id: 'u1', role: 'user', content: 'go' });
+    const messages = [
+      u,
+      ...round('a1', [call('c1', 'web_search')], [['c1', '{"ok":1}']]),
+      msg({ id: 'a2', tool_calls: [call('c2', 'read_file')] }), // results not landed
+    ];
+    const blocks = buildMessageBlocks(messages);
+    expect(blocks.map((b) => b.kind)).toEqual(['plain', 'tool-group']);
+    const group = blocks[1];
+    if (group.kind !== 'tool-group') throw new Error('expected tool-group');
+    expect(group.rounds.map((r) => r.assistant.id)).toEqual(['a1', 'a2']);
+  });
+
+  it('carries sibling blocks through the merge, in round order, anchored to their own round', () => {
+    const u = msg({ id: 'u1', role: 'user', content: 'go' });
+    const messages = [
+      u,
+      // Round 1: a successful image generation.
+      ...round('a1', [call('c1', 'image')], [['c1', JSON.stringify({ filename: 'pic.webp', width: 16, height: 9 })]]),
+      // Round 2: a rename alongside a visible call.
+      ...round(
+        'a2',
+        [call('c2', 'update_title', '{"title":"New"}'), call('c3', 'web_search')],
+        [['c2', '{"title":"New"}'], ['c3', '{}']]
+      ),
+      // Round 3: a pending ask-user.
+      ...round('a3', [call('c4', 'ask_user', ASK_ARGS)], [['c4', PENDING_CONTENT]]),
+      msg({ id: 'final', content: 'done' }),
+    ];
+    const blocks = buildMessageBlocks(messages);
+    expect(blocks.map((b) => b.kind)).toEqual([
+      'plain', 'tool-group', 'generated-image', 'rename', 'ask-user', 'plain',
+    ]);
+    const img = blocks[2];
+    const ren = blocks[3];
+    const ask = blocks[4];
+    if (img.kind !== 'generated-image') throw new Error('expected image block');
+    if (ren.kind !== 'rename') throw new Error('expected rename block');
+    if (ask.kind !== 'ask-user') throw new Error('expected ask-user block');
+    expect(img.assistantId).toBe('a1');
+    expect(ren.assistantId).toBe('a2');
+    expect(ask.assistantId).toBe('a3');
+    const group = blocks[1];
+    if (group.kind !== 'tool-group') throw new Error('expected tool-group');
+    // The hidden update_title and ask_user calls stay out of the
+    // card's calls.
+    expect(group.calls.map((c) => c.id)).toEqual(['c1', 'c3']);
+    // Three completion rounds merged: two with visible calls, the
+    // ask-only round counted too.
+    expect(group.roundCount).toBe(3);
+  });
+
+  it('splits into two cards on visible assistant prose between rounds', () => {
+    const u = msg({ id: 'u1', role: 'user', content: 'go' });
+    const messages = [
+      u,
+      ...round('a1', [call('c1', 'web_search')], [['c1', '{}']]),
+      msg({ id: 'mid', content: 'here is what I found so far' }),
+      ...round('a2', [call('c2', 'read_file')], [['c2', '{}']]),
+      msg({ id: 'final', content: 'done' }),
+    ];
+    const blocks = buildMessageBlocks(messages);
+    expect(blocks.map((b) => b.kind)).toEqual([
+      'plain', 'tool-group', 'plain', 'tool-group', 'plain',
+    ]);
+    const g1 = blocks[1];
+    const g2 = blocks[3];
+    if (g1.kind !== 'tool-group' || g2.kind !== 'tool-group') throw new Error('expected tool-groups');
+    expect(g1.rounds.map((r) => r.assistant.id)).toEqual(['a1']);
+    expect(g2.rounds.map((r) => r.assistant.id)).toEqual(['a2']);
+  });
+
+  it('splits on a demoted all-hidden round that carries prose', () => {
+    const u = msg({ id: 'u1', role: 'user', content: 'go' });
+    const messages = [
+      u,
+      ...round('a1', [call('c1', 'web_search')], [['c1', '{}']]),
+      ...round('a2', [call('c2', 'update_title', '{"title":"T"}')], [['c2', '{"title":"T"}']], { content: 'renaming for you' }),
+      ...round('a3', [call('c3', 'read_file')], [['c3', '{}']]),
+    ];
+    const blocks = buildMessageBlocks(messages);
+    expect(blocks.map((b) => b.kind)).toEqual([
+      'plain', 'tool-group', 'plain', 'rename', 'tool-group',
+    ]);
+  });
+
+  it('merges across a hidden-only no-content round (its rename lands after the card)', () => {
+    const u = msg({ id: 'u1', role: 'user', content: 'go' });
+    const messages = [
+      u,
+      ...round('a1', [call('c1', 'web_search')], [['c1', '{}']]),
+      ...round('a2', [call('c2', 'update_title', '{"title":"T"}')], [['c2', '{"title":"T"}']]),
+      ...round('a3', [call('c3', 'read_file')], [['c3', '{}']]),
+    ];
+    const blocks = buildMessageBlocks(messages);
+    expect(blocks.map((b) => b.kind)).toEqual(['plain', 'tool-group', 'rename']);
+    const group = blocks[1];
+    if (group.kind !== 'tool-group') throw new Error('expected tool-group');
+    expect(group.rounds.map((r) => r.assistant.id)).toEqual(['a1', 'a3']);
+    // The hidden-only rename round counts as a merged round even
+    // though it carries no calls.
+    expect(group.roundCount).toBe(3);
+  });
+
+  it('merges across recovery rows and draft rows', () => {
+    const u = msg({ id: 'u1', role: 'user', content: 'go' });
+    const messages = [
+      u,
+      ...round('a1', [call('c1', 'web_search')], [['c1', '{}']]),
+      msg({ id: 'rec', content: `x ${RECOVERY_MARKER}` }),
+      ...round('a2', [call('c2', 'read_file')], [['c2', '{}']]),
+      msg({ id: 'd1', role: 'user', content: 'draft', status: 'draft' }),
+    ];
+    const blocks = buildMessageBlocks(messages);
+    expect(blocks.map((b) => b.kind)).toEqual(['plain', 'tool-group']);
+    const group = blocks[1];
+    if (group.kind !== 'tool-group') throw new Error('expected tool-group');
+    expect(group.rounds.map((r) => r.assistant.id)).toEqual(['a1', 'a2']);
+  });
+
+  it('merges merged-round prose and reasoning into the card body', () => {
+    const u = msg({ id: 'u1', role: 'user', content: 'go' });
+    const messages = [
+      u,
+      ...round('a1', [call('c1', 'web_search')], [['c1', '{}']], { content: 'Let me look.', reasoning: 'thinking 1' }),
+      ...round('a2', [call('c2', 'read_file')], [['c2', '{}']], { content: '', reasoning: 'thinking 2' }),
+      msg({ id: 'final', content: 'done' }),
+    ];
+    const group = buildMessageBlocks(messages)[1];
+    if (group.kind !== 'tool-group') throw new Error('expected tool-group');
+    expect(group.content).toBe('Let me look.');
+    expect(group.reasoning).toBe('thinking 1\n\nthinking 2');
+  });
+
+  it('renumbers citation refs and indexes across merged rounds', () => {
+    const u = msg({ id: 'u1', role: 'user', content: 'go' });
+    const messages = [
+      u,
+      ...round(
+        'a1',
+        [call('c1', 'web_search')],
+        [['c1', '{}']],
+        {
+          content: 'claim one ^1^ and ^2^, multi ^1,2^',
+          citations: [
+            { index: 1, url: 'https://a', title: 'A' },
+            { index: 2, url: 'https://b', title: 'B' },
+          ] as Message['citations'],
+        }
+      ),
+      ...round(
+        'a2',
+        [call('c2', 'web_search')],
+        [['c2', '{}']],
+        {
+          content: 'claim three ^1^',
+          citations: [{ index: 1, url: 'https://c', title: 'C' }] as Message['citations'],
+        }
+      ),
+      msg({ id: 'final', content: 'done' }),
+    ];
+    const group = buildMessageBlocks(messages)[1];
+    if (group.kind !== 'tool-group') throw new Error('expected tool-group');
+    expect(group.content).toBe('claim one ^1^ and ^2^, multi ^1,2^\n\nclaim three ^3^');
+    expect(group.citations?.map((c) => c.index)).toEqual([1, 2, 3]);
+    expect(group.citations?.[2].url).toBe('https://c');
+  });
+
+  it('keeps a single-round stretch byte-identical to the old per-round shape', () => {
+    const a = msg({
+      id: 'a1',
+      content: 'some prose',
+      reasoning: 'r',
+      tool_calls: [call('c1', 'web_search')],
+      created_at: '2024-01-01T00:00:00Z',
+    });
+    const r = msg({ id: 'r1', role: 'tool', tool_call_id: 'c1', content: '{}' });
+    const group = buildMessageBlocks([a, r])[0];
+    if (group.kind !== 'tool-group') throw new Error('expected tool-group');
+    expect(group.rounds).toHaveLength(1);
+    expect(group.content).toBe('some prose');
+    expect(group.reasoning).toBe('r');
+    expect(group.citations).toBeNull();
+    expect(group.usage).toBeNull();
+    expect(group.secondThoughts).toBeNull();
+    expect(group.createdAt).toBe('2024-01-01T00:00:00Z');
   });
 });
 
@@ -218,7 +445,7 @@ describe('buildMessageBlocks - hidden tools', () => {
     expect(blocks.map((b) => b.kind)).toEqual(['tool-group', 'rename']);
     const group = blocks[0];
     if (group.kind !== 'tool-group') throw new Error('expected tool-group');
-    expect(group.assistant.tool_calls?.map((c) => c.function.name)).toEqual([
+    expect(group.rounds[0].assistant.tool_calls?.map((c) => c.function.name)).toEqual([
       'web_search',
     ]);
   });

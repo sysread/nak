@@ -58,8 +58,9 @@ A chat turn goes:
   for every other feature that hooks into chat.
 - `src/lib/ui/message-blocks.ts`, `src/lib/ui/thread-buckets.ts`,
   `src/lib/ui/chat-screen.ts` - the screen's pure UI-primitive
-  companions: the transcript render plan (tool-result folding,
-  recovery-row hiding, the rename / generated-image / ask-user
+  companions: the transcript render plan (tool-result folding, the
+  merge of a user turn's consecutive tool rounds into ONE tool-group
+  card, recovery-row hiding, the rename / generated-image / ask-user
   sibling blocks), the drawer's four-bucket list maintenance (the
   thread list re-buckets threads across four groups - pinned /
   live / archived / junk - as rows change), and the
@@ -71,9 +72,11 @@ A chat turn goes:
 - `src/lib/ui/activity-summary.ts` - the collapsed summary line
   of the ActivityCard (one per tool-group block): state
   precedence (pending > error > ok), the count phrase (the
-  "thought" entry for the round's reasoning, then the tool
-  names), the live
-  activity sentence, and the round-total duration pill. Pure
+  "thought" entry for the merged rounds' reasoning, then the tool
+  names across all merged rounds, with a "N rounds" suffix when a
+  card spans more than one), the live
+  activity sentence, and the round-total duration pill (first tool
+  start to last tool end across the merged rounds). Pure
   builder; the state shapes it returns are pinned by the state
   matrix in `docs/dev/plans/activity-card-plan.md`.
 - `src/lib/ui/message-queue.ts` - the send-while-streaming queue's

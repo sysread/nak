@@ -8856,44 +8856,50 @@
               ? `ask-user:${block.key}`
               : block.kind === 'generated-image'
               ? `generated-image:${block.key}`
-              : block.assistant.id
+              : block.rounds[0].assistant.id
           )}
             {#if block.kind === 'tool-group'}
               <!-- Tool-group bubble: reuse AssistantBody for the markdown
                    / citations triad, with the `<ActivityCard>` snippet-
-                   slotted between the body and the action bar. The
-                   round's reasoning does NOT go to AssistantBody (null
-                   suppresses its ReasoningPanel) - it renders inside
-                   the ActivityCard's expanded body, keeping one
-                   collapsed wrapper per round for reasoning + tool
-                   calls alike. -->
+                   slotted between the body and the action bar. The rounds'
+                   reasoning does NOT go to AssistantBody (null suppresses
+                   its ReasoningPanel) - it renders inside the ActivityCard's
+                   expanded body, keeping one collapsed wrapper per CARD
+                   (one user-turn stretch of tool rounds, merged in
+                   buildMessageBlocks) for reasoning + tool calls alike.
+                   Merged fields (content / citations / usage / second
+                   thoughts / the call list) are precomputed on the block;
+                   the template only ORs the per-round set memberships. -->
+              {@const lastRound = block.rounds[block.rounds.length - 1]}
+              {@const anyRegenTarget = block.rounds.some((r) => pendingDeleteSet.has(r.assistant.id) || hoverRegenerateSet.has(r.assistant.id))}
               <div
                 class="msg assistant"
-                class:regen-target={pendingDeleteSet.has(block.assistant.id) || hoverRegenerateSet.has(block.assistant.id)}
-                class:fading-out={fadeOutDelays[block.assistant.id] !== undefined}
-                style:animation-delay={`${fadeOutDelays[block.assistant.id] ?? 0}ms`}
+                class:regen-target={anyRegenTarget}
+                class:fading-out={fadeOutDelays[lastRound.assistant.id] !== undefined}
+                style:animation-delay={`${fadeOutDelays[lastRound.assistant.id] ?? 0}ms`}
               >
                 <AssistantBody
-                  content={block.assistant.content}
+                  content={block.content}
                   reasoning={null}
-                  citations={block.assistant.citations}
-                  secondThoughts={block.assistant.second_thoughts}
+                  citations={block.citations}
+                  secondThoughts={block.secondThoughts}
                   contextWindow={currentProfile.contextWindow}
-                  usage={block.assistant.usage}
-                  createdAt={block.assistant.created_at}
-                  disabled={pendingDeleteSet.has(block.assistant.id) || (activeSlot?.sending ?? false)}
-                  onRegenerate={() => { void regenerateFrom(block.assistant.id); }}
-                  regenerateTitle={regenerateTitle(sharedRowSet.has(block.assistant.id))}
-                  onRegeneratePreviewEnter={() => previewRegenerateFrom(block.assistant.id)}
+                  usage={block.usage}
+                  createdAt={block.createdAt}
+                  disabled={anyRegenTarget || (activeSlot?.sending ?? false)}
+                  onRegenerate={() => { void regenerateFrom(lastRound.assistant.id); }}
+                  regenerateTitle={regenerateTitle(block.rounds.some((r) => sharedRowSet.has(r.assistant.id)))}
+                  onRegeneratePreviewEnter={() => previewRegenerateFrom(lastRound.assistant.id)}
                   onRegeneratePreviewLeave={clearRegeneratePreview}
                 >
                   <ActivityCard
-                    calls={block.assistant.tool_calls ?? []}
+                    calls={block.calls}
                     resultsByCallId={block.resultsByCallId}
                     timings={activeSlot?.toolTimings ?? {}}
                     nowMs={nowMs}
                     sending={activeSlot?.sending ?? false}
-                    reasoning={block.assistant.reasoning}
+                    reasoning={block.reasoning}
+                    roundCount={block.roundCount}
                   />
                 </AssistantBody>
               </div>

@@ -277,3 +277,32 @@ describe('buildActivitySummary failed note', () => {
     expect(s.failedNote).toBe('2 failed');
   });
 });
+
+describe('buildActivitySummary merged-round count', () => {
+  it('omits the suffix for a single-round card (default)', () => {
+    const calls = [makeCall('c1')];
+    const s = buildActivitySummary(calls, { c1: okResult() }, {}, false, 0);
+    expect(s.phrase).toBe('memory_search');
+  });
+
+  it('appends the round count when the card spans multiple rounds', () => {
+    const calls = [makeCall('c1'), makeCall('c2', 'read_file')];
+    const results = { c1: okResult(), c2: okResult() };
+    const s = buildActivitySummary(calls, results, {}, false, 0, null, 3);
+    expect(s.phrase).toBe('memory_search, read_file · 3 rounds');
+  });
+
+  it('suffixes the done-error phrase too', () => {
+    const calls = [makeCall('c1')];
+    const results = { c1: { content: '{"error":"boom"}' } as Message };
+    const s = buildActivitySummary(calls, results, {}, false, 0, null, 2);
+    expect(s.phrase).toBe('memory_search · 2 rounds');
+  });
+
+  it('does not suffix the live phrase', () => {
+    const calls = [makeCall('c1')];
+    const timings: Record<string, CallTiming> = { c1: { startedAt: 0 } };
+    const s = buildActivitySummary(calls, {}, timings, true, 100, null, 4);
+    expect(s.phrase).toBe('Searching your memories');
+  });
+});

@@ -1,7 +1,11 @@
 <script lang="ts">
   /*
-   * ActivityCard - the collapsed wrapper for one tool round's
-   * machinery. Replaces the old always-expanded ToolCalls card: a
+   * ActivityCard - the collapsed wrapper for one tool card's
+   * machinery: a single completion round, or several consecutive
+   * rounds of one user turn merged into one card (the merge lives in
+   * src/lib/ui/message-blocks.ts; this component just takes the
+   * concatenated call list, the merged result map, and the round
+   * count). Replaces the old always-expanded ToolCalls card: a
    * single summary line (status glyph + count phrase + duration pill
    * + failed note + chevron) that expands in place into the round's
    * reasoning trace and the per-call rows. The collapsed shapes and
@@ -96,6 +100,12 @@
      * renders keep the promise too.
      */
     reasoning?: string | null;
+    /**
+     * How many completion rounds this card merged (1 for a
+     * single-round card). Above 1 the collapsed summary appends the
+     * count, so a merged card still says it spans several rounds.
+     */
+    roundCount?: number;
   }
   let {
     calls,
@@ -104,6 +114,7 @@
     nowMs,
     sending,
     reasoning = null,
+    roundCount = 1,
   }: Props = $props();
 
   // Card-level expand/collapse. Internal on purpose - no caller pins
@@ -123,7 +134,7 @@
   let viewMode = $state<Record<string, DetailView>>({});
 
   const summary = $derived(
-    buildActivitySummary(calls, resultsByCallId, timings, sending, nowMs, reasoning)
+    buildActivitySummary(calls, resultsByCallId, timings, sending, nowMs, reasoning, roundCount)
   );
 
   function toggle(callId: string): void {

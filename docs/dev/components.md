@@ -45,8 +45,8 @@ interface Props { content: string; }
   handler.
 
 Consumers: `Chat.svelte` (user + assistant messages), `Help.svelte`
-(rendered docs), `ActivityCard.svelte` (the collapsed per-round
-activity card - its tool-call detail panel uses the generic
+(rendered docs), `ActivityCard.svelte` (the collapsed tool-activity
+card - its tool-call detail panel uses the generic
 JSON-as-markdown formatter from `src/lib/ui/tool-format.ts`,
 with per-tool overrides as optional `formatArgs` / `formatResult`
 schema fields on `ToolDef`).
@@ -420,20 +420,25 @@ snippet).
 
 File: `src/components/ActivityCard.svelte`.
 
-The collapsed wrapper for one tool round's machinery, rendered
-inside the tool-group bubble via AssistantBody's `children`
+The collapsed wrapper for one tool card's machinery - a single
+completion round, or the consecutive rounds of one user turn merged
+into one card (the merge lives in `src/lib/ui/message-blocks.ts`;
+this component takes the concatenated call list and a round count) -
+rendered inside the tool-group bubble via AssistantBody's `children`
 snippet. Collapsed by default to ONE summary line: status glyph
-(aggregated across the round's calls - spinner while any call is
+(aggregated across the card's calls - spinner while any call is
 in flight), a count phrase (a leading `thought` entry when the
-round thought - the same repeat-count rule as the tools, so a
-round's single trace elides the count - then tool names with
+card's rounds thought - the same repeat-count rule as the tools, so
+a single trace elides the count - then tool names with
 repeat counts, or the total past three distinct names; the
-thought entry survives that fallback), a round-total duration
-pill, and a "N failed" note on error. While the round's calls
+thought entry survives that fallback; a "N rounds" suffix appears
+when the card spans more than one round), a total duration
+pill (first tool start to last tool end across the merged rounds),
+and a "N failed" note on error. While the card's calls
 are dispatching the summary stays live: the spinner plus the
 first still-pending call's activity sentence, advancing as calls
 complete (the live sentence never lists the thought entry - it
-is a "happening now" sentence, not a list).
+is a "happening now" sentence, not an inventory).
 
 Expanding (tap the summary) reveals a collapsed-by-default
 "Reasoning" disclosure row at the top of the body (the card's

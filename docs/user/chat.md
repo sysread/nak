@@ -127,15 +127,17 @@ copy doesn't count as that click, so highlighting a passage won't
 snap the panel shut.
 
 Sometimes the model thinks, then calls a tool (a search, a memory
-lookup) before writing any answer. Those working steps collapse
-into a single quiet line - a status mark, what ran (for example
-`thought, memory_search ×2, wiki_search`, where `thought` means
-the model reasoned during that step), and how long it took. While a
-tool is running, the line shows what it is doing right now
-("Searching your memories for notes about the dishwasher") with a
+lookup) before writing any answer - and sometimes it works through
+several rounds of tools before the answer arrives. All of a turn's
+working steps fold into a single quiet card - a status mark, what ran
+(for example `thought, web_search ×2, image · 3 rounds`, where
+`thought` means the model reasoned during those steps and `3 rounds`
+counts the separate passes the model took), and how long the whole
+stretch took. While a tool is running, the line shows what it is doing right
+now ("Searching your memories for notes about the dishwasher") with a
 small spinner, so a collapsed card still reads as alive. Tap the
 line to see the whole story: a "Reasoning" row holding the
-model's thinking for that step (tap it to read the thought), plus
+model's thinking for those steps (tap it to read the thought), plus
 each tool call with its full details. Tap again (or click
 anywhere in the expanded body) to tuck it away - clicking the
 thinking text itself tucks only the thinking back in and keeps

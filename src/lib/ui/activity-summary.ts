@@ -97,6 +97,14 @@ function countPhrase(
 }
 
 /**
+ * Append the merged-round count to a done phrase. A single-round card
+ * (the default) passes through unchanged.
+ */
+function withRoundCount(phrase: string, roundCount: number): string {
+  return roundCount > 1 ? `${phrase} · ${roundCount} rounds` : phrase;
+}
+
+/**
  * Build the collapsed summary for one delivered tool-group block.
  * `calls` is the narrowed visible-call list (block construction
  * guarantees non-empty), `resultsByCallId` the persisted result
@@ -114,7 +122,15 @@ export function buildActivitySummary(
   timings: Record<string, CallTiming>,
   sending: boolean,
   nowMs: number,
-  reasoning?: string | null
+  reasoning?: string | null,
+  /**
+   * How many completion rounds the card merged (1 for a single-round
+   * card). Above 1 the done phrase appends the count so a merged card
+   * still says it spans several rounds - the call list alone reads as
+   * one continuous round. The live phrase never carries it (it is a
+   * "happening now" sentence, not an inventory).
+   */
+  roundCount: number = 1
 ): ActivitySummary {
   const withThought = hasReasoning(reasoning);
   const statuses = calls.map((c) =>
@@ -139,7 +155,7 @@ export function buildActivitySummary(
     return {
       state: 'done-error',
       glyph: 'error',
-      phrase: countPhrase(calls, withThought),
+      phrase: withRoundCount(countPhrase(calls, withThought), roundCount),
       pill: hasTimings ? totalPill(calls, timings, nowMs) : null,
       failedNote: `${failedCount} failed`,
     };
@@ -148,7 +164,7 @@ export function buildActivitySummary(
   return {
     state: hasTimings ? 'done-ok' : 'done-ok-cold',
     glyph: 'ok',
-    phrase: countPhrase(calls, withThought),
+    phrase: withRoundCount(countPhrase(calls, withThought), roundCount),
     pill: hasTimings ? totalPill(calls, timings, nowMs) : null,
     failedNote: null,
   };
