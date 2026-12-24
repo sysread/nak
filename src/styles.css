@@ -4365,6 +4365,16 @@ button.recipes-ingredients-toggle {
   opacity: 0.7;
 }
 
+/* The in-flight tick: while the stretch runs, the running duration
+   leaves the tail and takes its OWN full-width line beneath the
+   summary - flex-basis 100% forces the wrap, so the ticking number
+   can never compete with the phrase for line width (the wrap class
+   that motivated dropping the status glyph). Settled cards never
+   render this span: their pill stays in the tail, as shipped. */
+.activity-timer {
+  flex-basis: 100%;
+}
+
 /* Pill + chevron travel together: the group wraps as
    one unit or not at all, so the ms counter never strands apart
    from its chevron. */

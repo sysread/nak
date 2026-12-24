@@ -78,7 +78,10 @@ A chat turn goes:
   start to last tool end across the merged rounds). The collapsed
   row never carries the rounds count or the failed note - both
   render at the top of the expanded body (the component takes the
-  round count as a prop). Pure
+  round count as a prop). `collapsedTimerLine` relocates the
+  running duration to its own line beneath the summary while the
+  stretch is in flight; settled cards keep the pill in the tail.
+  Pure
   builder; the state shapes it returns are pinned by the state
   matrix in `docs/dev/plans/activity-card-plan.md`.
 - `src/lib/ui/message-queue.ts` - the send-while-streaming queue's

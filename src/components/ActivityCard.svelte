@@ -18,12 +18,17 @@
    *
    *   memory_search ×2, wiki_search        [800 ms] [▾]
    *
+   *   (in flight, the duration ticks on its own line beneath:)
+   *   Searching your memories for the dishwasher notes
+   *   [1,900 ms]
+   *
    * Collapsed by default, always - including at the round-handoff
    * moment (the old round-handoff pin that delivered panels open is
    * retired). A tap is sticky: no automation opens or closes the card
    * after delivery. While the round's calls are still dispatching the
-   * summary stays live (the current activity sentence ticking over
-   * under the running duration pill), so the collapsed card still
+   * summary stays live (the current activity sentence ticking over,
+   * with the running duration on its own line beneath - the liveness
+   * cue the status glyph used to carry), so the collapsed card still
    * reads as "working".
    *
    * Per-call rows keep their own expand/collapse (arguments + result
@@ -69,7 +74,7 @@
     type CallTiming,
     type DetailView,
   } from '$lib/ui/tool-calls';
-  import { buildActivitySummary, hasReasoning } from '$lib/ui/activity-summary';
+  import { buildActivitySummary, collapsedTimerLine, hasReasoning } from '$lib/ui/activity-summary';
 
   interface Props {
     /** The tool_calls array from the assistant message that invoked them. */
@@ -152,6 +157,12 @@
     return parts;
   });
 
+  // The live tick: while the stretch is in flight the running
+  // duration leaves the tail and takes its own line beneath the
+  // summary (collapsedTimerLine - null once nothing is pending, so
+  // settled cards fall back to the tail pill as shipped).
+  const timerLine = $derived(collapsedTimerLine(summary));
+
   function toggle(callId: string): void {
     expanded[callId] = !expanded[callId];
   }
@@ -178,19 +189,26 @@
          the tail to a second line on phones - measured 390px: a
          40-char summary fits one line only without it) and no
          bookkeeping counts (rounds + failed render at the top of the
-         expanded body). Liveness while dispatching reads from the
-         activity sentence + the ticking pill. -->
+         expanded body). While the stretch is in flight the running
+         duration ticks on its OWN line beneath (the liveness cue the
+         status glyph used to carry); once settled the pill returns
+         to the tail. -->
     <!-- The phrase (count list or live activity sentence) takes the
          remaining width and wraps freely; the pill + chevron group
          wraps as ONE unit to a second line on narrow viewports
          instead of squeezing the phrase. -->
     <span class="activity-phrase">{summary.phrase}</span>
     <span class="activity-tail">
-      {#if summary.pill}
+      {#if summary.pill && !timerLine}
         <span class="tool-pill">{summary.pill}</span>
       {/if}
       <span class="tool-chevron" aria-hidden="true">{open ? '▾' : '▸'}</span>
     </span>
+    {#if timerLine}
+      <span class="activity-timer">
+        <span class="tool-pill">{timerLine}</span>
+      </span>
+    {/if}
   </button>
   {#if open}
     <!-- safeSlide, not the raw `slide` transition: the summary state

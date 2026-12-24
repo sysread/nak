@@ -13,8 +13,10 @@
  * wrapping the pill + chevron tail to a second line on phones. The
  * merged-round count and the failed-call count render at the top of
  * the EXPANDED body instead - the collapsed row shows only the tool
- * summary. Liveness reads from the activity sentence and the ticking
- * pill. The `state` field stays in the summary contract as the
+ * summary. While the stretch is in flight the running duration
+ * ticks on its own line beneath the summary (collapsedTimerLine);
+ * settled cards keep the pill in the tail. The `state` field stays
+ * in the summary contract as the
  * matrix's vocabulary (docs/dev/plans/activity-card-plan.md):
  *
  *   - State precedence is pending > error > ok, so a round with a
@@ -57,6 +59,19 @@ export interface ActivitySummary {
    * alone.
    */
   failedNote: string | null;
+}
+
+/**
+ * The collapsed row's second line while the stretch is in flight:
+ * the running duration, relocated from the tail pill so it ticks on
+ * its own full-width line beneath the summary line - nothing
+ * competes with the summary for line width (the tail-adjacent wrap
+ * that motivated dropping the status glyph). Null on settled cards:
+ * they keep the duration pill in the tail, as shipped. Null on a
+ * live card whose first call has not started yet (no timings).
+ */
+export function collapsedTimerLine(summary: ActivitySummary): string | null {
+  return summary.state === 'live' ? summary.pill : null;
 }
 
 /**

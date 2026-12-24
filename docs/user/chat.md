@@ -137,7 +137,9 @@ stretch took. Tap the card open and its top line counts the
 separate passes the model took (`3 rounds`) and flags any failed
 calls (`1 failed`). While a tool is running, the line shows what it is doing right
 now ("Searching your memories for notes about the dishwasher") with the
-timer counting up, so a collapsed card still reads as alive. Tap the
+timer counting up on its own line beneath, so a collapsed card
+still reads as alive - once the reply lands the timer line tucks
+away and the total time rides the summary line itself. Tap the
 line to see the whole story: a "Reasoning" row holding the
 model's thinking for those steps (tap it to read the thought), plus
 each tool call with its full details. Tap again (or click

@@ -440,10 +440,15 @@ wrapped borderline enumerations on phones - measured at 390px: a
 counts (the "N rounds" suffix and the "N failed" note left the row;
 they render at the top of the expanded body instead). While the
 card's calls are dispatching the summary stays live: the first
-still-pending call's activity sentence under the running duration
-pill, advancing as calls
+still-pending call's activity sentence, advancing as calls
 complete (the live sentence never lists the thought entry - it
-is a "happening now" sentence, not an inventory).
+is a "happening now" sentence, not an inventory) - and the running
+duration leaves the tail to tick on its OWN full-width line beneath
+the summary (flex-basis 100% forces the wrap, so the ticking number
+can never compete with the phrase for line width - the liveness cue
+the status glyph used to carry). Once nothing is pending the timer
+line vanishes and the pill returns to the tail: a settled card's
+collapsed row is summary + pill + chevron, as shipped.
 
 Expanding (tap the summary) reveals a quiet top line with the
 bookkeeping counts - the merged-round count (only when the card

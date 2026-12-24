@@ -12,7 +12,7 @@ import { describe, it, expect } from 'vitest';
 import type { OpenAIToolCall } from '../src/lib/tools';
 import type { Message } from '../src/lib/supabase';
 import type { CallTiming } from '../src/lib/ui/tool-calls';
-import { buildActivitySummary } from '../src/lib/ui/activity-summary';
+import { buildActivitySummary, collapsedTimerLine } from '../src/lib/ui/activity-summary';
 
 function makeCall(
   id: string,
@@ -290,6 +290,52 @@ describe('buildActivitySummary failed note', () => {
     const s = buildActivitySummary(calls, {}, timings, false, 0);
     expect(s.phrase).not.toContain('failed');
     expect(s.failedNote).toBe('1 failed');
+  });
+});
+
+describe('buildActivitySummary collapsed timer line', () => {
+  // While the stretch is in flight the running duration ticks on its
+  // OWN line beneath the summary (the liveness cue the status glyph
+  // used to carry) - collapsedTimerLine carries the pill's value for
+  // that line, and the tail drops its pill while it is present.
+  // Settled cards get null: their pill stays in the tail, as shipped.
+  it('carries the ticking pill on a live card with timings', () => {
+    const calls = [makeCall('c1'), makeCall('c2')];
+    const timings: Record<string, CallTiming> = {
+      c1: { startedAt: 100, endedAt: 300 },
+      c2: { startedAt: 250 },
+    };
+    const s = buildActivitySummary(calls, {}, timings, true, 1050);
+    expect(s.state).toBe('live');
+    expect(collapsedTimerLine(s)).toBe('950 ms');
+    expect(s.pill).toBe('950 ms');
+  });
+
+  it('is null on a live card whose first call has not started', () => {
+    const calls = [makeCall('c1')];
+    const s = buildActivitySummary(calls, {}, {}, true, 100);
+    expect(s.state).toBe('live');
+    expect(collapsedTimerLine(s)).toBeNull();
+  });
+
+  it('is null on every settled state (the pill stays in the tail)', () => {
+    const timings = { c1: { startedAt: 0, endedAt: 120 } };
+    const ok = buildActivitySummary([makeCall('c1')], {}, timings, false, 0);
+    expect(ok.state).toBe('done-ok');
+    expect(collapsedTimerLine(ok)).toBeNull();
+    expect(ok.pill).toBe('120 ms');
+    const cold = buildActivitySummary([makeCall('c1')], { c1: okResult() }, {}, false, 0);
+    expect(cold.state).toBe('done-ok-cold');
+    expect(collapsedTimerLine(cold)).toBeNull();
+    const err = buildActivitySummary(
+      [makeCall('c1')],
+      { c1: { content: '{"error":"boom"}' } as Message },
+      {},
+      false,
+      0
+    );
+    expect(err.state).toBe('done-error');
+    expect(collapsedTimerLine(err)).toBeNull();
   });
 });
 
