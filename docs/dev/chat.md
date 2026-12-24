@@ -73,10 +73,12 @@ A chat turn goes:
   of the ActivityCard (one per tool-group block): state
   precedence (pending > error > ok), the count phrase (the
   "thought" entry for the merged rounds' reasoning, then the tool
-  names across all merged rounds, with a "N rounds" suffix when a
-  card spans more than one), the live
+  names across all merged rounds), the live
   activity sentence, and the round-total duration pill (first tool
-  start to last tool end across the merged rounds). Pure
+  start to last tool end across the merged rounds). The collapsed
+  row never carries the rounds count or the failed note - both
+  render at the top of the expanded body (the component takes the
+  round count as a prop). Pure
   builder; the state shapes it returns are pinned by the state
   matrix in `docs/dev/plans/activity-card-plan.md`.
 - `src/lib/ui/message-queue.ts` - the send-while-streaming queue's

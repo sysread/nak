@@ -1,19 +1,21 @@
 /**
  * UI-behavior primitives for the ActivityCard's collapsed summary
  * line - the one-line state of a delivered tool round ("thought,
- * memory_search ×2, wiki_search · 800 ms"). Pure functions
+ * memory_search ×2, wiki_search" + the duration pill). Pure functions
  * only - no runes, no Svelte imports, no DOM. The companion
  * `src/components/ActivityCard.svelte` composes these with its own
  * reactivity and the markup.
  *
- * The collapsed row carries no status glyph: the card-level status
- * (pending/ok/error) is redundant with the per-call rows' own glyphs
- * inside the expanded body, and the glyph's fixed width budget
- * flipped borderline enumerations into wrapping the pill + chevron
- * tail to a second line on phones. Liveness reads from the activity
- * sentence and the ticking pill; failure reads from the failed note.
- * The `state` field stays in the summary contract as the matrix's
- * vocabulary (docs/dev/plans/activity-card-plan.md):
+ * The collapsed row carries no status glyph and no bookkeeping
+ * counts: the card-level status (pending/ok/error) is redundant with
+ * the per-call rows' own glyphs inside the expanded body, and the
+ * glyph's fixed width budget flipped borderline enumerations into
+ * wrapping the pill + chevron tail to a second line on phones. The
+ * merged-round count and the failed-call count render at the top of
+ * the EXPANDED body instead - the collapsed row shows only the tool
+ * summary. Liveness reads from the activity sentence and the ticking
+ * pill. The `state` field stays in the summary contract as the
+ * matrix's vocabulary (docs/dev/plans/activity-card-plan.md):
  *
  *   - State precedence is pending > error > ok, so a round with a
  *     failed call and an in-flight call stays `live` until nothing
@@ -48,7 +50,12 @@ export interface ActivitySummary {
   phrase: string;
   /** Total duration pill in ms, or null without session timings. */
   pill: string | null;
-  /** "1 failed" / "2 failed", or null when nothing failed. */
+  /**
+   * "1 failed" / "2 failed", or null when nothing failed. Rendered
+   * at the top of the EXPANDED body (next to the rounds count), not
+   * on the collapsed row - the collapsed row stays the tool summary
+   * alone.
+   */
   failedNote: string | null;
 }
 
@@ -101,14 +108,6 @@ function countPhrase(
 }
 
 /**
- * Append the merged-round count to a done phrase. A single-round card
- * (the default) passes through unchanged.
- */
-function withRoundCount(phrase: string, roundCount: number): string {
-  return roundCount > 1 ? `${phrase} · ${roundCount} rounds` : phrase;
-}
-
-/**
  * Build the collapsed summary for one delivered tool-group block.
  * `calls` is the narrowed visible-call list (block construction
  * guarantees non-empty), `resultsByCallId` the persisted result
@@ -119,6 +118,10 @@ function withRoundCount(phrase: string, roundCount: number): string {
  * phrase leads with the "thought" entry. The live phrase is the
  * first still-pending call's activity sentence and does not list
  * reasoning (it is a "happening now" sentence, not a list).
+ *
+ * The collapsed phrase never carries the merged-round count or the
+ * failed note - both render at the top of the expanded body (the
+ * component takes the round count as a prop directly).
  */
 export function buildActivitySummary(
   calls: readonly OpenAIToolCall[],
@@ -126,15 +129,7 @@ export function buildActivitySummary(
   timings: Record<string, CallTiming>,
   sending: boolean,
   nowMs: number,
-  reasoning?: string | null,
-  /**
-   * How many completion rounds the card merged (1 for a single-round
-   * card). Above 1 the done phrase appends the count so a merged card
-   * still says it spans several rounds - the call list alone reads as
-   * one continuous round. The live phrase never carries it (it is a
-   * "happening now" sentence, not an inventory).
-   */
-  roundCount: number = 1
+  reasoning?: string | null
 ): ActivitySummary {
   const withThought = hasReasoning(reasoning);
   const statuses = calls.map((c) =>
@@ -157,7 +152,7 @@ export function buildActivitySummary(
   if (failedCount > 0) {
     return {
       state: 'done-error',
-      phrase: withRoundCount(countPhrase(calls, withThought), roundCount),
+      phrase: countPhrase(calls, withThought),
       pill: hasTimings ? totalPill(calls, timings, nowMs) : null,
       failedNote: `${failedCount} failed`,
     };
@@ -165,7 +160,7 @@ export function buildActivitySummary(
 
   return {
     state: hasTimings ? 'done-ok' : 'done-ok-cold',
-    phrase: withRoundCount(countPhrase(calls, withThought), roundCount),
+    phrase: countPhrase(calls, withThought),
     pill: hasTimings ? totalPill(calls, timings, nowMs) : null,
     failedNote: null,
   };

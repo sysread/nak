@@ -430,22 +430,26 @@ leading `thought` entry when the
 card's rounds thought - the same repeat-count rule as the tools, so
 a single trace elides the count - then tool names with
 repeat counts, or the total past three distinct names; the
-thought entry survives that fallback; a "N rounds" suffix appears
-when the card spans more than one round), a total duration
-pill (first tool start to last tool end across the merged rounds),
-and a "N failed" note on error. No status glyph on the summary row:
-the card-level status is redundant with the per-call rows' glyphs
+thought entry survives that fallback) and a total duration
+pill (first tool start to last tool end across the merged rounds).
+The collapsed row is the tool summary ALONE - no status glyph (the
+card-level status is redundant with the per-call rows' glyphs
 inside the expanded body, and the glyph's fixed width budget
-wrapped borderline enumerations on phones (measured at 390px: a
-40-char summary fits one line only without it). While the card's
-calls are dispatching the summary stays live: the first
+wrapped borderline enumerations on phones - measured at 390px: a
+40-char summary fits one line only without it) and no bookkeeping
+counts (the "N rounds" suffix and the "N failed" note left the row;
+they render at the top of the expanded body instead). While the
+card's calls are dispatching the summary stays live: the first
 still-pending call's activity sentence under the running duration
 pill, advancing as calls
 complete (the live sentence never lists the thought entry - it
 is a "happening now" sentence, not an inventory).
 
-Expanding (tap the summary) reveals a collapsed-by-default
-"Reasoning" disclosure row at the top of the body (the card's
+Expanding (tap the summary) reveals a quiet top line with the
+bookkeeping counts - the merged-round count (only when the card
+spans more than one round) and the "N failed" note (danger color,
+only when something failed) - then a collapsed-by-default
+"Reasoning" disclosure row (the card's
 per-call-row idiom: tap it to slide the reasoning block-quote
 open, tap the block-quote to collapse it back - the disclosure is
 self-collapsing, so a click inside it never also collapses the

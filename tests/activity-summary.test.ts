@@ -257,6 +257,10 @@ describe('buildActivitySummary thought entry', () => {
 });
 
 describe('buildActivitySummary failed note', () => {
+  // The failed note stays in the summary contract but no longer
+  // renders on the collapsed row: the expanded body's top line
+  // carries it (next to the rounds count). The note is the data the
+  // component renders there.
   it('is null when nothing failed', () => {
     const calls = [makeCall('c1')];
     const timings: Record<string, CallTiming> = {
@@ -276,6 +280,17 @@ describe('buildActivitySummary failed note', () => {
     const s = buildActivitySummary(calls, {}, timings, false, 0);
     expect(s.failedNote).toBe('2 failed');
   });
+
+  it('never appears inside the collapsed phrase itself', () => {
+    const calls = [makeCall('c1'), makeCall('c2')];
+    const timings: Record<string, CallTiming> = {
+      c1: { startedAt: 0, endedAt: 10, error: true },
+      c2: { startedAt: 0, endedAt: 20 },
+    };
+    const s = buildActivitySummary(calls, {}, timings, false, 0);
+    expect(s.phrase).not.toContain('failed');
+    expect(s.failedNote).toBe('1 failed');
+  });
 });
 
 describe('buildActivitySummary glyph absence', () => {
@@ -284,7 +299,8 @@ describe('buildActivitySummary glyph absence', () => {
   // body, and the glyph's fixed width budget wrapped borderline
   // enumerations on phones (the tail stranded to a second line).
   // Liveness reads from the activity sentence + ticking pill;
-  // failure reads from the failed note.
+  // failure reads from the failed note at the top of the expanded
+  // body.
   it('carries no glyph in any state', () => {
     // live
     const live = buildActivitySummary(
@@ -319,31 +335,40 @@ describe('buildActivitySummary glyph absence', () => {
   });
 });
 
-describe('buildActivitySummary merged-round count', () => {
-  it('omits the suffix for a single-round card (default)', () => {
-    const calls = [makeCall('c1')];
-    const s = buildActivitySummary(calls, { c1: okResult() }, {}, false, 0);
-    expect(s.phrase).toBe('memory_search');
-  });
-
-  it('appends the round count when the card spans multiple rounds', () => {
+describe('buildActivitySummary collapsed phrase carries no counts', () => {
+  // The rounds suffix left the collapsed string when the counts moved
+  // to the expanded body's top line (the component takes the round
+  // count as a prop and renders it there). The collapsed row is the
+  // tool summary alone - the builder no longer even takes the round
+  // count.
+  it('a multi-round card\'s done phrase omits the rounds count', () => {
     const calls = [makeCall('c1'), makeCall('c2', 'read_file')];
     const results = { c1: okResult(), c2: okResult() };
-    const s = buildActivitySummary(calls, results, {}, false, 0, null, 3);
-    expect(s.phrase).toBe('memory_search, read_file · 3 rounds');
+    const s = buildActivitySummary(calls, results, {}, false, 0);
+    expect(s.phrase).toBe('memory_search, read_file');
+    expect(s.phrase).not.toContain('rounds');
   });
 
-  it('suffixes the done-error phrase too', () => {
+  it('the done-error phrase omits the rounds count too', () => {
     const calls = [makeCall('c1')];
     const results = { c1: { content: '{"error":"boom"}' } as Message };
-    const s = buildActivitySummary(calls, results, {}, false, 0, null, 2);
-    expect(s.phrase).toBe('memory_search · 2 rounds');
+    const s = buildActivitySummary(calls, results, {}, false, 0);
+    expect(s.phrase).toBe('memory_search');
+    expect(s.phrase).not.toContain('rounds');
+    expect(s.failedNote).toBe('1 failed');
   });
 
-  it('does not suffix the live phrase', () => {
+  it('the live phrase never named the count and still does not', () => {
     const calls = [makeCall('c1')];
     const timings: Record<string, CallTiming> = { c1: { startedAt: 0 } };
-    const s = buildActivitySummary(calls, {}, timings, true, 100, null, 4);
+    const s = buildActivitySummary(calls, {}, timings, true, 100);
     expect(s.phrase).toBe('Searching your memories');
+    expect(s.phrase).not.toContain('rounds');
+  });
+
+  it('the summary contract carries no roundCount field', () => {
+    const s = buildActivitySummary([makeCall('c1')], { c1: okResult() }, {}, false, 0);
+    expect('roundCount' in s).toBe(false);
+    expect('rounds' in s).toBe(false);
   });
 });

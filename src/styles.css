@@ -4346,7 +4346,26 @@ button.recipes-ingredients-toggle {
   font-family: var(--font-mono);
 }
 
-/* Pill + failed-note + chevron travel together: the group wraps as
+/* The expanded body's top line: the bookkeeping counts that left the
+   collapsed row (merged-round count, failed-call note). Muted small
+   caps-adjacent quiet line; the failed part carries the danger color
+   via .activity-failed. Hidden entirely on single-round cards with
+   nothing failed. */
+.activity-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  margin: 0.25rem 0.45rem 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.activity-meta-sep {
+  color: var(--muted);
+  opacity: 0.7;
+}
+
+/* Pill + chevron travel together: the group wraps as
    one unit or not at all, so the ms counter never strands apart
    from its chevron. */
 .activity-tail {

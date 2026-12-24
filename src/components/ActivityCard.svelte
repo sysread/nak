@@ -6,9 +6,11 @@
    * src/lib/ui/message-blocks.ts; this component just takes the
    * concatenated call list, the merged result map, and the round
    * count). Replaces the old always-expanded ToolCalls card: a
-   * single summary line (count phrase + duration pill + failed note
-   * + chevron - no status glyph; per-call status lives on the rows
-   * inside the expanded body) that expands in place into the round's
+   * single summary line (count phrase + duration pill + chevron -
+   * no status glyph, no bookkeeping counts; per-call status lives on
+   * the rows inside the expanded body, and the merged-round count +
+   * failed-call note render at the top of that expanded body) that
+   * expands in place into the round's
    * reasoning trace and the per-call rows. The collapsed shapes and
    * transitions are pinned by the state matrix in
    * docs/dev/plans/activity-card-plan.md; the summary builder is the
@@ -103,8 +105,8 @@
     reasoning?: string | null;
     /**
      * How many completion rounds this card merged (1 for a
-     * single-round card). Above 1 the collapsed summary appends the
-     * count, so a merged card still says it spans several rounds.
+     * single-round card). Above 1 the expanded body's top line says
+     * so - the collapsed row never carries the count.
      */
     roundCount?: number;
   }
@@ -135,8 +137,20 @@
   let viewMode = $state<Record<string, DetailView>>({});
 
   const summary = $derived(
-    buildActivitySummary(calls, resultsByCallId, timings, sending, nowMs, reasoning, roundCount)
+    buildActivitySummary(calls, resultsByCallId, timings, sending, nowMs, reasoning)
   );
+
+  // The expanded body's top line: the bookkeeping counts that left
+  // the collapsed row (merged-round count, failed-call note). Null
+  // when a single-round card has nothing failed - the line vanishes
+  // rather than rendering empty. The failed part keeps its danger
+  // color; the separator is muted.
+  const expandedMeta = $derived.by(() => {
+    const parts: { text: string; failed?: boolean }[] = [];
+    if (roundCount > 1) parts.push({ text: `${roundCount} rounds` });
+    if (summary.failedNote) parts.push({ text: summary.failedNote, failed: true });
+    return parts;
+  });
 
   function toggle(callId: string): void {
     expanded[callId] = !expanded[callId];
@@ -157,14 +171,15 @@
     aria-label={open ? 'Hide tool activity' : 'Show tool activity'}
     title={open ? 'Hide tool activity' : 'Show tool activity'}
   >
-    <!-- No status glyph on this row: the card-level status is
-         redundant with the per-call rows' own glyphs (inside the
-         expanded body), and the glyph's fixed width budget flipped
-         borderline enumerations into wrapping the tail to a second
-         line on phones (measured 390px: a 40-char summary fits one
-         line only without it). Liveness while dispatching reads from
-         the activity sentence + the ticking pill; failure reads from
-         the failed note. -->
+    <!-- The collapsed row is the tool summary ALONE: no status glyph
+         (the card-level status is redundant with the per-call rows'
+         own glyphs inside the expanded body, and the glyph's fixed
+         width budget flipped borderline enumerations into wrapping
+         the tail to a second line on phones - measured 390px: a
+         40-char summary fits one line only without it) and no
+         bookkeeping counts (rounds + failed render at the top of the
+         expanded body). Liveness while dispatching reads from the
+         activity sentence + the ticking pill. -->
     <!-- The phrase (count list or live activity sentence) takes the
          remaining width and wraps freely; the pill + chevron group
          wraps as ONE unit to a second line on narrow viewports
@@ -173,9 +188,6 @@
     <span class="activity-tail">
       {#if summary.pill}
         <span class="tool-pill">{summary.pill}</span>
-      {/if}
-      {#if summary.failedNote}
-        <span class="activity-failed">{summary.failedNote}</span>
       {/if}
       <span class="tool-chevron" aria-hidden="true">{open ? '▾' : '▸'}</span>
     </span>
@@ -204,6 +216,19 @@
         open = false;
       }}
     >
+      <!-- The bookkeeping counts that left the collapsed row: the
+           merged-round count and the failed-call note, at the top of
+           the expanded body. Present only when there is something to
+           say (multi-round, or a failure). Clicking it collapses the
+           card like any other plain body area. -->
+      {#if expandedMeta.length > 0}
+        <p class="activity-meta">
+          {#each expandedMeta as part, i (part.text)}
+            {#if i > 0}<span class="activity-meta-sep">&nbsp;·&nbsp;</span>{/if}
+            <span class:activity-failed={part.failed}>{part.text}</span>
+          {/each}
+        </p>
+      {/if}
       {#if hasReasoning(reasoning)}
         <!-- The round's reasoning as a collapsed-by-default disclosure
              row: the card's per-call-row idiom (button + chevron +
