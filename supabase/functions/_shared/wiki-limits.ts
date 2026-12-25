@@ -8,13 +8,13 @@
  * (_shared/embed-input.ts) all reference one source instead of
  * maintaining independent copies.
  *
- * The browser-side src/lib/wiki.ts remains the canonical source.
- * A parity test comparing the values would close the remaining
- * cross-runtime gap.
+ * The browser-side src/lib/wiki.ts remains the canonical source for
+ * the four copied limits; tests/wiki-limits-parity.test.ts pins this
+ * mirror against drift.
  */
 
 export const MAX_WIKI_TITLE_CHARS = 200;
-export const MAX_WIKI_CONTENT_CHARS = 16000;
+export const MAX_WIKI_CONTENT_CHARS = 24000;
 export const MAX_WIKI_RECORD_CONTENT_CHARS = 8000;
 export const MAX_WIKI_RECORD_TAGS = 24;
 export const MAX_WIKI_RECORD_TAG_CHARS = 40;

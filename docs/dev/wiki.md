@@ -302,7 +302,7 @@ Browser data layer:
   `wikiLibrarianEnabled?: boolean`.
 - `src/lib/wiki.ts` - the search helper
   (`searchWikiArticlesSemantic`) plus the `MAX_WIKI_TITLE_CHARS`
-  (200), `MAX_WIKI_CONTENT_CHARS` (16000), and
+  (200), `MAX_WIKI_CONTENT_CHARS` (24000), and
   `MAX_WIKI_CHANGELOG_MESSAGE_CHARS` (200) ceilings. The function-
   side tools mirror these constants so the wire schemas the agent's
   model sees match what the tool impls enforce.
@@ -1302,7 +1302,7 @@ backfill. Its input builder
 (`supabase/functions/_shared/embed-input.ts`) builds the input
 string as `${title}\n\n${content}` (mirroring memories'
 label-and-data shape), truncates content to
-`MAX_WIKI_CONTENT_CHARS = 16000`, and drives
+`MAX_WIKI_CONTENT_CHARS = 24000`, and drives
 `claim_next_pending_wiki_article` /
 `save_wiki_article_embedding_if_claimed`.
 
@@ -1678,7 +1678,7 @@ mental model (wiki editing covers articles and records alike).
   wrapped via
   `asAgentToolNoThread`. An inlined copy drifts silently: an earlier
   inlined pair carried validation caps of 300 title / 50000 content
-  chars while the real tools enforce 200 / 16000, so the same write
+  chars while the real tools enforce 200 / 24000, so the same write
   validated in one path and rejected in another. Sharing the
   registered execute() is what keeps every writer byte-identical;
   when an agent needs a context tweak (the librarian's blanked

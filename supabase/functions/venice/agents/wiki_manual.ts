@@ -41,8 +41,8 @@ import { WIKI_MANUAL_MODEL } from '../../_shared/agent-models.ts';
 import { CLARITY_BLOCK, claritySettingOn } from '../../_shared/clarity.ts';
 
 // Upper bound on the model's reply. A full-article rewrite echoes the
-// entire body back (not a diff), and the body cap is 16000 chars
-// (~5-6k tokens), plus the JSON envelope and any record edits - so the
+// entire body back (not a diff), and the body cap is 24000 chars
+// (~6-7k tokens), plus the JSON envelope and any record edits - so the
 // budget is generous. Too low truncates a large article mid-rewrite.
 const MANUAL_MAX_COMPLETION_TOKENS = 16384;
 

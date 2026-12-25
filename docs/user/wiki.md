@@ -73,7 +73,7 @@ Each article has just two fields:
 
 - **Title** - the topic name. This is the alphabetical sort key in
   the drawer and must be unique. The title cap is 200 characters.
-- **Content** - the article body, in Markdown. Capped at 16,000
+- **Content** - the article body, in Markdown. Capped at 24,000
   characters.
 
 ## Searching

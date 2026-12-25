@@ -58,11 +58,11 @@ const SOLE_SOURCE_FILTER_OVERFETCH = 3;
 export const MAX_WIKI_TITLE_CHARS = 200;
 
 /**
- * Length ceiling on the article body (16000 chars). The embedding
+ * Length ceiling on the article body (24000 chars). The embedding
  * source includes title + content so the cap also protects the
  * embedding input from blowing past the embedding model's window.
  */
-export const MAX_WIKI_CONTENT_CHARS = 16000;
+export const MAX_WIKI_CONTENT_CHARS = 24000;
 
 /**
  * Length ceiling on a changelog commit message. One-line summaries land
