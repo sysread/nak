@@ -9,7 +9,7 @@ density-admission change (2026-10-28) the three passes run
 UNCONDITIONALLY as `samskara_reap_evidence()` on the :13 reap cron -
 death by evidence, not capacity - and `samskara_evict_for_mint(user)`
 is TRANSITION WIRING: still called by the shared gate when the
-POPULATION_TRIPWIRE (300) arms, but the reaper drains its victim pool
+POPULATION_TRIPWIRE (400) arms, but the reaper drains its victim pool
 hourly first, so an armed mint normally halts. Three victim passes,
 tried in order:
 
@@ -68,7 +68,7 @@ persistent nonzero means the cron is stalled, not healthy pressure.
    and call the function again.
 
 4. **[hosted] Live drain (transition window only).** With the corpus
-   past the POPULATION_TRIPWIRE (300) and unconsumed
+   past the POPULATION_TRIPWIRE (400) and unconsumed
    association edges present, watch a `nak-samskara-sweep` tick
    (`:23`) in the Logs drawer: `mint` / `mint-from-associations`
    either log `evicted samskara to free a capped slot` followed by

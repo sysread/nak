@@ -242,7 +242,7 @@ Deno.test('caps and thresholds hold their designed relationships', () => {
   // and this tripwire arms only on a pathological condition. Drift
   // re-opens the evidence-free overflow merge (RPC target higher than
   // this) or keeps the halt from arming (lower) - change both together.
-  assertEquals(POPULATION_TRIPWIRE, 300);
+  assertEquals(POPULATION_TRIPWIRE, 400);
   // Density admission: the entry gate. Floor calibrated on the
   // committed labeled probe set (claim-mean register): 0.40 counts
   // 71% of duplicate/same-topic pairs toward density while zero

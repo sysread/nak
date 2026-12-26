@@ -10322,7 +10322,7 @@ grant execute on function public.samskara_reap_dormant() to service_role;
 -- samskara_evict_for_mint, run UNCONDITIONALLY on the reap cron.
 -- History: the passes' only trigger was cap pressure (a capped mint
 -- searched for a victim before it could proceed). The population cap
--- demotes to POPULATION_TRIPWIRE (300, arms only on a pathological
+-- demotes to POPULATION_TRIPWIRE (400, arms only on a pathological
 -- condition), which removes that trigger - so the evidence standards
 -- move here and run on their own schedule: death by evidence, not by
 -- capacity (the same principle as the dormancy reaper).
@@ -10546,7 +10546,7 @@ grant execute on function public.samskara_expire_unjudgeable_fires() to service_
 -- Cap-pressure eviction: free one capped slot for a pending mint by
 -- deleting the corpus's most-disproven untested row. Its trigger is
 -- population pressure ONLY - since the POPULATION_TRIPWIRE demotion
--- (300, pathological-only) the passes here run UNCONDITIONALLY on the
+-- (400, pathological-only) the passes here run UNCONDITIONALLY on the
 -- :13 reap cron via samskara_reap_evidence, which drains this
 -- function's victim pool hourly; a tripwire-armed mint normally
 -- halts - evicting only in the window before the next reap tick
@@ -11147,7 +11147,7 @@ end $$;
 --
 -- No index: expression ordering bypasses any vector index anyway,
 -- and the per-user corpus is small by design (the tripwire arms at
--- 300).
+-- 400).
 drop function if exists public.samskara_density_check(vector, real);
 drop function if exists public.samskara_density_check(vector, real, uuid);
 create or replace function public.samskara_density_check(
@@ -11328,7 +11328,7 @@ create or replace function public.samskara_collapse_by_cofiring(
   -- that has NO behavioural evidence, so it keeps the conservative
   -- same-idea-family boundary (AUC 0.92 against everything below).
   p_cosine_floor real default 0.30,
-  p_target_count int default 300,
+  p_target_count int default 400,
   p_cap_cosine_floor real default 0.40,
   p_max_collapses int default 20,
   p_user_id uuid default null

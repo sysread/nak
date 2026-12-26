@@ -730,7 +730,7 @@ logs and yields to the next phase.
   covers both parse failure and an explicit `confirm: false`
   refusal). The probe is population-gated via the shared
   cap-or-evict gate: at or above `POPULATION_TRIPWIRE`
-  (300, mirroring the collapse RPC's `p_target_count` - see the
+  (400, mirroring the collapse RPC's `p_target_count` - see the
   treadmill gotcha) it logs at warn and returns
   before any Venice spend (the transition eviction attempt fires
   first; see the decay section). With headroom, the
@@ -1479,7 +1479,7 @@ are merged in descending (ratio, cosine) order so the strongest
 redundancies consolidate first.
 
 **Safety cap: population overflow.** If the count still
-exceeds `p_target_count` (default 300) after the primary pass,
+exceeds `p_target_count` (default 400) after the primary pass,
 fall through to pure embedding-cosine greedy merge in ascending
 cosine-distance order, refusing to merge pairs with centered
 cosine below
@@ -1896,7 +1896,7 @@ material.
   catches hard twins, the density check
   (`samskara_density_check`) rejects spread-redundant candidates
   (K established claims above DENSITY_FLOOR - see "Admission"
-  above), and the tripwire (`POPULATION_TRIPWIRE`, 300) halts
+  above), and the tripwire (`POPULATION_TRIPWIRE`, 400) halts
   minting only on a pathological condition that should be
   impossible with a calibrated density gate. History: a hard
   `SAMSKARA_POPULATION_CAP` (150) used to meter formation against
