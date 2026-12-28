@@ -7,6 +7,18 @@ conversations). This page covers what each
 piece does and the controls that
 aren't immediately obvious.
 
+## The section list
+
+The drawer starts with a list of your sections: Chats, Groceries,
+Recipes, Wiki, Library, Skills, Artifacts, Memories, Samskara,
+Rules, and (for administrators) Feedback. Below them sits a thin
+button with a small downward arrow. Tap it and the list folds down
+to the first three sections; the arrow flips up. Tap again and the
+full list comes back. Nak remembers your choice on the device you
+made it on - other devices keep their own. Either way, the section
+you are currently looking at always stays visible in the list, and
+the search box and conversation list below are untouched.
+
 ## The composer
 
 The composer is the box at the bottom where you type, plus the

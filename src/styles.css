@@ -1641,9 +1641,13 @@ h1 {
   /* The section nav stack is taller than the room left above the
      on-screen keyboard, which buried the search input under it. While
      a drawer search box has focus the nav steps aside so the input
-     sits at the top of the drawer. Phones only - desktop has no
-     keyboard to clear. Toggled by src/lib/ui/sidebar-search-focus.ts. */
-  .sidebar.search-focused .sidebar-nav {
+     sits at the top of the drawer. The collapse toggle rides along -
+     it is nav furniture, and leaving it under a hidden nav would
+     orphan it (in the collapsed state, a toggle with zero tabs above).
+     Phones only - desktop has no keyboard to clear. Toggled by
+     src/lib/ui/sidebar-search-focus.ts. */
+  .sidebar.search-focused .sidebar-nav,
+  .sidebar.search-focused .nav-toggle {
     display: none;
   }
 
@@ -2020,7 +2024,8 @@ h1 {
   color: var(--muted);
 }
 
-/* Drawer header. Holds only the tab nav now; the per-tab search
+/* Drawer header. Holds the tab nav and its collapse toggle; the
+   per-tab search
    input lives in the listing area below (.thread-list-controls /
    .recipe-list-controls / .memory-list-controls) so every tab reads
    consistently: tabs at top, hr-line, search, list. Each *-controls
@@ -2051,6 +2056,58 @@ h1 {
 .sidebar-nav .thread {
   padding: 0.4rem 0.6rem;
   font-size: 0.88rem;
+}
+
+/* The [ \/ ] collapse toggle: a full-width thin button under the tab
+   list. At rest it reads as quiet furniture - one shade off the
+   sidebar fill plus a softened hairline hint at a separate widget
+   without competing with the tabs; hovering fills to the card surface
+   and takes full ink (the archive-toggle shift). The caret reuses the
+   TopicsFilter chevron's stroke idiom, widened and flattened; it
+   points down while collapsed and rotates 180deg when expanded. The
+   toggle is markup-sibling after .sidebar-nav, not a tab, so the
+   tablist stays tabs-only. */
+.sidebar-header .nav-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 0.28rem 0.6rem;
+  margin-top: 0.35rem;
+  background: color-mix(in srgb, var(--surface) 45%, var(--bg-2));
+  border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  color: var(--muted);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  transition:
+    background 120ms ease-out,
+    border-color 120ms ease-out,
+    color 120ms ease-out;
+}
+.sidebar-header .nav-toggle:hover {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+}
+.sidebar-header .nav-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.sidebar-header .nav-toggle .caret {
+  flex-shrink: 0;
+  transition: transform 120ms ease-out;
+}
+.sidebar-header .nav-toggle[aria-expanded='true'] .caret {
+  transform: rotate(180deg);
+}
+
+/* The hidden attribute alone cannot hide a nav row: .row sets
+   display: flex above, and any author display rule outranks the UA
+   stylesheet's [hidden] { display: none }. Without this rule the
+   collapsed nav would show every tab. Pinned by
+   tests/nav-collapse.test.ts. */
+.sidebar-nav .thread-row[hidden] {
+  display: none;
 }
 
 /* Recipes drawer list — same row chrome as threads so the switch
@@ -5167,6 +5224,21 @@ button.recipes-ingredients-toggle {
 :root[data-style='terminal'] .topics-filter-trigger {
   background: var(--bg);
   border-color: var(--muted);
+}
+
+/* The nav collapse toggle rides the same terminal treatment as the
+   control-shaped buttons above: flat --bg fill on the sidebar's
+   stepped surface, a --muted outline standing in for the soft
+   hairline (which --border transparent erases), square corners from
+   the zeroed radii. Hover shifts the fill to --surface; the outline
+   stays --muted so the resting/hover pair reads as one widget
+   brightening, not two. */
+:root[data-style='terminal'] .sidebar-header .nav-toggle {
+  background: var(--bg);
+  border-color: var(--muted);
+}
+:root[data-style='terminal'] .sidebar-header .nav-toggle:hover {
+  background: var(--surface);
 }
 
 /* The border rule above outranks component focus rules like

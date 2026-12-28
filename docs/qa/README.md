@@ -69,6 +69,11 @@ One file per use-case under [`use-cases/`](./use-cases/), named
 - [chat-streaming-turn](./use-cases/chat-streaming-turn.md) - a
   full streaming chat turn: fresh stream, operational drawer lines,
   reconnect, dead-turn janitor.
+- [nav-collapse](./use-cases/nav-collapse.md) - the drawer nav's
+  partial collapse: the [ \/ ] toggle, the collapsed head (first
+  three tabs plus the active tab when hidden), per-device
+  persistence, the mobile search-focus hand-off, and the four
+  theme arms.
 - [chat-dead-publisher-recovery](./use-cases/chat-dead-publisher-recovery.md) -
   a turn whose function is hard-killed mid-stream (no END, no socket
   drop) is buried within about a minute by the heartbeat rule: the

@@ -91,6 +91,17 @@ A chat turn goes:
   card-stack copy. The array itself lives on `ExchangeSlot.queued`
   (thread-scoped state); `Chat.svelte` owns the keystroke wiring
   and the drain.
+- `src/lib/ui/nav-collapse.ts` - the drawer nav's partial-collapse
+  helpers: the collapsed head resolver (`collapsedHead` - the first
+  three display-order tabs of `DRAWER_VALUES` plus the active tab
+  when it sits outside that head, so a deep link onto a hidden tab
+  still shows which panel owns the screen) and the per-device
+  persistence pair (`readNavCollapsed` / `writeNavCollapsed`,
+  localStorage `nak:nav-collapse:v1`, expanded default, same
+  degrade-to-default posture as the theme cache). The toggle button
+  lives in Chat.svelte's sidebar header, outside the tablist; the
+  hidden-override CSS rule and its regression pin are documented in
+  `tests/nav-collapse.test.ts`.
 - `src/lib/ui/transcript-export.ts` - pure builders for the
   download-transcript feature: the Markdown document
   (`buildTranscriptMarkdown` - user/assistant turns only, system
@@ -723,11 +734,22 @@ A chat turn goes:
     stacked section buttons leave less room above the keyboard than
     the search input needs. A focusin/focusout pair on the sidebar
     (`src/lib/ui/sidebar-search-focus.ts`) sets `.search-focused`,
-    and a phone-only rule hides `.sidebar-nav`. The restore is
+    and a phone-only rule hides `.sidebar-nav` plus the collapse
+    toggle (leaving the toggle alone under a hidden nav would orphan
+    it). The restore is
     delayed on purpose: blur fires before the click on a tapped
     result, and an instant restore would slide the list under the
     finger. Any new drawer tab gets this for free if its search
     input carries `.sidebar-search-input`.
+  - **The nav collapse's `hidden` attribute needs its display:none
+    override.** The tab rows are `.row` wrappers, and `.row`'s
+    `display: flex` outranks the UA stylesheet's
+    `[hidden] { display: none }` - the attribute alone hides
+    nothing. The explicit
+    `.sidebar-nav .thread-row[hidden] { display: none }` rule in
+    `styles.css` is load-bearing; `tests/nav-collapse.test.ts` pins
+    it. Any future row-hiding on `.row` wrappers needs the same
+    override.
 - **The mobile composer trades browser text-editing aids for tap
   reliability.** The textarea collapses on blur, and the expanded
   state carries a ~35px bottom padding dead zone

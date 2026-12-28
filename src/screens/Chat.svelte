@@ -42,6 +42,11 @@
    */
   import { onMount, onDestroy, tick } from 'svelte';
   import { createSidebarSearchFocus } from '$lib/ui/sidebar-search-focus';
+  import {
+    readNavCollapsed,
+    writeNavCollapsed,
+    visibleTabIds as visibleNavTabs,
+  } from '$lib/ui/nav-collapse';
   import { fade } from 'svelte/transition';
   import type { Session } from '@supabase/supabase-js';
   import {
@@ -61,7 +66,7 @@
   import { feedbackEventFromEntry, routeNotifyEntry } from '$lib/ui/notify-route';
   import { deliverNotifyRoute } from '$lib/ui/notify-ingest';
   import { clearSessionThreadId, getSessionThreadId, setSessionThreadId } from '$lib/session';
-  import { route, navigate, buildSearch } from '$lib/routing.svelte';
+  import { route, navigate, buildSearch, DRAWER_VALUES } from '$lib/routing.svelte';
   import {
     DEFAULT_THREAD_PAGE_SIZE,
     RECENT_THREAD_CUTOFF_MS,
@@ -7386,6 +7391,21 @@
   const sidebarSearchFocus = createSidebarSearchFocus((f) => (sidebarSearchFocused = f));
   onDestroy(sidebarSearchFocus.dispose);
 
+  // Drawer nav collapse. Per-device UI pref (localStorage, expanded by
+  // default; see src/lib/ui/nav-collapse.ts). The visible set is the
+  // first three display-order tabs plus the active tab when it sits
+  // outside that head, so a deep link onto a hidden tab still shows
+  // which panel owns the screen. The admin gate filters the id list
+  // before head derivation so a non-admin never grows a phantom
+  // Feedback entry.
+  let navCollapsed = $state(readNavCollapsed());
+  const navTabIds = $derived(
+    DRAWER_VALUES.filter((id) => id !== 'feedback' || app.isAdmin)
+  );
+  const navVisibleTabs = $derived(
+    visibleNavTabs(navTabIds, navCollapsed, drawerTab)
+  );
+
   let searchQuery = $state('');
   let searchResults = $state<ThreadSearchHit[]>([]);
   let searchBusy = $state(false);
@@ -7671,8 +7691,13 @@
              "go back to chats" affordance and the existing selection
              rides along. The explicit "start a new conversation"
              gesture lives on the topbar's .new-thread-mini icon. -->
-        <div class="sidebar-nav" role="tablist" aria-label="Drawer section">
-          <div class="row thread-row">
+        <div
+          class="sidebar-nav"
+          id="sidebar-nav-list"
+          role="tablist"
+          aria-label="Drawer section"
+        >
+          <div class="row thread-row" hidden={!navVisibleTabs.includes('chats')}>
             <button
               type="button"
               role="tab"
@@ -7690,7 +7715,7 @@
               }}
             >Chats</button>
           </div>
-          <div class="row thread-row">
+          <div class="row thread-row" hidden={!navVisibleTabs.includes('groceries')}>
             <button
               type="button"
               role="tab"
@@ -7700,7 +7725,7 @@
               onclick={() => onPickGroceriesTab()}
             >Groceries</button>
           </div>
-          <div class="row thread-row">
+          <div class="row thread-row" hidden={!navVisibleTabs.includes('recipes')}>
             <button
               type="button"
               role="tab"
@@ -7710,7 +7735,7 @@
               onclick={() => onPickRecipesTab()}
             >Recipes</button>
           </div>
-          <div class="row thread-row">
+          <div class="row thread-row" hidden={!navVisibleTabs.includes('wiki')}>
             <button
               type="button"
               role="tab"
@@ -7720,7 +7745,7 @@
               onclick={() => onPickWikiTab()}
             >Wiki</button>
           </div>
-          <div class="row thread-row">
+          <div class="row thread-row" hidden={!navVisibleTabs.includes('library')}>
             <button
               type="button"
               role="tab"
@@ -7730,7 +7755,7 @@
               onclick={() => onPickLibraryTab()}
             >Library</button>
           </div>
-          <div class="row thread-row">
+          <div class="row thread-row" hidden={!navVisibleTabs.includes('skills')}>
             <button
               type="button"
               role="tab"
@@ -7740,7 +7765,7 @@
               onclick={() => onPickSkillsTab()}
             >Skills</button>
           </div>
-          <div class="row thread-row">
+          <div class="row thread-row" hidden={!navVisibleTabs.includes('artifacts')}>
             <button
               type="button"
               role="tab"
@@ -7750,7 +7775,7 @@
               onclick={() => onPickArtifactsTab()}
             >Artifacts</button>
           </div>
-          <div class="row thread-row">
+          <div class="row thread-row" hidden={!navVisibleTabs.includes('memories')}>
             <button
               type="button"
               role="tab"
@@ -7760,7 +7785,7 @@
               onclick={() => onPickMemoriesTab()}
             >Memories</button>
           </div>
-          <div class="row thread-row">
+          <div class="row thread-row" hidden={!navVisibleTabs.includes('samskara')}>
             <button
               type="button"
               role="tab"
@@ -7771,7 +7796,7 @@
               title="Samskara diagnostics - what the model has formed about you, and pipeline health"
             >Samskara</button>
           </div>
-          <div class="row thread-row">
+          <div class="row thread-row" hidden={!navVisibleTabs.includes('rules')}>
             <button
               type="button"
               role="tab"
@@ -7787,7 +7812,7 @@
                  (D5): hidden entirely for non-admin accounts, whose
                  crafted requests the route refuses server-side
                  anyway. -->
-            <div class="row thread-row">
+            <div class="row thread-row" hidden={!navVisibleTabs.includes('feedback')}>
               <button
                 type="button"
                 role="tab"
@@ -7800,6 +7825,38 @@
             </div>
           {/if}
         </div>
+        <!-- The [ \/ ] collapse toggle. Sits outside the tablist so
+             role="tablist" stays tabs-only; visually it renders as the
+             last nav row either way. The wide shallow chevron points
+             down while collapsed (more sections below) and rotates
+             180deg when expanded; the state persists per device via
+             src/lib/ui/nav-collapse.ts. -->
+        <button
+          type="button"
+          class="nav-toggle"
+          aria-expanded={!navCollapsed}
+          aria-controls="sidebar-nav-list"
+          aria-label={navCollapsed ? 'Expand drawer sections' : 'Collapse drawer sections'}
+          onclick={() => {
+            navCollapsed = !navCollapsed;
+            writeNavCollapsed(navCollapsed);
+          }}
+        >
+          <svg
+            class="caret"
+            width="24"
+            height="12"
+            viewBox="0 0 24 12"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <polyline points="3 4 12 9 21 4" />
+          </svg>
+        </button>
       </header>
       {#if drawerTab === 'chats'}
       <div class="thread-list">

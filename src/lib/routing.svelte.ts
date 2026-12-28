@@ -61,27 +61,33 @@ export type Modal =
   | 'intents'
   | 'recall'
   | 'rules';
+/**
+ * The sidebar drawer's tab ids, in SIDEBAR DISPLAY ORDER - the same
+ * vertical order the nav strip renders in Chat.svelte. The collapse
+ * head (src/lib/ui/nav-collapse.ts) shows the first NAV_COLLAPSE_HEAD
+ * of this list, so reordering here changes what survives the folded
+ * nav; tests/nav-collapse.test.ts canaries the first three.
+ *
+ * Derived surfaces so the type, the runtime list, and the panel-shell
+ * guard test (tests/panel-shell.test.ts) cannot drift apart - a new
+ * tab must be added to the array, and the guard reads the same array.
+ * The DOM scan in nav-collapse.test.ts additionally pins this order
+ * against the Chat.svelte markup.
+ */
+export type DrawerTab = (typeof DRAWER_VALUES)[number];
 export const DRAWER_VALUES = [
   'chats',
   'groceries',
   'recipes',
-  'memories',
   'wiki',
-  'skills',
   'library',
+  'skills',
   'artifacts',
+  'memories',
   'samskara',
   'rules',
   'feedback',
 ] as const;
-
-/**
- * The sidebar drawer's tabs. Derived from DRAWER_VALUES so the type,
- * the runtime list, and the panel-shell guard test
- * (tests/panel-shell.test.ts) cannot drift apart - a new tab must be
- * added to the array, and the guard reads the same array.
- */
-export type DrawerTab = (typeof DRAWER_VALUES)[number];
 
 export interface Route {
   cid: string | null;
