@@ -253,6 +253,14 @@ ingredient list and never changes anything. Checking ingredients
 off still happens on the recipe itself (see "Cooking mode" below
 and the grocery-list checkboxes).
 
+**Exception: while Cooking mode is on**, each ingredient in the
+drawer grows a checkbox that marks it used. It's the same
+check-off as the recipe's own checkboxes - check it in either
+place and both stay in sync, and the "N of M used" counter
+follows. Ticking the drawer's boxes never touches your grocery
+list. When the cooking session ends, the checkboxes disappear and
+the drawer goes back to plain text.
+
 The feature is phone-only: on a desktop-sized window there's no
 button, no underlines, and no drawer.
 
@@ -269,6 +277,10 @@ while cooking - the whole point is that checkbox taps stop touching
 the list. Click **Done cooking** (the same button) to end the
 session: the used marks clear and the checkboxes go back to
 grocery-list duty.
+
+While cooking you can also check ingredients off from the
+[ingredients drawer](#the-ingredients-drawer-phones) - same marks,
+same counter, and the recipe's own checkboxes follow along.
 
 - **Tap fast, nothing gets lost.** Marks land the moment you tap
   and are saved in order, so checking off several ingredients in a

@@ -49,7 +49,10 @@
     scaleRecipe,
   } from '$lib/cooklang';
   import { cookingDrawer } from '$lib/cooking-drawer.svelte';
-  import { ingredientDrawerRows } from '$lib/ui/cooking-drawer';
+  import {
+    ingredientDrawerRows,
+    setDrawerRowUsed,
+  } from '$lib/ui/cooking-drawer';
   import IngredientsDrawer from '../components/IngredientsDrawer.svelte';
   import { MAX_RECIPE_COOKLANG_CHARS, MAX_RECIPE_TITLE_CHARS } from '$lib/recipe-limits';
   import {
@@ -1271,14 +1274,6 @@
   // policy lives on recipeTocVisible.
   const showDetailToc = $derived(recipeTocVisible(detailToc));
 
-  // The cooking drawer's rows: display-only descriptors from the same
-  // scaled recipe the detail pane shows, so the scale combobox moves
-  // the drawer's amounts in lockstep. Re-derived when the rune's
-  // selection changes, which is what moves the single highlight.
-  const drawerRows = $derived(
-    scaledDetail ? ingredientDrawerRows(scaledDetail, cookingDrawer.state.selectedName) : []
-  );
-
   // The cooking drawer belongs to the recipe being read: any
   // lifecycle exit - recipe switch, Back-to-list (route.recipe -> null),
   // the edit pane - closes it. close() also wipes the selection, so a
@@ -1821,6 +1816,38 @@
     const row = Number(input.dataset.row);
     if (!name || !Number.isInteger(row)) return;
     usedMarkSync.tap(usedIngredientKey(row, name), id);
+  }
+
+  // The cooking drawer's rows: display-only descriptors from the same
+  // scaled recipe the detail pane shows, so the scale combobox moves
+  // the drawer's amounts in lockstep. Re-derived when the rune's
+  // selection changes, which is what moves the single highlight. While
+  // a cooking session is active the session's used-mark set rides
+  // along (rows grow their mirror checkboxes); passing null in normal
+  // mode keeps the legend display-only, exactly as shipped.
+  const drawerRows = $derived(
+    scaledDetail
+      ? ingredientDrawerRows(
+          scaledDetail,
+          cookingDrawer.state.selectedName,
+          cookingActive ? usedRows : null
+        )
+      : []
+  );
+
+  // A drawer checkbox toggled: fan the target state out to every
+  // render row sharing the name, through the SAME used-mark tap path
+  // the render's checkboxes use. No parallel state anywhere - the
+  // drawer is a second control over `usedRows`, never a second truth.
+  // setDrawerRowUsed excludes keys already in the target state because
+  // tap is a toggle (re-tapping a used key would unmark it).
+  function onDrawerUsedToggle(name: string, checked: boolean): void {
+    const id = activeId;
+    const parsed = scaledDetail;
+    if (!id || !parsed || cookingBusy) return;
+    for (const key of setDrawerRowUsed(parsed, usedRows, name, checked)) {
+      usedMarkSync.tap(key, id);
+    }
   }
 
   // The version row currently being viewed read-only, or null when the
@@ -2883,7 +2910,11 @@
            the rune carries the open state, this component renders
            from it whenever it exists. Fixed-position overlay - its
            mount point inside the pane carries no layout meaning. -->
-      <IngredientsDrawer rows={drawerRows} />
+      <IngredientsDrawer
+        rows={drawerRows}
+        cooking={cookingActive}
+        onToggleUsed={onDrawerUsedToggle}
+      />
 </ScreenShell>
 
 <!-- Lightbox. Mounted only while open so the DOM stays clean.

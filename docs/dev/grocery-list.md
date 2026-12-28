@@ -563,11 +563,14 @@ Deployed via its own line in `deploy.yml`.
   the shared `activeSessions` map; the trip and the cooking
   sessions must not clobber each other's settings writes. The
   cookbook's ingredients drawer (see "Ingredients drawer" there)
-  sits beside this bridge display-only: it renders the recipe's
-  own ingredient list with no checkbox and no checked state, and
-  writes nothing - the checkboxes here and in cooking mode remain
-  the sole "have I got this" surface. No bridge code reads or
-  feeds the drawer.
+  sits beside this bridge display-only in NORMAL mode: it renders
+  the recipe's own ingredient list with no checkbox and no checked
+  state, and writes nothing. While a cooking session is active the
+  drawer's rows grow used-checkboxes, but those route through the
+  cooking session's used-mark path (no product writes, no grocery
+  events - the bridge stays bypassed in cooking mode, per
+  "Cooking mode" there), and in normal mode the drawer has no
+  checkboxes at all. No bridge code reads or feeds the drawer.
 - **Chat** (`./chat.md`) - hosts the drawer tab, the lazy component
   load, and the realtime relay.
 - **File storage** (`./file-storage.md`) - the fourth private

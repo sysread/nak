@@ -845,9 +845,14 @@ Consumers: `Chat.svelte`.
 File: `src/components/IngredientsDrawer.svelte`.
 
 The cooking-aid drawer: the open recipe's ingredients as a
-static, display-only "map legend" (single column, nothing
-tappable), with the single "where was I" highlight on the
-long-pressed ingredient's row. Reads the `cookingDrawer` rune
+"map legend" (single column). In normal mode it is static,
+display-only, nothing tappable, with the single "where was I"
+highlight on the long-pressed ingredient's row. While a cooking
+session is active (`cooking` prop) each row grows a used-checkbox
+that mirrors the same used-state the recipe render's checkboxes
+drive - the drawer is a second control over one truth and routes
+toggles back through Cookbook's shared used-mark tap path.
+Reads the `cookingDrawer` rune
 (`src/lib/cooking-drawer.svelte.ts`) for open/selection and
 renders the row descriptors Cookbook passes via the `rows`
 prop (built by `ingredientDrawerRows` in

@@ -12,7 +12,11 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { cookingDrawer } from '../src/lib/cooking-drawer.svelte';
 import { parseCooklang } from '../src/lib/cooklang';
 import { scaleRecipe } from '../src/lib/cooklang-scale';
-import { ingredientDrawerRows } from '../src/lib/ui/cooking-drawer';
+import {
+  ingredientDrawerRows,
+  setDrawerRowUsed,
+  usedKeysForName,
+} from '../src/lib/ui/cooking-drawer';
 
 describe('cookingDrawer rune — selection lifecycle', () => {
   beforeEach(() => cookingDrawer.close());
@@ -74,8 +78,8 @@ describe('ingredientDrawerRows', () => {
   it('maps render-order rows to display descriptors', () => {
     const recipe = parseCooklang('@salt{1%tsp}\n@pepper{2%tsp}');
     expect(ingredientDrawerRows(recipe, null)).toEqual([
-      { name: 'salt', qty: '1 tsp', approx: null, optional: false, note: null, selected: false },
-      { name: 'pepper', qty: '2 tsp', approx: null, optional: false, note: null, selected: false },
+      { name: 'salt', qty: '1 tsp', approx: null, optional: false, note: null, selected: false, used: null },
+      { name: 'pepper', qty: '2 tsp', approx: null, optional: false, note: null, selected: false, used: null },
     ]);
   });
 
@@ -89,6 +93,7 @@ describe('ingredientDrawerRows', () => {
         optional: true,
         note: 'or parsley',
         selected: false,
+        used: null,
       },
     ]);
   });
@@ -124,5 +129,87 @@ describe('ingredientDrawerRows', () => {
   it('returns an empty list for a recipe with no ingredients (empty state)', () => {
     const recipe = parseCooklang('Boil the water.');
     expect(ingredientDrawerRows(recipe, null)).toEqual([]);
+  });
+});
+
+describe('ingredientDrawerRows — cooking-mode used mirror', () => {
+  it('used stays null when no used-set is passed (normal mode shape)', () => {
+    const recipe = parseCooklang('@salt{1%tsp}');
+    expect(ingredientDrawerRows(recipe, null, null)[0]!.used).toBe(null);
+    expect(ingredientDrawerRows(recipe, null)[0]!.used).toBe(null);
+  });
+
+  it('mirrors a single render row: used when its key is in the set', () => {
+    const recipe = parseCooklang('@salt{1%tsp}\n@pepper{2%tsp}');
+    const rows = ingredientDrawerRows(recipe, null, new Set(['0:salt']));
+    expect(rows[0]!.used).toBe(true);
+    expect(rows[1]!.used).toBe(false);
+  });
+
+  it('matches names case-insensitively', () => {
+    const recipe = parseCooklang('@Sea Salt{1%tsp}');
+    const rows = ingredientDrawerRows(recipe, null, new Set(['0:sea salt']));
+    expect(rows[0]!.used).toBe(true);
+  });
+
+  it('aggregates sectioned twins: used only when EVERY twin is used', () => {
+    const recipe = parseCooklang(
+      ['@butter{2%tbsp}', '', '== Sauce ==', '@butter{1%tsp}', '', 'Melt.'].join('\n')
+    );
+    const one = ingredientDrawerRows(recipe, null, new Set(['0:butter']));
+    expect(one).toHaveLength(1);
+    expect(one[0]!.used).toBe(false);
+    const both = ingredientDrawerRows(recipe, null, new Set(['0:butter', '1:butter']));
+    expect(both[0]!.used).toBe(true);
+  });
+});
+
+describe('usedKeysForName', () => {
+  it('lists every render-row key sharing the normalized name', () => {
+    const recipe = parseCooklang(
+      ['@butter{2%tbsp}', '', '== Sauce ==', '@butter{1%tsp}', '', 'Melt.'].join('\n')
+    );
+    expect(usedKeysForName(recipe, 'butter')).toEqual(['0:butter', '1:butter']);
+    expect(usedKeysForName(recipe, 'BUTTER')).toEqual(['0:butter', '1:butter']);
+  });
+
+  it('returns an empty list for a name the recipe does not carry', () => {
+    const recipe = parseCooklang('@salt{1%tsp}');
+    expect(usedKeysForName(recipe, 'cumin')).toEqual([]);
+    expect(usedKeysForName(recipe, '')).toEqual([]);
+  });
+});
+
+describe('setDrawerRowUsed', () => {
+  const recipe = parseCooklang(
+    ['@butter{2%tbsp}', '@salt{1%tsp}', '', '== Sauce ==', '@butter{1%tsp}', '', 'Melt.'].join('\n')
+  );
+
+  it('checking returns every not-yet-used key for the name', () => {
+    expect(setDrawerRowUsed(recipe, new Set(), 'butter', true)).toEqual([
+      '0:butter',
+      '2:butter',
+    ]);
+  });
+
+  it('checking skips keys already used (tap is a toggle - re-tapping would unmark)', () => {
+    expect(setDrawerRowUsed(recipe, new Set(['0:butter']), 'butter', true)).toEqual([
+      '2:butter',
+    ]);
+    expect(setDrawerRowUsed(recipe, new Set(['0:butter', '2:butter']), 'butter', true)).toEqual(
+      []
+    );
+  });
+
+  it('unchecking returns every used key for the name', () => {
+    expect(
+      setDrawerRowUsed(recipe, new Set(['0:butter', '2:butter']), 'butter', false)
+    ).toEqual(['0:butter', '2:butter']);
+  });
+
+  it('never touches keys belonging to other ingredients', () => {
+    // butter used, salt not: checking salt flips only salt's key.
+    const next = setDrawerRowUsed(recipe, new Set(['0:butter']), 'salt', true);
+    expect(next).toEqual(['1:salt']);
   });
 });

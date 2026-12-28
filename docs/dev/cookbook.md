@@ -700,13 +700,16 @@ Three pieces:
   `cookingDrawer` rune + `ingredientDrawerRows` in
   `src/lib/ui/cooking-drawer.ts`): the log drawer's exact mobile
   geometry (fixed right, full height, `min(85vw, 480px)`, z-40 over
-  a z-35 dim). One static COLUMN of display-only rows - qty (muted),
-  name (bold), optional tag, note line, the approx badge when the
-  scale moved the amount off exact - no checkboxes, no strikethrough,
-  nothing tappable. Rows come from the same `scaledDetail` the pane
-  renders, so the scale combobox moves the drawer's amounts in
-  lockstep; they dedupe by lowercased name (sectioned recipes can
-  yield twins from the per-section dedupe; first row wins).
+  a z-35 dim). One COLUMN of rows - qty (muted), name (bold),
+  optional tag, note line, the approx badge when the scale moved the
+  amount off exact. In NORMAL mode the legend is display-only: no
+  checkboxes, no strikethrough, nothing tappable. While a cooking
+  session is active for the open recipe, each row grows a used-
+  checkbox (see "Drawer checkboxes in cooking mode" below). Rows come
+  from the same `scaledDetail` the pane renders, so the scale
+  combobox moves the drawer's amounts in lockstep; they dedupe by
+  lowercased name (sectioned recipes can yield twins from the
+  per-section dedupe; first row wins).
 - **The long-press** (a Svelte action on the live detail render
   container): a 500ms hold on a mention span opens the drawer with
   that ingredient highlighted. Slop + second-finger cancels (a
@@ -720,6 +723,41 @@ Selection lifecycle: `open(name?)` sets the single highlight,
 `close()` - reached from backdrop, close X, Escape, recipe switch,
 Back-to-list, and the edit pane via Cookbook's lifecycle effect -
 always wipes it. Reopening shows no highlight.
+
+### Drawer checkboxes in cooking mode
+
+While `cookingActive` (the same derived the render's checkboxes read)
+the drawer's rows carry a used-checkbox: a second control over the
+ONE used-state, never a second truth. `usedRows` in Cookbook.svelte
+stays the only browser-side state; the drawer's checkbox is a
+controlled mirror whose `checked` comes from the same set via
+`ingredientDrawerRows(recipe, selectedName, cookingActive ? usedRows
+: null)` and whose change handler fans out through the same
+`usedMarkSync.tap` path the render's checkbox uses. Both directions
+mirror live: a render check moves the drawer (the rows re-derive from
+`usedRows`), a drawer check moves the render (the tap flips
+`usedRows`, the render's sync effect reconciles the `{@html}` inputs),
+and persistence is identical - `activeSessions["cooking:<id>"].used`,
+optimistic flip + latest-tap-wins settle gate.
+
+The join between the two surfaces is `usedKeysForName` /
+`setDrawerRowUsed` (`src/lib/ui/cooking-drawer.ts`): the render keys
+used-marks per ROW ordinal (`row:name`, so sectioned twins mark
+independently) while the drawer dedupes per NAME. A drawer row reads
+checked iff EVERY render row sharing its normalized name is used, and
+toggling it flips every matching key whose state differs from the
+target (tap is a toggle, so keys already in the target state are
+skipped - re-tapping them would unmark them). The grocery bridge
+never fires from the drawer: in cooking mode the tap path bypasses it
+entirely (no product writes, no grocery events), and in normal mode
+the drawer has no checkboxes at all.
+
+Touch separation: drawer rows carry no click handlers; the checkbox
+sits in its own `<label>` target, and a checkbox tap neither moves
+nor wipes the long-press highlight (which only arrives via the
+pre-open long-press - unreachable while the drawer is open). The used
+treatment mirrors the render's idiom: line-through + muted on the row
+name, checkbox chrome untouched.
 
 ## Records
 

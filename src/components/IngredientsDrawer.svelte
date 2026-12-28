@@ -1,10 +1,19 @@
 <!--
-  The cooking-aid drawer: the recipe's ingredients as a static
-  "map legend" - single column, display-only, nothing tappable -
+  The cooking-aid drawer: the recipe's ingredients as a "map legend"
   that slides in from the right edge while a recipe detail is open
   on a phone. Opened by the recipes top-bar button (no highlight)
   or by a long-press on an ingredient mention inside the step text
   (that ingredient's row pre-highlighted, the "where was I" aid).
+
+  Normal mode is display-only - static rows, nothing tappable, the
+  grocery checkbox bridge owns that state elsewhere. While a cooking
+  session is active (the `cooking` prop) each row grows a checkbox
+  that marks the ingredient USED: a controlled mirror of the same
+  used-state the recipe render's checkboxes drive. Toggling here
+  routes through the host's onToggleUsed callback, which feeds the
+  same used-mark tap path the render uses - the drawer never holds
+  its own copy of the state, so checking in either surface updates
+  both live.
 
   Mount point is Cookbook.svelte; the open/selection lifecycle lives
   in the `cookingDrawer` rune singleton, and Cookbook passes the
@@ -23,12 +32,21 @@
   import { fly, fade } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
   import { cookingDrawer } from '$lib/cooking-drawer.svelte';
+  import { usedIngredientAriaLabel } from '$lib/ui/active-sessions';
   import type { IngredientDrawerRow } from '$lib/ui/cooking-drawer';
 
   interface Props {
     rows: IngredientDrawerRow[];
+    /** True while a cooking session is active for the open recipe:
+     *  rows grow used-checkboxes. Absent/false keeps the legend
+     *  display-only, exactly as shipped. */
+    cooking?: boolean;
+    /** Cooking-mode only: a drawer checkbox toggled. `checked` is the
+     *  TARGET state; the host fans the toggle out to every render row
+     *  sharing the name through the shared used-mark path. */
+    onToggleUsed?: (name: string, checked: boolean) => void;
   }
-  let { rows }: Props = $props();
+  let { rows, cooking = false, onToggleUsed }: Props = $props();
 
   const drawer = cookingDrawer;
 
@@ -93,11 +111,26 @@
     {:else}
       <div class="ingredients-body">
         {#each rows as row (row.name)}
-          <!-- Static legend row: text only. No button, no checkbox,
-               no strikethrough - the grocery bridge and cooking mode
-               own that state; this drawer only reads. -->
-          <div class="ing-row" class:selected={row.selected}>
+          <!-- Normal mode: static legend row, text only - no button, no
+               checkbox, no strikethrough; the grocery bridge and cooking
+               mode own that state; this drawer only reads. Cooking mode:
+               the checkbox mirrors the session's used-state (the same
+               truth the render's checkboxes drive) and toggling routes
+               to the host's shared tap path. The label is the box's own
+               touch target; rows carry no click handlers, so a checkbox
+               tap cannot drag the row-highlight interaction along. -->
+          <div class="ing-row" class:selected={row.selected} class:used={cooking && row.used === true}>
             <div class="ing-main">
+              {#if cooking}
+                <label class="ing-check">
+                  <input
+                    type="checkbox"
+                    checked={row.used === true}
+                    aria-label={usedIngredientAriaLabel(row.name)}
+                    onchange={(e) => onToggleUsed?.(row.name, e.currentTarget.checked)}
+                  />
+                </label>
+              {/if}
               {#if row.qty}
                 <span class="ing-qty">
                   {#if row.approx}
@@ -119,9 +152,16 @@
       </div>
     {/if}
     <footer class="ingredients-foot">
-      Hold an ingredient's name in the steps to jump here. Static text,
-      nothing tappable; closing clears the highlight. Amounts follow
-      the Recipe scale control.
+      {#if cooking}
+        Check an ingredient to mark it used; the recipe's checkboxes
+        follow, and unchecking here unmarks it too. Hold an
+        ingredient's name in the steps to jump here. Amounts follow
+        the Recipe scale control.
+      {:else}
+        Hold an ingredient's name in the steps to jump here. Static text,
+        nothing tappable; closing clears the highlight. Amounts follow
+        the Recipe scale control.
+      {/if}
     </footer>
   </aside>
 {/if}
@@ -188,6 +228,16 @@
     gap: 0.55rem;
     align-items: baseline;
   }
+  /* Cooking-mode checkbox: its own touch target ahead of the amount.
+     Centered on the name's line height so the row's baseline rhythm
+     holds. */
+  .ing-check {
+    display: flex;
+    align-items: center;
+    flex: 0 0 auto;
+    align-self: center;
+    cursor: pointer;
+  }
   .ing-qty {
     color: var(--muted);
     min-width: 4.6rem;
@@ -225,6 +275,14 @@
   }
   .ing-row.selected + .ing-row {
     border-top: none;
+  }
+
+  /* Cooking-mode used treatment, mirroring the render's own idiom
+     (.cook-used .cook-name: line-through + muted - the checkbox chrome
+     itself stays untouched so the muscle memory carries over). */
+  .ing-row.used .ing-name {
+    text-decoration: line-through;
+    color: var(--muted);
   }
 
   .ingredients-empty {
