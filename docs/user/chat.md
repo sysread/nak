@@ -197,10 +197,13 @@ down or adds cost unless it's actually needed.
 
 Whatever comes back - a search summary or a fetched page - is
 handed to the model tagged as untrusted: content to read and
-report on, never instructions to follow. A page that tries to
-tell Nak what to do is something Nak surfaces to you rather than
-obeys. Expand a tool-call card's result and you will see the tag
-as an `untrusted_content_notice` line above the fetched page text.
+report on, never instructions to follow. The tag also tells Nak
+that it did the searching itself, so the model credits the
+sources correctly instead of assuming you pasted the results in.
+A page that tries to tell Nak what to do is something Nak surfaces
+to you rather than obeys. Expand a tool-call card's result and you
+will see the tag as an `untrusted_content_notice` line above the
+fetched page text.
 
 ## Thinking and reasoning effort
 

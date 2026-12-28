@@ -54,7 +54,11 @@ export const wikiSchema = {
   name: 'wiki',
   description:
     "Read and maintain the user's wiki: encyclopedic articles about " +
-    'the topics in their life. One tool, one op. search: semantic ' +
+    'the topics in their life. The wiki is not text the user pasted ' +
+    'in: you and the background maintenance workers co-write it from ' +
+    "the user's conversations and from your own saves, so what you " +
+    'read is shared working knowledge you can extend and correct. ' +
+    'One tool, one op. search: semantic ' +
     'lookup by topic phrase. list: alphabetical survey with short ' +
     'excerpts - use it when the user asks about the wiki\'s shape ' +
     '(duplicates, coverage). get: one article\'s full body by id ' +

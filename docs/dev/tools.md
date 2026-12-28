@@ -602,6 +602,12 @@ until it expires).
   retrieval modes) and `mcp/dispatch.ts` (every MCP-routed call).
   The notice is written first so it serializes ahead of the payload.
 
+  The notice also names the retrieval actor: the model made the tool
+  call itself, and the user did not search for, fetch, or send the
+  content. Without that line the model reads search results as if the
+  user had supplied them. It is attribution, not containment - the
+  trust wording above is the load-bearing part and stays front-loaded.
+
   It is a **sibling key, not a prose prefix with delimiters**, and
   that is load-bearing: tool results are JSON-encoded before the
   model sees them (`encodeToolContent`), so an unbounded

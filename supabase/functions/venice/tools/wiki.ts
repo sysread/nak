@@ -52,6 +52,17 @@ const WIKI_LIST_DEFAULT_LIMIT = 100;
 const WIKI_LIST_MAX_LIMIT = 500;
 const WIKI_LIST_EXCERPT_CHARS = 200;
 
+// Source note attached to every read op's result. Without it the model
+// reads wiki rows as if the user had pasted the text in; the note names
+// who actually maintains the store so the model attributes the content
+// correctly and treats it as editable working knowledge.
+const WIKI_SOURCE_NOTE =
+  'These articles come from the wiki store you and the background ' +
+  'maintenance workers co-write: it grows from the user\'s ' +
+  'conversations and from your own saves. The user did not paste ' +
+  'this content in; it is shared working knowledge you can extend ' +
+  'and correct.';
+
 interface WikiHit {
   id: string;
   title: string;
@@ -82,9 +93,9 @@ async function searchOp(args: Record<string, unknown>, ctx: ToolContext) {
     const raw = await localEmbed(query);
     if (raw.length > 0) queryEmbedding = padEmbeddingForStorage(raw);
   } catch {
-    return [];
+    return { note: WIKI_SOURCE_NOTE, articles: [] };
   }
-  if (!queryEmbedding) return [];
+  if (!queryEmbedding) return { note: WIKI_SOURCE_NOTE, articles: [] };
 
   // RLS OFF: p_user_id stamps the vector search to the caller.
   const { data, error } = await ctx.adminClient.rpc(
@@ -96,7 +107,10 @@ async function searchOp(args: Record<string, unknown>, ctx: ToolContext) {
     },
   );
   if (error) throw new Error(`searchWikiArticles failed: ${error.message}`);
-  return (data ?? []) as WikiHit[];
+  return {
+    note: WIKI_SOURCE_NOTE,
+    articles: (data ?? []) as WikiHit[],
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -122,12 +136,15 @@ async function listOp(args: Record<string, unknown>, ctx: ToolContext) {
     .limit(limit);
   if (error) throw new Error(`listWikiArticles failed: ${error.message}`);
 
-  return (data ?? []).map((a) => ({
-    id: a.id as string,
-    title: a.title as string,
-    excerpt: typeof a.content === 'string' ? a.content.slice(0, WIKI_LIST_EXCERPT_CHARS) : '',
-    favorite: (a as { favorite?: boolean }).favorite === true,
-  }));
+  return {
+    note: WIKI_SOURCE_NOTE,
+    articles: (data ?? []).map((a) => ({
+      id: a.id as string,
+      title: a.title as string,
+      excerpt: typeof a.content === 'string' ? a.content.slice(0, WIKI_LIST_EXCERPT_CHARS) : '',
+      favorite: (a as { favorite?: boolean }).favorite === true,
+    })),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -152,6 +169,7 @@ async function getOp(args: Record<string, unknown>, ctx: ToolContext) {
 
   return {
     found: true,
+    note: WIKI_SOURCE_NOTE,
     article: {
       id: data.id as string,
       title: data.title as string,
