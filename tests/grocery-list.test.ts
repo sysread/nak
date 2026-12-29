@@ -5,6 +5,8 @@ import {
   applyOptimisticPurchase,
   applyOptimisticRevival,
   canCreateGroceryItem,
+  checkoffDepartureMs,
+  CHECKOFF_SLIDE_MS,
   groceryProductFromIngredient,
   groupItemsBySection,
   itemDetailLine,
@@ -586,6 +588,20 @@ describe('rowCheckState', () => {
   it('busy wins over the list state - the direction does not matter visually', () => {
     expect(rowCheckState(true, true)).toBe('busy');
     expect(rowCheckState(false, true)).toBe('busy');
+  });
+});
+
+describe('checkoffDepartureMs', () => {
+  it('animates only a check-off departure: trip active plus this row pending', () => {
+    expect(checkoffDepartureMs(true, true)).toBe(CHECKOFF_SLIDE_MS);
+  });
+
+  it('is instant outside shopping mode', () => {
+    expect(checkoffDepartureMs(false, true)).toBe(0);
+  });
+
+  it('is instant for non-toggle unmounts while shopping (drag-file, trip end, reload)', () => {
+    expect(checkoffDepartureMs(true, false)).toBe(0);
   });
 });
 

@@ -4,7 +4,8 @@
  * the acquired-history disclosure copy, the drag-reorder next-state
  * computation, the optimistic purchase/revival moves the panel's
  * check-off flow applies to the shared store (plus the post-load
- * reconcile that re-asserts writes still in flight), and the
+ * reconcile that re-asserts writes still in flight), the check-off
+ * transition feedback the panel animates the move with, and the
  * recipe-bridge helpers the Cookbook detail pane's ingredient
  * checkboxes share with the list (name normalization,
  * checkbox-state mapping, checkbox-to-item payload).
@@ -317,6 +318,41 @@ export type RowCheckState = 'checked' | 'unchecked' | 'busy';
 export function rowCheckState(onList: boolean, pending: boolean): RowCheckState {
   if (pending) return 'busy';
   return onList ? 'checked' : 'unchecked';
+}
+
+// Check-off transition feedback --------------------------------------------
+
+/**
+ * How long the checked-off row fades and collapses (the Svelte adapter
+ * in Groceries.svelte plays it as a slide, so the rows below the
+ * checked-off row slide up to fill while the row itself fades out).
+ * Short on purpose: the tap must confirm in one glance at the store.
+ */
+export const CHECKOFF_SLIDE_MS = 200;
+
+/**
+ * How long a checked-off item fades in when it lands in the In-cart
+ * section. Slightly quicker than the departure so the arrival finishes
+ * while the departure is still visibly in progress - the pair reads as
+ * one move, not two events.
+ */
+export const CART_FADE_MS = 150;
+
+/**
+ * Departure-animation duration for a panel row, in ms. A short
+ * slide-collapse plays ONLY when the unmount is a check-off move - an
+ * active trip plus this row's purchase/revival write still in flight,
+ * which is exactly when the optimistic store moves the row between the
+ * section card and the In-cart split. Every other unmount is instant
+ * (0): a drag-file's reload, a trip ending, the history window
+ * resetting, or a failed write's revert - none of those read as "this
+ * item went to the cart", so none of them may borrow the animation.
+ */
+export function checkoffDepartureMs(
+  shoppingActive: boolean,
+  pendingToggle: boolean
+): number {
+  return shoppingActive && pendingToggle ? CHECKOFF_SLIDE_MS : 0;
 }
 
 /**

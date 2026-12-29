@@ -136,7 +136,12 @@ back on the list (the sidebar's checkbox unchecks to match).
 The response to a tap is immediate: the row leaves its card the
 moment you tap, and a small spinner turns where its check mark was
 until the save finishes on the server - on a slow connection you
-can keep checking off other items without waiting. Tapping a row
+can keep checking off other items without waiting. During a
+shopping trip the departure gets a short visual confirmation: the
+checked-off row fades out while the rows below it slide up to fill
+the space, and the item fades in at its new spot in **In cart** -
+so you can tell the tap landed on the right row and the item moved.
+Outside a trip the move stays instant. Tapping a row
 that's still saving does nothing (the app won't record a second
 purchase for a row that's mid-save); if a save fails, the row snaps
 back and

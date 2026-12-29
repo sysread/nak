@@ -59,8 +59,10 @@
     OTHER_SECTION_LABEL,
     OTHER_SECTION_VALUE,
     CART_IDLE_MESSAGE,
+    CART_FADE_MS,
     acquiredHeaderLabel,
     canCreateGroceryItem,
+    checkoffDepartureMs,
     isShoppingTripActive,
     rowCheckState,
     sectionNameFor,
@@ -79,6 +81,8 @@
   } from '$lib/attachments';
   import Scanner from '../components/Scanner.svelte';
   import { onMount } from 'svelte';
+  import { fade, slide } from 'svelte/transition';
+  import { cubicOut } from 'svelte/easing';
   import ScreenShell from '../components/ScreenShell.svelte';
 
   let addQuery = $state('');
@@ -453,6 +457,42 @@
       return;
     }
     void toggleGroceryProductOnList(supabase, item, !onList);
+  }
+
+  // --- check-off transition adapters (Svelte glue for the ui module's
+  // --- checkoffDepartureMs decision; the decisions live in
+  // --- $lib/ui/grocery-list, only the svelte/transition calls are here)
+
+  // The stylesheets' prefers-reduced-motion blocks kill CSS animations;
+  // these JS transitions honor the same setting by playing through
+  // instantly. Checked at transition start, not import time.
+  function reducedMotion(): boolean {
+    return (
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
+  }
+
+  /**
+   * Departure of a checked-off row: slide collapses the row's height so
+   * the rows below it slide up to fill while the row fades - the
+   * confirmation that the tap registered. A 0 duration (every unmount
+   * that is NOT a check-off move: drag-file reloads, trip end, a failed
+   * write's revert) plays through instantly.
+   */
+  function checkoffOut(node: Element, { ms }: { ms: number }) {
+    return slide(node, { duration: reducedMotion() ? 0 : ms, easing: cubicOut });
+  }
+
+  /**
+   * Arrival in the In-cart section: a short fade. Only cart rows
+   * animate (the snippet is shared with section and history rows, whose
+   * `on` is false -> instant). A fade rather than a slide: the In-cart
+   * card grows as rows land, and animating that growth would rock the
+   * whole page for a row the shopper is usually not looking at.
+   */
+  function cartIn(node: Element, { on }: { on: boolean }) {
+    return fade(node, { duration: on && !reducedMotion() ? CART_FADE_MS : 0 });
   }
 
   // The entry whose quantity the editor edits - the current entry of
@@ -989,18 +1029,24 @@
          populated while a shopping trip is active - the trip-start
          timestamp is what distinguishes "just put it in the cart"
          from the years of acquired history below. Idle, it renders
-         the explainer instead. -->
+         the explainer instead. The each block stays mounted while
+         the trip is active (the empty hint is a separate {#if}) so
+         the first check-off of a trip still gets its intro: Svelte
+         skips local intros for blocks created in the same flush as
+         their first item, and the else-if branch swap here would
+         otherwise eat the first arrival's fade. -->
     <section class="grocery-section-card grocery-cart-section">
       <h3 class="grocery-section-card-title">In cart</h3>
       {#if !shoppingActive}
         <p class="subtle grocery-section-card-empty">{CART_IDLE_MESSAGE}</p>
-      {:else if acquiredSplit.cart.length === 0}
-        <p class="subtle grocery-section-card-empty">
-          Nothing in the cart yet - items you mark off appear here.
-        </p>
       {:else}
+        {#if acquiredSplit.cart.length === 0}
+          <p class="subtle grocery-section-card-empty">
+            Nothing in the cart yet - items you mark off appear here.
+          </p>
+        {/if}
         {#each acquiredSplit.cart as item (item.id)}
-          {@render itemRow(item, false)}
+          {@render itemRow(item, false, true)}
         {/each}
       {/if}
     </section>
@@ -1032,7 +1078,7 @@
   {/if}
 </ScreenShell>
 
-  {#snippet itemRow(item: GroceryProductView, onList: boolean)}
+  {#snippet itemRow(item: GroceryProductView, onList: boolean, inCart: boolean = false)}
     <!-- The ROW is the toggle target: at the store the tap is a thumb
          on a phone, and anything smaller than the whole block is a
          miss magnet (photo, padding, name - all of it toggles; only
@@ -1042,7 +1088,17 @@
          The row is also the drag surface - pointer DnD starts
          anywhere on it, touch lifts via the long-press timer.
          (Svelte 5's compiler does not warn about the nested pencil
-         button here, so no svelte-ignore is needed.) -->
+         button here, so no svelte-ignore is needed.)
+
+         The transitions cover the check-off move across the two keyed
+         each blocks (a row checked off mid-trip unmounts here and
+         remounts in the In-cart block, so it is an exit/enter pair,
+         not a move): the departure slide-collapses the row while the
+         list fills the space and the cart entry fades in - the
+         confirmation that the tap registered on the right item.
+         checkoffDepartureMs returns 0 for every other unmount (drag
+         filings, trip end, failed-write revert), so those stay
+         instant; the cart fade only arms for inCart rows. -->
     <div
       class="grocery-item-row"
       class:acquired={!onList}
@@ -1050,6 +1106,8 @@
       role="button"
       tabindex="0"
       aria-label={onList ? `Mark ${item.name} as acquired` : `Put ${item.name} back on the list`}
+      in:cartIn={{ on: inCart }}
+      out:checkoffOut={{ ms: checkoffDepartureMs(shoppingActive, grocery.pendingToggles.has(item.id)) }}
       draggable="true"
       onclick={() => onRowActivate(item, onList)}
       onkeydown={(e) => {

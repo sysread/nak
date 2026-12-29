@@ -507,6 +507,27 @@ A tap on a row whose write is still pending is ignored (the
 pending guard also covers the drawer's un-plan toggle, whose rows
 would otherwise race a panel write on the same product).
 
+The mid-trip check-off carries a short transition confirmation,
+built as a departure/arrival pair across the two keyed each blocks
+a checked-off row crosses (the section card's `group.items` and the
+In-cart card's `acquiredSplit.cart`; a row cannot transition between
+separate each blocks, so the move is an unmount/remount pair - the
+repo has no `animate:flip` idiom to reuse). The departure is a
+200ms slide-collapse (`CHECKOFF_SLIDE_MS` via
+`checkoffDepartureMs` in `src/lib/ui/grocery-list.ts`, played by the
+`checkoffOut` adapter in `Groceries.svelte`): the row fades while
+its height collapses, so the rows below slide up to fill. The gate
+IS the behavior - the duration is non-zero only when the unmount is
+a check-off (trip active plus the row's id in `pendingToggles`),
+and stays 0 for a drag-file's reload, a trip ending, the history
+window resetting, and a failed write's revert, none of which read
+as "this item went to the cart". The arrival is a 150ms fade
+(`CART_FADE_MS`, quicker than the departure so the pair reads as
+one move), armed only for cart rows via the shared `itemRow`
+snippet's `inCart` flag. Both adapters honor
+`prefers-reduced-motion` (instant), matching the stylesheets'
+media blocks.
+
 Local UI writes call `loadGroceries` directly (via the component's
 `mutate` wrapper). Server-originated writes - the invalidation
 trigger's stale-product delete, a Cookbook checkbox click reaching
@@ -641,6 +662,18 @@ Deployed via its own line in `deploy.yml`.
 - **The acquired history is never fetched whole.** It grows one row
   per purchase forever; every read is a recency window
   (`ACQUIRED_PAGE_SIZE`). Keep it that way.
+- **The check-off transition is gated by `pendingToggles`, and must
+  stay that way.** `checkoffDepartureMs` returns 0 unless the row's
+  write is in flight, so every non-check-off unmount (drag filings,
+  trip end, failed-write revert) stays instant. Ungating the slide to
+  "make it smoother" would animate reload-driven removals and
+  mislead a shopper into reading a refile as a purchase. One
+  structural edge stays instant by design: with "Show empty
+  sections" off, checking off a card's LAST item removes the card
+  from `listGroups`, and the ancestor-block destroy skips the local
+  transition - keeping empty cards alive during a trip would change
+  card-visibility semantics, which this feedback deliberately does
+  not.
 - **The invalidation trigger's regex must track the parser.** The
   SQL name extraction in
   `clear_stale_grocery_products_on_recipe_change` duplicates the
