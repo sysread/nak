@@ -1,8 +1,9 @@
 /**
  * Wiki export: a single record or a whole article + its records, as
  * Markdown. Record/article bodies are already authored in Markdown, so
- * export just prepends a small front-matter header and (for the article
- * bundle) packs everything into a ZIP.
+ * export just prepends a small front-matter header (records) or a title
+ * + Contents outline (articles) and (for the article bundle) packs
+ * everything into a ZIP.
  *
  * The Markdown builders (buildRecordMarkdown / buildArticleMarkdown) are
  * pure and unit-tested; the download + zip functions touch the DOM and
@@ -12,8 +13,10 @@
  */
 import { zipSync, strToU8 } from 'fflate';
 import { downloadText } from './download';
+import { extractHeadings } from './markdown';
 import type { WikiArticle, WikiRecord } from './supabase';
 import { recordExportFilename } from './ui/wiki-records';
+import { headingOutlineVisible, nestHeadings, type TocNode } from './ui/wiki-toc-sections';
 
 /**
  * One record as a standalone Markdown document: a small YAML-ish front-
@@ -31,19 +34,72 @@ export function buildRecordMarkdown(record: WikiRecord): string {
 
 /**
  * The article body as Markdown, with an H1 title prepended when the body
- * does not already open with one. Most article bodies are written
- * without a leading title (the UI renders the title from the row), so
- * the export adds it for a self-contained file.
+ * does not already open with one, and a Contents block (the same heading
+ * outline the article view renders) inserted under the title. Most
+ * article bodies are written without a leading title (the UI renders the
+ * title from the row), so the export adds it for a self-contained file.
  */
 export function buildArticleMarkdown(article: WikiArticle): string {
   const body = article.content.trimEnd();
-  if (/^#\s/.test(body)) return body + '\n';
-  return `# ${article.title}\n\n${body}\n`;
+  const toc = buildMarkdownToc(article.content);
+  if (/^#\s/.test(body)) {
+    // Body carries its own H1 title. Keep it as the lead line; the ToC
+    // goes directly under it so the heading order H1 -> Contents -> body
+    // matches the article view (outline below the title).
+    const nl = body.indexOf('\n');
+    const lead = nl === -1 ? body : body.slice(0, nl);
+    const rest = nl === -1 ? '' : body.slice(nl + 1).replace(/^\s+/, '');
+    const parts = [lead];
+    if (toc) parts.push('', toc);
+    if (rest) parts.push('', rest);
+    return `${parts.join('\n')}\n`;
+  }
+  const parts = [`# ${article.title}`];
+  if (toc) parts.push('', toc);
+  parts.push('', body);
+  return `${parts.join('\n')}\n`;
+}
+
+/**
+ * The Contents block for an exported article: an H2 followed by a nested
+ * list of `[heading](#slug)` links, one per heading the article view's
+ * ToC would show. The slugs come from `extractHeadings`, which matches
+ * the convention GitHub-style renderers use to auto-generate heading
+ * anchors, so the links resolve when the export is viewed on those
+ * renderers (and degrade to plain text elsewhere). Empty string when the
+ * outline doesn't earn a ToC - the same two-heading gate the article
+ * view applies (`headingOutlineVisible`). Pure and unit-tested.
+ */
+export function buildMarkdownToc(content: string): string {
+  const headings = extractHeadings(content);
+  if (!headingOutlineVisible(headings.length)) return '';
+  const lines: string[] = [];
+  renderTocNodes(nestHeadings(headings), 0, lines);
+  return ['## Contents', '', ...lines].join('\n');
+}
+
+function renderTocNodes(
+  nodes: readonly TocNode[],
+  depth: number,
+  lines: string[],
+): void {
+  for (const node of nodes) {
+    lines.push(`${'  '.repeat(depth)}- [${node.text}](#${node.slug})`);
+    renderTocNodes(node.children, depth + 1, lines);
+  }
 }
 
 /** Download one record as `yyyy-mm-dd-<slug>.md`. */
 export function downloadRecordMarkdown(record: WikiRecord): void {
   downloadText(recordExportFilename(record), buildRecordMarkdown(record));
+}
+
+/**
+ * Download the article (title + Contents + body) as `<slug>.md` - the
+ * single-file counterpart to downloadArticleZip. Browser-only.
+ */
+export function downloadArticleMarkdown(article: WikiArticle): void {
+  downloadText(`${articleSlug(article)}.md`, buildArticleMarkdown(article));
 }
 
 /**

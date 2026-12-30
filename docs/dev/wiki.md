@@ -321,6 +321,24 @@ Browser data layer:
   by user edits via Wiki.svelte, by the manual librarian strip on a
   successful run, and by the realtime subscription relaying a
   server-side agent write.
+- `src/lib/wiki-export.ts` - the Markdown/ZIP export surface. Pure
+  builders (unit-tested in `tests/wiki-export.test.ts`):
+  `buildRecordMarkdown` (front matter + verbatim record body),
+  `buildArticleMarkdown` (the one article projection every export
+  path shares: H1 title when the body does not open with one, a
+  `## Contents` block - the same heading outline the article view
+  renders, gated by the same two-heading rule via
+  `buildMarkdownToc` over `extractHeadings` + `nestHeadings`, then
+  the body), `buildArticleZip` (article.md + one file per record
+  under `records/`, collision-suffixed), and `articleSlug`. DOM
+  wrappers (browser-only, untested by the house split):
+  `downloadRecordMarkdown` / `downloadArticleMarkdown` (single-file
+  `<slug>.md` via `downloadText`) and `downloadArticleZip`. The
+  article-view header's Copy-as-Markdown button feeds off
+  `buildArticleMarkdown` through Wiki.svelte's
+  `articleExportMarkdown` derived; the floppy-disk button next to it
+  calls `downloadArticleMarkdown`; the Records header's ZIP button
+  calls `downloadArticleZip`.
 
 Browser tools:
 

@@ -141,6 +141,25 @@ populated Records section shows a Contents box with just the section
 links. A bare article with no headings and none of those sections has
 no Contents box at all.
 
+## Taking an article out as Markdown
+
+Two buttons sit in the article's action bar (the row with **Edit**,
+**Ask agent to update**, and **Delete**):
+
+- **Copy as Markdown** (the two-pages icon) puts the whole article on
+  your clipboard as a single Markdown document: the title, a Contents
+  list linking each heading, then the body. Paste it anywhere Markdown
+  is welcome - another notes app, an email, a code review.
+- **Download as Markdown** (the floppy-disk icon) saves the same
+  document as a file named after the article (for example
+  `sourdough-project.md`).
+
+Both build the document from the article as saved right now, and both
+work offline. The Contents list uses the same heading outline the
+article shows in its own Contents box; short articles with fewer than
+two headings skip the list. The Records section is not included - use
+the Records ZIP export (below) when you want the records too.
+
 ## Copying an article's ID
 
 With an article open, a copy button (two overlapping pages) sits in
@@ -281,7 +300,8 @@ What you can do in the Records section:
 - **Export** - **Export** on a single record downloads it as a
   Markdown file (`yyyy-mm-dd-<slug>.md`). The **download** icon in the
   Records header downloads a ZIP containing the article as
-  `article.md` plus every record under `records/`.
+  `article.md` (title, Contents outline, body) plus every record under
+  `records/`.
 
 ### Attaching files to a record
 
