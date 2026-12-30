@@ -2785,7 +2785,6 @@
                 <label class="recipe-photo-edit-add">
                   <input
                     type="file"
-                    accept="image/*"
                     multiple
                     onchange={onPickPhotos}
                     disabled={photosUploading}
