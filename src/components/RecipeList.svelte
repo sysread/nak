@@ -31,8 +31,10 @@
   import {
     RECIPE_SEARCH_LIMIT,
     SEARCH_DEBOUNCE_MS,
+    backBurnerHintLabel,
     computeListView,
     isSearching as isSearchingFn,
+    mainListHeaderLabel,
     pickFavoriteRecipes,
     pickUpcomingRecipes,
     pickVisibleRecipes,
@@ -132,24 +134,36 @@
     cookbook.selectedTopics = next;
   }
 
-  // Reload the "All recipes" list from page one whenever the sort or
-  // topic filter changes. Both are threaded into the server query, so
-  // a change has to refetch from the top - the loaded window is only a
-  // slice of the cookbook, and re-sorting or re-filtering it in place
-  // would disagree with the server's page boundaries on the next
-  // scroll. This also fires on mount, which is the sidebar's initial
-  // load; concurrent calls are safe (a later result overwrites). A
-  // failure surfaces on cookbook.error.
+  // Reveal (or re-hide) the back-burner set. The store flag is the
+  // single source of truth; the sort/topics $effect below reads it,
+  // so the reload-from-page-one happens through the same concurrent-
+  // safe path as a topic change.
+  function setBackBurnerRevealed(next: boolean): void {
+    cookbook.backBurnerRevealed = next;
+  }
+
+  // Reload the "All recipes" list from page one whenever the sort,
+  // topic filter, or back-burner reveal state changes. All three are
+  // threaded into the server query, so a change has to refetch from
+  // the top - the loaded window is only a slice of the cookbook, and
+  // re-sorting or re-filtering it in place would disagree with the
+  // server's page boundaries on the next scroll. This also fires on
+  // mount, which is the sidebar's initial load; concurrent calls are
+  // safe (a later result overwrites). A failure surfaces on
+  // cookbook.error.
   $effect(() => {
     const _sort = cookbook.sort;
     const _topics = cookbook.selectedTopics;
+    const _revealed = cookbook.backBurnerRevealed;
     void _sort;
     void _topics;
+    void _revealed;
     if (!app.supabase) return;
     void loadRecipes(app.supabase);
   });
 
   const searching = $derived(isSearchingFn(query));
+  const revealed = $derived(cookbook.backBurnerRevealed);
   const visibleRecipes = $derived(
     pickVisibleRecipes({
       searching,
@@ -188,6 +202,8 @@
       // carry the saved set - keep the listing out of the empty state
       // so those buckets still render.
       bucketCount: upcomingRecipes.length + favoriteRecipes.length,
+      revealed: cookbook.backBurnerRevealed,
+      backBurnerCount: cookbook.backBurnerCount,
     })
   );
 
@@ -240,6 +256,20 @@
           <option value="alphabetical">A-Z</option>
         </select>
       </label>
+      <!-- Back-burner reveal chip. Pressed = the main list shows the
+           hidden set (header swaps to "Back burner"); unpressed =
+           the default view. A manual reveal only - search always
+           sees back-burner recipes either way, so the chip hides
+           with the sort picker during a search. -->
+      <button
+        type="button"
+        class={['recipe-back-burner-chip', { pressed: cookbook.backBurnerRevealed }]}
+        aria-pressed={cookbook.backBurnerRevealed}
+        onclick={() => setBackBurnerRevealed(!cookbook.backBurnerRevealed)}
+        title="Reveal recipes on the back burner"
+      >
+        Back burner
+      </button>
     {/if}
   </div>
   <!-- Topic-filter row. Sits below the search input and above the
@@ -270,7 +300,12 @@
     </div>
   {:else if view.kind === 'empty'}
     <p class="subtle recipe-list-empty">
-      {#if view.reason === 'no-recipes-yet'}
+      {#if view.reason === 'back-burner-empty'}
+        Nothing on the back burner.
+      {:else if view.reason === 'back-burner'}
+        {backBurnerHintLabel(cookbook.backBurnerCount)}
+        Press the Back-burner chip to see them.
+      {:else if view.reason === 'no-recipes-yet'}
         No recipes yet. Use the panel to add one.
       {:else}
         No matches.
@@ -358,14 +393,19 @@
         {@render recipeRow(r, { keyPrefix: 'favorite' })}
       {/each}
     {/if}
-    {#if upcomingRecipes.length > 0 || favoriteRecipes.length > 0}
+    {#if revealed || upcomingRecipes.length > 0 || favoriteRecipes.length > 0}
       <!-- Divider header for the main listing. Without it, the main
            list would visually run into whichever section is directly
-           above. Only shown when at least one bucket section is
-           present - otherwise the main list IS the whole listing and
-           a header would just be noise. The flourish lands above this
-           header because at least one prior section is in play. -->
-      <BucketHeader label="All recipes" flourish />
+           above. In the default view it only shows when at least one
+           bucket section is present - otherwise the main list IS the
+           whole listing and a header would just be noise. In the
+           revealed view it renders unconditionally: the header IS
+           the explanation of what the (possibly empty) list under it
+           is, and the common revealed case is zero bucket sections.
+           The label swaps to "Back burner" there. The flourish lands
+           above this header because at least one prior section is in
+           play. -->
+      <BucketHeader label={mainListHeaderLabel(revealed)} flourish />
     {/if}
     {#each visibleRecipes as r (r.id)}
       {@render recipeRow(r)}
@@ -428,6 +468,29 @@
     color: var(--text);
     font: inherit;
     font-size: 0.8rem;
+  }
+  .recipe-back-burner-chip {
+    appearance: none;
+    padding: 0.35rem 0.55rem;
+    background: var(--bg-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    font: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+  }
+  .recipe-back-burner-chip:hover {
+    background: var(--surface);
+  }
+  .recipe-back-burner-chip:focus-visible {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: var(--focus-ring);
+  }
+  .recipe-back-burner-chip.pressed {
+    border-color: var(--accent);
+    color: var(--accent);
   }
   .recipe-list-empty {
     padding: 0.75rem;

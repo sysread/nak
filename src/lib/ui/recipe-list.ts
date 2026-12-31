@@ -180,7 +180,14 @@ export type ListView =
   | { kind: 'scanner-search' }
   | { kind: 'error'; message: string }
   | { kind: 'scanner-loading' }
-  | { kind: 'empty'; reason: 'no-matches' | 'no-recipes-yet' }
+  | {
+      kind: 'empty';
+      reason:
+        | 'no-matches'
+        | 'no-recipes-yet'
+        | 'back-burner'
+        | 'back-burner-empty';
+    }
   | { kind: 'list' };
 
 /**
@@ -214,6 +221,18 @@ export function computeListView(args: {
    * point. Defaults to 0 so existing online callers are unaffected.
    */
   bucketCount?: number;
+  /**
+   * Whether the listing is in the revealed back-burner view. Changes
+   * which empty-state reason an empty main list maps to.
+   */
+  revealed?: boolean;
+  /**
+   * The store's back-burner head count, fetched when the default
+   * page-1 load came back empty. Distinguishes "the cookbook is
+   * empty" from "every recipe is on the back burner" - the latter
+   * must not read as "No recipes yet" over a full cookbook.
+   */
+  backBurnerCount?: number;
 }): ListView {
   if (args.searching && args.searchBusy) return { kind: 'scanner-search' };
   if (args.searching && args.searchError !== null) {
@@ -231,10 +250,42 @@ export function computeListView(args: {
     return { kind: 'scanner-loading' };
   }
   if (args.visibleCount === 0 && (args.bucketCount ?? 0) === 0) {
+    if (args.searching) {
+      return { kind: 'empty', reason: 'no-matches' };
+    }
+    if (args.revealed) {
+      // The revealed view is empty: nothing has been set aside yet.
+      return { kind: 'empty', reason: 'back-burner-empty' };
+    }
+    if ((args.backBurnerCount ?? 0) > 0) {
+      // The default view is empty because every recipe is on the
+      // back burner - the mass-set-aside case.
+      return { kind: 'empty', reason: 'back-burner' };
+    }
     return {
       kind: 'empty',
-      reason: args.searching ? 'no-matches' : 'no-recipes-yet',
+      reason: 'no-recipes-yet',
     };
   }
   return { kind: 'list' };
+}
+
+/**
+ * The main-list section header. The default view's header reads
+ * "All recipes"; the revealed view's header swaps to "Back burner"
+ * so the listing explains itself - the rows under it are the hidden
+ * set.
+ */
+export function mainListHeaderLabel(revealed: boolean): string {
+  return revealed ? 'Back burner' : 'All recipes';
+}
+
+/**
+ * The mass-set-aside hint: the default view is empty, but the
+ * cookbook is not. The count comes from the store's head count.
+ */
+export function backBurnerHintLabel(count: number): string {
+  if (count === 1) return '1 recipe on the back burner.';
+  if (count === 0) return 'No recipes on the back burner.';
+  return `${count} recipes on the back burner.`;
 }

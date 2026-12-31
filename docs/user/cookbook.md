@@ -454,6 +454,33 @@ or neither.
 As with upcoming, the favorite flag is yours and the model does not
 toggle it on its own.
 
+## Back burner
+
+The back burner is a hiding place for recipes you don't want in
+your day-to-day list but don't want to delete - dislike them,
+never cook them, or just not interested right now. Nothing is
+automatic: a recipe only goes to the back burner when YOU put it
+there. An unrated or never-cooked recipe is never demoted on its
+own.
+
+- **To put a recipe on the back burner**: open it in the detail
+  pane and click the archive-box icon in the action bar (right of
+  the thumbs-up). It disappears from the default **All recipes**
+  list immediately.
+- **To get it back**: two ways. Press the **Back burner** chip in
+  the controls row (next to the sort picker) to browse everything
+  you've hidden - the list header reads "Back burner" there - and
+  open the recipe, then click the archive-box icon again. Or just
+  search for it: search always finds back-burner recipes, chip or
+  no chip.
+- **What still works**: a back-burner recipe keeps its rating, its
+  history, and its records. It still appears in **Upcoming** and
+  **Favorites** if you marked it there. The model still sees it, so
+  you can still ask about it.
+- **Not deletion**: hiding is reversible with one click. The only
+  thing a back-burner recipe loses is its place in the default
+  list.
+
 ## Filtering by topic
 
 Below the search box in the Recipes drawer, a **Topics** dropdown

@@ -28,6 +28,7 @@ function makeRecipe(overrides: Partial<Recipe> = {}): Recipe {
     rating: null,
     upcoming: false,
     favorite: false,
+    back_burner: false,
     topics: [],
     created_at: '2026-05-19T12:00:00Z',
     updated_at: '2026-05-19T12:00:00Z',

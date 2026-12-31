@@ -15,9 +15,11 @@ import { UNTAGGED_TOPIC_SENTINEL } from '../src/lib/supabase';
 import {
   RECIPE_SEARCH_LIMIT,
   SEARCH_DEBOUNCE_MS,
+  backBurnerHintLabel,
   computeListView,
   findLoadedRecipe,
   isSearching,
+  mainListHeaderLabel,
   matchesTopicFilter,
   pickFavoriteRecipes,
   pickUpcomingRecipes,
@@ -34,6 +36,7 @@ function makeRecipe(id: string, overrides: Partial<Recipe> = {}): Recipe {
     rating: null,
     upcoming: false,
     favorite: false,
+    back_burner: false,
     topics: [],
     created_at: '2026-05-19T12:00:00Z',
     updated_at: '2026-05-19T12:00:00Z',
@@ -258,6 +261,7 @@ describe('findLoadedRecipe', () => {
       rating: null,
       upcoming: false,
       favorite: false,
+      back_burner: false,
       topics: [],
       created_at: '',
       updated_at: '',
@@ -386,5 +390,63 @@ describe('computeListView', () => {
     expect(
       computeListView(args({ visibleCount: 0, storeCount: 0, bucketCount: 0 }))
     ).toEqual({ kind: 'empty', reason: 'no-recipes-yet' });
+  });
+
+  it('returns empty with back-burner-empty when the revealed view has no rows', () => {
+    // Revealed view, nothing set aside yet: its own line, distinct
+    // from the cold-start "No recipes yet".
+    expect(
+      computeListView(args({ visibleCount: 0, revealed: true }))
+    ).toEqual({ kind: 'empty', reason: 'back-burner-empty' });
+  });
+
+  it('returns empty with back-burner when the default view is empty because everything is hidden', () => {
+    // The mass-set-aside case: "No recipes yet" over a full cookbook
+    // would be a lie. The count payload picks the honest message.
+    expect(
+      computeListView(args({ visibleCount: 0, backBurnerCount: 12 }))
+    ).toEqual({ kind: 'empty', reason: 'back-burner' });
+  });
+
+  it('the back-burner hint requires a nonzero count - a truly empty account still reads no-recipes-yet', () => {
+    expect(
+      computeListView(args({ visibleCount: 0, backBurnerCount: 0 }))
+    ).toEqual({ kind: 'empty', reason: 'no-recipes-yet' });
+  });
+});
+
+describe('mainListHeaderLabel', () => {
+  it('reads "Back burner" in the revealed view', () => {
+    expect(mainListHeaderLabel(true)).toBe('Back burner');
+  });
+
+  it('reads "All recipes" in the default view', () => {
+    expect(mainListHeaderLabel(false)).toBe('All recipes');
+  });
+});
+
+describe('backBurnerHintLabel', () => {
+  it('pluralizes beyond one row', () => {
+    expect(backBurnerHintLabel(0)).toBe('No recipes on the back burner.');
+    expect(backBurnerHintLabel(1)).toBe('1 recipe on the back burner.');
+    expect(backBurnerHintLabel(12)).toBe('12 recipes on the back burner.');
+  });
+});
+
+describe('back-burner rows render verbatim in browse mode', () => {
+  it('pickVisibleRecipes applies no state filter in either view', () => {
+    // The server window is rendered as-is in both the default and
+    // revealed views - a client-side back-burner filter here would
+    // disagree with the server's page boundaries. The state filter
+    // lives in the query (see tests/supabase-cookbook.test.ts).
+    const rows = [makeRecipe('a'), makeRecipe('b', { back_burner: true })];
+    expect(
+      pickVisibleRecipes({
+        searching: false,
+        searchResults: [],
+        storeRecipes: rows,
+        selectedTopics: [],
+      })
+    ).toEqual(rows);
   });
 });

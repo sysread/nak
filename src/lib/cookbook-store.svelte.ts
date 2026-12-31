@@ -99,6 +99,23 @@ interface CookbookState {
    */
   selectedTopics: string[];
   /**
+   * Whether the paginated "All recipes" list is currently showing the
+   * back-burner set (the list pane's Back-burner chip is pressed).
+   * Store-level, not component-local, on purpose: every reload
+   * trigger (realtime relay, re-online, tool completion) re-issues
+   * `loadRecipes` with store state, so a component-local chip would
+   * let any refetch silently kick the user out of the revealed view
+   * mid-gesture.
+   */
+  backBurnerRevealed: boolean;
+  /**
+   * Head count of the user's back-burner recipes, fetched lazily when
+   * the default view's first page comes back empty. Powers the "N
+   * recipes on the back burner" hint that keeps an all-hidden
+   * cookbook from reading as "No recipes yet".
+   */
+  backBurnerCount: number;
+  /**
    * Per-user topic vocabulary + per-topic counts returned by
    * `list_user_recipe_topics`. Drives the TopicsFilter dropdown
    * options and the count each row shows in parens. Refreshed on every
@@ -124,6 +141,8 @@ export const cookbook = $state<CookbookState>({
   error: null,
   photos: {},
   selectedTopics: [],
+  backBurnerRevealed: false,
+  backBurnerCount: 0,
   topicsVocabulary: { topics: [], untagged: 0 },
 });
 
@@ -182,6 +201,7 @@ export async function loadRecipes(supabase: SupabaseService): Promise<void> {
         pageSize: DEFAULT_LIST_PAGE_SIZE,
         sort: cookbook.sort,
         selectedTopics: cookbook.selectedTopics,
+        backBurnerOnly: cookbook.backBurnerRevealed,
       }),
       supabase.listUpcomingRecipes(),
       supabase.listFavoriteRecipes(),
@@ -193,6 +213,21 @@ export async function loadRecipes(supabase: SupabaseService): Promise<void> {
     cookbook.favorites = favorites;
     cookbook.fromCache = false;
     cookbook.error = null;
+    // The default view came back empty: fetch the back-burner head
+    // count so the empty state can tell "all hidden" from "cold
+    // account". Only fetched in this rare case - not on every load.
+    // Best-effort: a failed count leaves 0, and a truly-empty default
+    // view then reads as "No recipes yet" rather than erroring.
+    if (!cookbook.backBurnerRevealed && page.rows.length === 0) {
+      void supabase
+        .countBackBurnerRecipes()
+        .then((n) => {
+          cookbook.backBurnerCount = n;
+        })
+        .catch(() => {
+          cookbook.backBurnerCount = 0;
+        });
+    }
     // Piggy-back a vocabulary refresh so a newly-minted topic from
     // the background worker shows up in the dropdown the next time
     // the list reloads. Best-effort: a failure leaves the prior
@@ -238,6 +273,7 @@ export async function loadMoreRecipes(supabase: SupabaseService): Promise<void> 
       pageSize: DEFAULT_LIST_PAGE_SIZE,
       sort: cookbook.sort,
       selectedTopics: cookbook.selectedTopics,
+      backBurnerOnly: cookbook.backBurnerRevealed,
     });
     cookbook.recipes = [...cookbook.recipes, ...page.rows];
     cookbook.offset += page.rows.length;

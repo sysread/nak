@@ -490,6 +490,26 @@ export function bookmarkAriaLabel(
 }
 
 /**
+ * Hover-title for the back-burner toggle. Server write like the
+ * bookmarks, so the same offline variant explains the greyed-out
+ * button. The inactive title states the consequence - hidden from
+ * the default list, not deleted - because "back burner" alone
+ * could read as archive-or-destroy to a first-time user.
+ */
+export function backBurnerButtonTitle(online: boolean, active: boolean): string {
+  if (!online) return 'Reconnect to change';
+  return active
+    ? 'Return to the All recipes list'
+    : 'Back burner (hidden from the All recipes list; kept and searchable)';
+}
+
+/** Screen-reader label for the back-burner toggle - the click action,
+ *  no offline framing (same rule as bookmarkAriaLabel). */
+export function backBurnerAriaLabel(active: boolean): string {
+  return active ? 'Take off the back burner' : 'Put on the back burner';
+}
+
+/**
  * Hover-title for the edit / delete buttons. Both write to Supabase,
  * so they disable offline - the title explains the greyed-out button
  * instead of letting the click fail on submit.

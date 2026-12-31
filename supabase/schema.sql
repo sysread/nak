@@ -2791,6 +2791,23 @@ alter table public.recipes
 create index if not exists recipes_user_favorite_idx
   on public.recipes (user_id) where favorite;
 
+-- Back burner: an explicit per-recipe hide-from-default-list flag,
+-- set only by the user's manual toggle on the detail pane. Workflow
+-- state like upcoming / favorite: no version row, no updated_at bump
+-- (the embedding-clearing and grocery-invalidation triggers watch
+-- title / cooklang / source only, so a back-burner toggle leaves the
+-- embedding and the grocery links intact). Nothing automatic ever
+-- sets it - no rule reads rating or the cook history, so unrated and
+-- never-cooked recipes can only be demoted by the user's own tap.
+-- Search and the LLM recipe tools read the whole cookbook unchanged;
+-- the flag filters only the default paged browse list, and the
+-- revealed view filters the other direction.
+alter table public.recipes
+  add column if not exists back_burner boolean not null default false;
+
+create index if not exists recipes_user_back_burner_idx
+  on public.recipes (user_id) where back_burner;
+
 alter table public.recipes enable row level security;
 
 drop policy if exists "recipes are self-selectable" on public.recipes;

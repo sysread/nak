@@ -70,6 +70,8 @@
   import {
     MAX_PHOTO_UPLOAD_MB,
     MAX_RECIPE_PHOTOS,
+    backBurnerAriaLabel,
+    backBurnerButtonTitle,
     bookmarkAriaLabel,
     bookmarkButtonTitle,
     editRecipeDraft,
@@ -910,6 +912,26 @@
     if (!r) return;
     try {
       await app.supabase.setRecipeFavorite(activeId, !r.favorite);
+      await refresh();
+    } catch (err) {
+      editError = errMsg(err);
+    }
+  }
+
+  // Toggle the recipe's "back burner" flag - the explicit
+  // hide-from-default-list state. Same setRecipeBackBurner path as
+  // the bookmarks: no version row, no updated_at bump. The pane does
+  // NOT navigate away when the active recipe goes onto the back
+  // burner - the toggle stays active and explains how to get back.
+  // The cookbook store's refresh re-issues whichever list view is
+  // active, so in the revealed view the row leaves (or rejoins) the
+  // revealed list on the next animation frame.
+  async function onToggleBackBurner(): Promise<void> {
+    if (!app.supabase || !activeId) return;
+    const r = activeRecipe;
+    if (!r) return;
+    try {
+      await app.supabase.setRecipeBackBurner(activeId, !r.back_burner);
       await refresh();
     } catch (err) {
       editError = errMsg(err);
@@ -2220,12 +2242,15 @@
                   </svg>
                 </button>
               </div>
-              <!-- Bookmark group: upcoming + favorite. The two flags
-                   that surface as drawer sections (Upcoming /
-                   Favorites at the top of the listing). Active state
-                   = filled glyph + accent border, set per-button on
+              <!-- Bookmark group: upcoming + favorite, plus the
+                   back-burner toggle. The two flags surface as
+                   drawer sections (Upcoming / Favorites at the top
+                   of the listing); back burner hides the recipe
+                   from the default list instead. Active state =
+                   filled glyph + accent border, set per-button on
                    `.cookbook-action-upcoming.active` /
-                   `.cookbook-action-favorite.active`. -->
+                   `.cookbook-action-favorite.active` /
+                   `.cookbook-action-back-burner.active`. -->
               <div class="cookbook-action-group" role="group" aria-label="Bookmark toggles">
                 <button
                   type="button"
@@ -2280,6 +2305,36 @@
                          stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <path d="M7 11v9H4a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3z" />
                       <path d="M7 11l4-7a2 2 0 0 1 4 0v4h5a2 2 0 0 1 2 2.4l-2 7A2 2 0 0 1 18 20H7z" />
+                    </svg>
+                  {/if}
+                </button>
+                <button
+                  type="button"
+                  class={['secondary icon-btn cookbook-action-back-burner', { active: r!.back_burner }]}
+                  onclick={onToggleBackBurner}
+                  disabled={!offlineStatus.online}
+                  title={backBurnerButtonTitle(offlineStatus.online, r!.back_burner)}
+                  aria-label={backBurnerAriaLabel(r!.back_burner)}
+                  aria-pressed={r!.back_burner}
+                >
+                  {#if r!.back_burner}
+                    <!-- Filled archive box: the hidden state reads
+                         loudly at 16px, same rule as the filled
+                         cart / thumbs-up. -->
+                    <svg width="16" height="16" viewBox="0 0 24 24"
+                         fill="currentColor" stroke="currentColor"
+                         stroke-width="1.5" stroke-linecap="round"
+                         stroke-linejoin="round" aria-hidden="true">
+                      <rect x="2" y="4" width="20" height="4" rx="1" />
+                      <path d="M4 8v11a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V8" />
+                      <path d="M10 12h4" fill="none" />
+                    </svg>
+                  {:else}
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="2" y="4" width="20" height="4" rx="1" />
+                      <path d="M4 8v11a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V8" />
+                      <path d="M10 12h4" />
                     </svg>
                   {/if}
                 </button>
@@ -3234,7 +3289,8 @@
      mirrors the danger override above so it wins on specificity
      against the .cookbook-actions :global(button.icon-btn) rule. */
   .cookbook-actions :global(button.icon-btn.cookbook-action-upcoming.active),
-  .cookbook-actions :global(button.icon-btn.cookbook-action-favorite.active) {
+  .cookbook-actions :global(button.icon-btn.cookbook-action-favorite.active),
+  .cookbook-actions :global(button.icon-btn.cookbook-action-back-burner.active) {
     background: var(--accent-weak);
     border-color: var(--accent);
     color: var(--accent);

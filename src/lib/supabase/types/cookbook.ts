@@ -47,6 +47,17 @@ export interface Recipe {
    */
   favorite: boolean;
   /**
+   * Workflow flag - true when the user put the recipe on the back
+   * burner: hidden from the default paged "All recipes" list,
+   * revealed on demand by the list pane's Back-burner chip, and
+   * always findable via search (which never filters on this flag).
+   * Set only by the user's manual detail-pane toggle - nothing
+   * automatic reads rating or cook history to set it. Same non-
+   * versioned, non-`updated_at`-bumping semantics as `upcoming` /
+   * `favorite`.
+   */
+  back_burner: boolean;
+  /**
    * Topic tags written by the server-side recipe-topics agent
    * (supabase/functions/venice/agents/recipe_topics.ts). Empty array
    * means "untagged" -

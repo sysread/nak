@@ -779,6 +779,7 @@ export class SupabaseService {
     pageSize: number;
     sort: 'updated' | 'rating' | 'alphabetical';
     selectedTopics?: readonly string[];
+    backBurnerOnly?: boolean;
   }): Promise<OffsetPage<Recipe>> {
     return cookbookApi.listRecipesPage(this.client, opts);
   }
@@ -845,6 +846,14 @@ export class SupabaseService {
 
   async setRecipeFavorite(id: string, favorite: boolean): Promise<void> {
     return cookbookApi.setRecipeFavorite(this.client, id, favorite);
+  }
+
+  async setRecipeBackBurner(id: string, backBurner: boolean): Promise<void> {
+    return cookbookApi.setRecipeBackBurner(this.client, id, backBurner);
+  }
+
+  async countBackBurnerRecipes(): Promise<number> {
+    return cookbookApi.countBackBurnerRecipes(this.client);
   }
 
   async setRecipeScale(id: string, scale: number): Promise<void> {

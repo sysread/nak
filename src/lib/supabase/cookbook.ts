@@ -61,7 +61,7 @@ const RECIPE_IMAGE_SIGNED_URL_TTL_SECONDS = 60 * 60 * 6;
  * supabase/functions/tests/recipe_tools.test.ts).
  */
 const RECIPE_SELECT =
-  'id, title, source, source_url, cooklang, rating, upcoming, favorite, topics, scale, created_at, updated_at';
+  'id, title, source, source_url, cooklang, rating, upcoming, favorite, back_burner, topics, scale, created_at, updated_at';
 
 /**
  * Flatten `RecipePhotoInput[]` into the parallel arrays the
@@ -143,6 +143,14 @@ export async function listRecipes(
  * filter only worked because the whole cookbook was in memory; a
  * partial page has to be filtered before it's sliced or the page
  * count would be wrong).
+ *
+ * `backBurnerOnly` selects which side of the back-burner flag the
+ * page reads: false (the default view) filters the flag OFF,
+ * true (the revealed view) filters it ON. The filter must stay
+ * server-side for the same pagination-coherence reason as topics -
+ * a client-side state filter over a partial page would drop rows
+ * across the seam. Search (`searchRecipes`) deliberately takes no
+ * such option: back-burner recipes must stay findable there.
  */
 export async function listRecipesPage(
   client: SupabaseClient,
@@ -151,13 +159,15 @@ export async function listRecipesPage(
     pageSize: number;
     sort: 'updated' | 'rating' | 'alphabetical';
     selectedTopics?: readonly string[];
+    backBurnerOnly?: boolean;
   }
 ): Promise<OffsetPage<Recipe>> {
   let q = client
     .from('recipes')
     .select(
       RECIPE_SELECT
-    );
+    )
+    .eq('back_burner', opts.backBurnerOnly === true);
   if (opts.sort === 'rating') {
     q = q
       .order('rating', { ascending: false, nullsFirst: false })
@@ -463,6 +473,43 @@ export async function setRecipeFavorite(
     .update({ favorite })
     .eq('id', id);
   if (error) throw new SupabaseError(error.message);
+}
+
+/**
+ * Toggle the `back_burner` flag. Same non-versioned, non-
+ * `updated_at`-bumping semantics as the bookmark setters - hiding a
+ * recipe from the default list is workflow state, not content, so
+ * no version row is written and the recency sort stays stable.
+ */
+export async function setRecipeBackBurner(
+  client: SupabaseClient,
+  id: string,
+  backBurner: boolean
+): Promise<void> {
+  const { error } = await client
+    .from('recipes')
+    .update({ back_burner: backBurner })
+    .eq('id', id);
+  if (error) throw new SupabaseError(error.message);
+}
+
+/**
+ * Head count of the user's back-burner recipes. Powers the default
+ * list's "N recipes on the back burner" hint when every recipe is
+ * hidden - without it that state is indistinguishable from a cold,
+ * empty account. The count only matters when the default page-1 load
+ * comes back empty, so callers fetch it lazily (see the cookbook
+ * store), not on every load.
+ */
+export async function countBackBurnerRecipes(
+  client: SupabaseClient
+): Promise<number> {
+  const { count, error } = await client
+    .from('recipes')
+    .select('id', { count: 'exact', head: true })
+    .eq('back_burner', true);
+  if (error) throw new SupabaseError(error.message);
+  return count ?? 0;
 }
 
 /**

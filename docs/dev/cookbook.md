@@ -287,13 +287,15 @@ error copy, the photo-draft
     `rating smallint` (null = unrated; check constraint enforces
     1-5), `upcoming boolean not null default false`,
     `favorite boolean not null default false` (both are workflow
-    bookmarks - see "Bookmark flags" below), `created_at`,
-    `updated_at`.
+    bookmarks - see "Bookmark flags" below),
+    `back_burner boolean not null default false` (workflow state -
+    see "Back burner" below), `created_at`, `updated_at`.
   - Indexes: `recipes_user_updated_idx (user_id, updated_at desc)`;
-    partial `recipes_user_upcoming_idx (user_id) where upcoming` and
-    `recipes_user_favorite_idx (user_id) where favorite` to keep the
-    "list upcoming" / "list favorites" paths cheap while most rows
-    aren't bookmarked. `recipes_user_title_unique` - a unique index
+    partial `recipes_user_upcoming_idx (user_id) where upcoming`,
+    `recipes_user_favorite_idx (user_id) where favorite`, and
+    `recipes_user_back_burner_idx (user_id) where back_burner` to
+    keep the "list upcoming" / "list favorites" / "reveal back
+    burner" paths cheap while most rows aren't flagged. `recipes_user_title_unique` - a unique index
     on `(user_id, lower(btrim(title)))`: duplicate titles read as
     bugs (two cards that drift apart as one gets edited), and the
     uniqueness key is what the save op's natural-key
@@ -330,6 +332,30 @@ error copy, the photo-draft
     NOT expose a way to toggle either flag - both are strictly
     user-driven UI affordances, surfaced via the cart and
     thumbs-up icons in `Cookbook.svelte`'s detail action bar.
+  - **Back burner** (`back_burner`): same workflow-state discipline
+    (no version row, no `updated_at` bump) via
+    `SupabaseService.setRecipeBackBurner(id, backBurner)`, set ONLY
+    by the user's manual detail-pane toggle (the archive-box icon).
+    Nothing automatic reads rating or cook history to set it - the
+    UNDECIDED constraint: an unrated or never-cooked recipe can
+    never be demoted by data. The flag removes the recipe from the
+    DEFAULT paged list (`listRecipesPage` adds
+    `.eq('back_burner', false)` server-side when
+    `backBurnerOnly` is false, `.eq('back_burner', true)` for the
+    revealed view - the filter must stay server-side so page
+    boundaries stay coherent) and never from anything else: search
+    (`searchRecipes`, both ILIKE and semantic sides) never filters
+    on the flag, the Upcoming / Favorites bucket fetches don't
+    filter on it (an explicit bookmark outranks the back burner),
+    and the LLM recipe tools see the whole cookbook unchanged. The
+    revealed state lives in the cookbook store
+    (`backBurnerRevealed`) so every refetch trigger (realtime
+    relay, re-online, tool completion) re-issues whichever view is
+    active instead of kicking the user back to the default list.
+    The store also lazily fetches a back-burner head count
+    (`countBackBurnerRecipes`) when the default page-1 load comes
+    back empty, so the list pane's empty state can say "N recipes
+    on the back burner" instead of lying "No recipes yet".
 - `public.recipe_versions` table (see `supabase/schema.sql`):
   - `id uuid`, `recipe_id uuid` (FK to `recipes`, on-delete cascade),
     `user_id uuid`, `title`, `source`, `source_url`, `cooklang`,
@@ -964,7 +990,15 @@ keystrokes; the LLM tool path keeps using `listRecipes`.
   through that feature's `getRecipeCached` read-through, and the
   bookmark / edit / delete controls disable when offline. The
   bookmark flags' deliberate no-bump of `updated_at` is what lets the
-  cache treat a toggle as "no content change".
+  cache treat a toggle as "no content change". The back-burner flag
+  rides the same paths: it enters the mirror through the shared
+  `RECIPE_SELECT` projection (the mirror stores whole Recipe rows),
+  and its own no-bump means a reconcile never rewrites a cached row
+  for the flag alone - a mirrored recipe picks up a back-burner
+  toggle only through the per-recipe read-through the next time it
+  is opened online. The revealed view and the Back-burner chip are
+  server queries and unavailable offline (the whole controls strip
+  hides), matching the sort picker and topic filter.
 - **Topics** (`./topics.md` under "Recipe topics") - a server-side
   curation unit
   (`supabase/functions/venice/agents/recipe_topics.ts`) tags each
@@ -978,8 +1012,32 @@ keystrokes; the LLM tool path keeps using `listRecipes`.
   results. Changing the selection reloads the "All recipes" list
   from page one. Tags are managed by the unit - no manual tagging
   tool exposed to the LLM or the user, by design.
+- **Back burner + Topics** - the Back-burner chip lives in the
+  controls row (next to the sort picker), NOT the topic-filter row
+  below it: it is a view selector, not a filter over the rows. The
+  topic filter and the back-burner state compose: the revealed
+  view's page query carries both the state filter and the topic
+  clause, and the client-side predicate keeps narrowing the
+  buckets and search hits as usual.
 
 ## Gotchas
+
+- **No automatic rule, ever.** The back burner is set only by the
+  user's tap. No code path may read `rating`, `recipe_records`
+  outcomes, or cook counts to set, suggest, or auto-apply the flag
+  - the UNDECIDED constraint (an unrated recipe means "not yet
+  judged", never "worst") holds by construction because no rule
+  reads that data. A future "suggest" affordance is a design
+  decision to make deliberately, not a UX improvement to slip in.
+- **Search never filters on `back_burner`.** The flag removes a
+  recipe from the default paged list and NOTHING else. Drift guard:
+  `tests/supabase-cookbook.test.ts` pins the ILIKE side's
+  filter-free query and that back-burner rows surface in hits. The
+  semantic RPC (`search_recipes_by_embedding`) reads
+  `public.recipes` with no state filter; its return row does not
+  project `back_burner` (irrelevant while search hits render no
+  glyph - adding one requires the RPC's return table to grow the
+  column first).
 
 - **Inline parser, not a dep.** We deliberately skipped
   `@cooklang/cooklang-ts`. The Cooklang spec is small and stable,

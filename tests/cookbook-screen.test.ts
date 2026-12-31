@@ -15,6 +15,8 @@ import {
   MAX_PHOTO_UPLOAD_MB,
   MAX_RECIPE_PHOTOS,
   bookmarkAriaLabel,
+  backBurnerAriaLabel,
+  backBurnerButtonTitle,
   bookmarkButtonTitle,
   createLoadGeneration,
   createUsedMarkSync,
@@ -60,6 +62,7 @@ function makeRecipe(over: Partial<Recipe> = {}): Recipe {
     rating: null,
     upcoming: false,
     favorite: false,
+    back_burner: false,
     topics: [],
     created_at: '2026-06-01T00:00:00Z',
     updated_at: '2026-06-01T00:00:00Z',
@@ -483,6 +486,25 @@ describe('action-bar copy', () => {
     expect(modifyActionTitle(false, 'edit')).toBe('Reconnect to edit');
     expect(modifyActionTitle(true, 'delete')).toBe('Delete recipe');
     expect(modifyActionTitle(false, 'delete')).toBe('Reconnect to delete');
+  });
+
+  it('explains the back-burner toggle and its consequence when active', () => {
+    expect(backBurnerButtonTitle(true, false)).toBe(
+      'Back burner (hidden from the All recipes list; kept and searchable)'
+    );
+    expect(backBurnerButtonTitle(true, true)).toBe(
+      'Return to the All recipes list'
+    );
+  });
+
+  it('degrades the back-burner toggle offline like the bookmarks', () => {
+    expect(backBurnerButtonTitle(false, false)).toBe('Reconnect to change');
+    expect(backBurnerButtonTitle(false, true)).toBe('Reconnect to change');
+  });
+
+  it('keeps the back-burner aria label to the click action', () => {
+    expect(backBurnerAriaLabel(false)).toBe('Put on the back burner');
+    expect(backBurnerAriaLabel(true)).toBe('Take off the back burner');
   });
 });
 

@@ -45,6 +45,7 @@ function recipe(id: string, updated_at: string): Recipe {
     rating: null,
     upcoming: false,
     favorite: true,
+    back_burner: false,
     topics: [],
     created_at: '2026-01-01T00:00:00Z',
     updated_at,
