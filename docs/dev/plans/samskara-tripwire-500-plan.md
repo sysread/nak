@@ -98,4 +98,4 @@ fixtures, librarian excerpt caps) and stay untouched.
    living 400s left), comment audit.
 4. Gate: `mise run check` unpiped, exit 0.
 5. Report: copies updated, self-review findings, gate exit, branch
-   + SHA. No push, no merge.
+   and SHA. No push, no merge.
