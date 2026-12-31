@@ -48,10 +48,17 @@
     "dompurify": "^3.5.3",
     "fflate": "^0.8.4",
     "highlight.js": "^11.13.0",
-    "katex": "^0.16.45",
+    "katex": "^0.19.6",
     "marked": "^18.4.5",
     "marked-katex-extension": "^5.1.13",
     "pdfjs-dist": "^6.5.438",
     "workbox-window": "^7.4.0"
+  },
+  "pnpm": {
+    "peerDependencyRules": {
+      "allowedVersions": {
+        "marked-katex-extension>katex": "^0.19"
+      }
+    }
   }
 }
