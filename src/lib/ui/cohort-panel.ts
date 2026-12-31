@@ -296,6 +296,20 @@ export function buildUserRoundByMessageId(
 }
 
 /**
+ * Index substrate rows by the user message they belong to, for the
+ * inline diagnostic panel's per-message lookup.
+ */
+export function buildSubstrateByUserMessageId(
+  rows: readonly SamskaraSubstrateDiagnosticRow[]
+): Map<string, SamskaraSubstrateDiagnosticRow> {
+  const map = new Map<string, SamskaraSubstrateDiagnosticRow>();
+  for (const r of rows) {
+    map.set(r.userMessageId, r);
+  }
+  return map;
+}
+
+/**
  * Group fires by their persisted user_round. Legacy rows whose
  * backfill didn't produce a value (the column was NULL and the
  * approximate ranking couldn't reach them - shouldn't happen but

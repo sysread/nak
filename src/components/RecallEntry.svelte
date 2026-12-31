@@ -153,9 +153,7 @@
          so the user knows it surfaces a status note, not a live list. -->
     <button
       type="button"
-      class="sources-toggle"
-      class:active={citationsOpen}
-      class:unavailable={citationsUnavailable}
+      class={['sources-toggle', { active: citationsOpen, unavailable: citationsUnavailable }]}
       onclick={() => {
         citationsOpen = !citationsOpen;
       }}

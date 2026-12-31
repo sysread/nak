@@ -373,8 +373,7 @@
              chosen in Settings -> AI); unset = engine default. -->
         <button
           type="button"
-          class="copy-btn read-aloud-btn"
-          class:active={speaking}
+          class={['copy-btn read-aloud-btn', { active: speaking }]}
           {disabled}
           onclick={onReadAloudClick}
           title={readAloudTitle(speaking)}
@@ -429,9 +428,7 @@
            not a working source list. -->
       <button
         type="button"
-        class="copy-btn citations-toggle"
-        class:active={citationsOpen}
-        class:unavailable={citationsUnavailable}
+        class={['copy-btn citations-toggle', { active: citationsOpen, unavailable: citationsUnavailable }]}
         onclick={() => {
           citationsOpen = !citationsOpen;
         }}

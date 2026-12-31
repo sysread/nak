@@ -94,9 +94,7 @@
     {#each rulesStore.results as r (r.id)}
       <div class="row thread-row" data-rule-id-link={r.id}>
         <button
-          class="thread grow"
-          class:active={route.rule === r.id}
-          class:rule-paused={!r.enabled}
+          class={['thread grow', { active: route.rule === r.id, 'rule-paused': !r.enabled }]}
           aria-current={route.rule === r.id ? 'true' : undefined}
           onclick={() => pickRule(r.id)}
           title={r.enabled
@@ -124,7 +122,7 @@
            appears in the empty-query regime. -->
       <div
         class="rules-list-sentinel"
-        use:infiniteScroll={{ onHit: () => app.supabase && loadMoreRules(app.supabase) }}
+        {@attach infiniteScroll({ onHit: () => app.supabase && loadMoreRules(app.supabase) })}
         aria-hidden="true"
       >
         {#if rulesStore.loadingMore}

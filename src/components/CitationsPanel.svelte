@@ -90,8 +90,7 @@
   >
     {#each citations as c (c.index)}
       <li
-        class="citation-row"
-        class:flash={flashTarget?.index === c.index}
+        class={['citation-row', { flash: flashTarget?.index === c.index }]}
         id="cite-{c.index}"
         data-cite={c.index}
       >

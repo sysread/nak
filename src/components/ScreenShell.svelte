@@ -63,11 +63,7 @@
 </script>
 
 <section
-  class="screen-shell"
-  class:surface
-  class:tall
-  class:width-narrow={width === 'narrow'}
-  class:width-reading={width === 'reading'}
+  class={['screen-shell', { surface, tall, 'width-narrow': width === 'narrow', 'width-reading': width === 'reading' }]}
   aria-label={label}
 >
   <div class="screen-shell-body">

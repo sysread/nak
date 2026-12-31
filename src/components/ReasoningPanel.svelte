@@ -84,7 +84,7 @@
 </script>
 
 {#if reasoning.length > 0}
-  <div class="reasoning" class:open>
+  <div class={['reasoning', { open }]}>
     <button
       type="button"
       class="reasoning-header"

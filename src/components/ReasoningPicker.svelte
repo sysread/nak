@@ -75,8 +75,7 @@
     {#each THINKING_LEVELS as level (level)}
       <button
         type="button"
-        class="menu-item menu-item-btn"
-        class:selected={value === level}
+        class={['menu-item menu-item-btn', { selected: value === level }]}
         disabled={level === 'off' && offRejected}
         title={level === 'off' && offRejected
           ? 'This model cannot run without a thinking pass'

@@ -284,8 +284,7 @@
         data-recipe-key={opts?.keyPrefix ? `${opts.keyPrefix}:${r.id}` : r.id}
       >
         <button
-          class="thread grow recipe-list-row"
-          class:active={route.recipe === r.id}
+          class={['thread grow recipe-list-row', { active: route.recipe === r.id }]}
           aria-current={route.recipe === r.id ? 'true' : undefined}
           onclick={() => {
             navigate({ recipe: r.id });
@@ -379,7 +378,7 @@
            against re-entrancy so a fast scroll can't double-fetch. -->
       <div
         class="recipe-list-sentinel"
-        use:infiniteScroll={{ onHit: () => app.supabase && loadMoreRecipes(app.supabase) }}
+        {@attach infiniteScroll({ onHit: () => app.supabase && loadMoreRecipes(app.supabase) })}
         aria-hidden="true"
       >
         {#if cookbook.loadingMore}

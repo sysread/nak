@@ -27,6 +27,7 @@
     SamskaraFireDiagnosticRow,
     SamskaraSubstrateDiagnosticRow,
   } from '$lib/supabase';
+  import { SvelteSet } from 'svelte/reactivity';
   import {
     assimilationStatus,
     clusterFires,
@@ -65,7 +66,7 @@
   // own per-cluster expand set so opening cluster #2 in cohort A
   // doesn't shift cluster #2 in cohort B - they share no key space.
   let raw = $state(false);
-  let expandedClusters = $state<Set<number>>(new Set());
+  const expandedClusters = new SvelteSet<number>();
 
   // Sort once; the sorted list feeds the raw-view each-block, the
   // cluster bucketing, AND the firedAt / wasConfirmed reads off
@@ -78,10 +79,8 @@
   const collapsed = $derived(isCollapsedView(clusters, sortedFires));
 
   function toggleCluster(seq: number): void {
-    const next = new Set(expandedClusters);
-    if (next.has(seq)) next.delete(seq);
-    else next.add(seq);
-    expandedClusters = next;
+    if (expandedClusters.has(seq)) expandedClusters.delete(seq);
+    else expandedClusters.add(seq);
   }
 </script>
 
@@ -160,7 +159,7 @@
   {:else}
     <ul class="fire-list">
       {#each clusters as cluster (cluster.seq)}
-        {@const expanded = expandedClusters.has(cluster.seq)}
+        {const expanded = $derived(expandedClusters.has(cluster.seq))}
         <li class="fire-row">
           {@render fireRow(cluster.representative)}
           {#if cluster.siblings.length > 0}

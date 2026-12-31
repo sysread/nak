@@ -578,7 +578,7 @@
       <!-- Truthiness re-check is TypeScript narrowing only - the
            'detail' surface already implies the open skill resolved. -->
       {#if openSkill}
-        {@const s = openSkill}
+        {const s = $derived(openSkill)}
         <header class="skills-header">
           <h2 class="skills-title">{s.name}</h2>
           <div class="skills-actions">
@@ -624,8 +624,7 @@
             <li>
               <button
                 type="button"
-                class="skills-browse-row"
-                class:active={route.skill === s.id}
+                class={['skills-browse-row', { active: route.skill === s.id }]}
                 aria-current={route.skill === s.id ? 'true' : undefined}
                 onclick={() => pickSkill(s.id)}
               >
@@ -643,7 +642,7 @@
                browse regime. -->
           <div
             class="skills-list-sentinel"
-            use:infiniteScroll={{ onHit: () => app.supabase && loadMoreSkills(app.supabase) }}
+            {@attach infiniteScroll({ onHit: () => app.supabase && loadMoreSkills(app.supabase) })}
             aria-hidden="true"
           >
             {#if skillsStore.loadingMore}

@@ -98,12 +98,11 @@
        pills so one selector can hide the whole column on mobile. -->
   <div class="diag-column" aria-live="polite" aria-atomic="true">
     {#each pills as p (pillKey(p.descriptor.id))}
-      {@const d = p.descriptor}
-      {@const enabled = d.enabled(ctx)}
+      {const d = $derived(p.descriptor)}
+      {const enabled = $derived(d.enabled(ctx))}
       <button
         type="button"
-        class="diag-pill"
-        class:is-disabled={!enabled}
+        class={['diag-pill', { 'is-disabled': !enabled }]}
         style="bottom: {p.bottom};"
         disabled={!enabled}
         title={d.title(ctx)}
@@ -128,8 +127,7 @@
   <div class="composer-diag-anchor">
     <button
       type="button"
-      class="secondary icon-btn composer-diag-trigger"
-      class:open
+      class={['secondary icon-btn composer-diag-trigger', { open }]}
       onclick={() => onToggle?.()}
       title="Diagnostics menu"
       aria-label="Diagnostics menu"
@@ -157,12 +155,11 @@
          closes the wharf (onClose = closeMenus) before navigating. -->
     <div
       id="composer-diag-wharf"
-      class="composer-diag-wharf"
-      class:wharf-open={open}
+      class={['composer-diag-wharf', { 'wharf-open': open }]}
     >
       {#each pills as p (p.descriptor.id)}
-        {@const d = p.descriptor}
-        {@const enabled = d.enabled(ctx)}
+        {const d = $derived(p.descriptor)}
+        {const enabled = $derived(d.enabled(ctx))}
         <button
           type="button"
           class="diag-tile"

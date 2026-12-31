@@ -86,8 +86,7 @@
     {#each documentStore.results as d (d.id)}
       <div class="row thread-row" data-document-id-link={d.id}>
         <button
-          class="thread grow library-row"
-          class:active={route.document_id === d.id}
+          class={['thread grow library-row', { active: route.document_id === d.id }]}
           aria-current={route.document_id === d.id ? 'true' : undefined}
           onclick={() => pickDocument(d.id)}
           title={d.title}
@@ -97,8 +96,7 @@
             <span class="library-row-filename">{d.filename}</span>
             {#if statusLabel(d.extraction_status)}
               <span
-                class="library-status"
-                class:failed={d.extraction_status === 'failed'}
+                class={['library-status', { failed: d.extraction_status === 'failed' }]}
               >{statusLabel(d.extraction_status)}</span>
             {/if}
           </span>
@@ -108,7 +106,7 @@
     {#if documentStore.hasMore}
       <div
         class="library-list-sentinel"
-        use:infiniteScroll={{ onHit: () => app.supabase && loadMoreDocuments(app.supabase) }}
+        {@attach infiniteScroll({ onHit: () => app.supabase && loadMoreDocuments(app.supabase) })}
         aria-hidden="true"
       >
         {#if documentStore.loadingMore}

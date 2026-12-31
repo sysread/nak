@@ -106,7 +106,7 @@
 {#if partitioned.files.length > 0}
   <ul class="msg-attachments" role="list">
     {#each partitioned.files as a (a.id)}
-      <li class="msg-attachment" class:expired={!!a.expired_at}>
+      <li class={['msg-attachment', { expired: !!a.expired_at }]}>
         <svg
           class="msg-attachment-icon"
           viewBox="0 0 24 24"

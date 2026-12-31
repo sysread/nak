@@ -135,7 +135,7 @@
           {/if}
         </p>
       {:else}
-        {@const split = splitPerception(payload.perception)}
+        {const split = $derived(splitPerception(payload.perception))}
         <section class="block">
           <h2 class="block-title">Synthesis</h2>
           <p class="block-blurb subtle">

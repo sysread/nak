@@ -36,6 +36,7 @@
    * - see Chat.svelte).
    */
   import { untrack } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
   import { app } from '$lib/state.svelte';
   import { navigate, route } from '$lib/routing.svelte';
   import { offlineStatus } from '$lib/offline-sync.svelte';
@@ -550,35 +551,37 @@
    * count. Re-fits when the row resizes (the observer watches the row,
    * whose width is pane-driven and unaffected by which chips are
    * hidden) and when the row's expanded state flips (the preview
-   * empties and frees width).
+   * empties and frees width). The record closes over as the factory
+   * argument - attachments have no param slot - and the expansion
+   * state is read inside the attachment body, whose effect re-runs the
+   * attachment (and re-fits) when it flips.
    */
-  function fitTags(node: HTMLElement, _expanded: boolean) {
-    const chips = Array.from(
-      node.querySelectorAll(':scope > .recipe-record-chip:not(.recipe-record-tags-more)')
-    );
-    const more = node.querySelector<HTMLElement>(':scope > .recipe-record-tags-more');
-    const fit = () => {
-      chips.forEach((c) => c.removeAttribute('data-hidden'));
-      if (!more) return;
-      more.removeAttribute('data-hidden');
-      let visible = chips.length;
-      while (node.scrollWidth > node.clientWidth + 1 && visible > 1) {
-        chips[visible - 1]!.setAttribute('data-hidden', '');
-        visible -= 1;
-        more.textContent = `+${chips.length - visible} more`;
-      }
-      if (visible === chips.length) more.setAttribute('data-hidden', '');
-    };
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(node.parentElement ?? node);
-    return {
-      update() {
-        requestAnimationFrame(fit);
-      },
-      destroy() {
-        ro.disconnect();
-      },
+  function fitTags(record: RecipeRecord): Attachment<HTMLElement> {
+    return (node) => {
+      const chips = Array.from(
+        node.querySelectorAll(':scope > .recipe-record-chip:not(.recipe-record-tags-more)')
+      );
+      const more = node.querySelector<HTMLElement>(':scope > .recipe-record-tags-more');
+      const fit = () => {
+        chips.forEach((c) => c.removeAttribute('data-hidden'));
+        if (!more) return;
+        more.removeAttribute('data-hidden');
+        let visible = chips.length;
+        while (node.scrollWidth > node.clientWidth + 1 && visible > 1) {
+          chips[visible - 1]!.setAttribute('data-hidden', '');
+          visible -= 1;
+          more.textContent = `+${chips.length - visible} more`;
+        }
+        if (visible === chips.length) more.setAttribute('data-hidden', '');
+      };
+      fit();
+      const ro = new ResizeObserver(fit);
+      ro.observe(node.parentElement ?? node);
+      // The expansion comparison reads expandedId even when false, so
+      // the attachment re-runs on either direction of the flip; the
+      // rAF defers the re-fit until the new layout settles.
+      if (expandedId === record.id) requestAnimationFrame(fit);
+      return () => ro.disconnect();
     };
   }
 
@@ -869,12 +872,10 @@
 {/if}
 
 {#snippet recordRow(record: RecipeRecord)}
-  {@const label = hitLabel(titleState, record.recipe_id, recipeId)}
-  {@const actions = expandedRowActions(record.recipe_id, recipeId)}
+  {const label = $derived(hitLabel(titleState, record.recipe_id, recipeId))}
+  {const actions = $derived(expandedRowActions(record.recipe_id, recipeId))}
   <li
-    class="recipe-record"
-    class:expanded={expandedId === record.id}
-    class:highlighted={highlightId === record.id}
+    class={['recipe-record', { expanded: expandedId === record.id, highlighted: highlightId === record.id }]}
   >
     <div
       class="recipe-record-row"
@@ -899,7 +900,7 @@
         {expandedId === record.id ? '' : contentPreview(record.content)}
       </span>
       {#if record.tags.length > 0}
-        <span class="recipe-record-tags" use:fitTags={expandedId === record.id}>
+        <span class="recipe-record-tags" {@attach fitTags(record)}>
           {#each record.tags as tag (tag)}
             <span class="recipe-record-chip">{tag}</span>
           {/each}
@@ -910,8 +911,7 @@
       {/if}
       {#if label}
         <span
-          class="recipe-record-recipe subtle"
-          class:is-deleted={label === DELETED_RECIPE_LABEL}
+          class={['recipe-record-recipe subtle', { 'is-deleted': label === DELETED_RECIPE_LABEL }]}
         >{label}</span>
       {/if}
     </div>

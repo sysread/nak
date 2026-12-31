@@ -1419,7 +1419,7 @@
             disabled={librarianBusy}
             rows={4}
             spellcheck="true"
-            placeholder={'e.g. "Delete the article about Kermit protocol; it’s out of scope."'}
+            placeholder='e.g. "Delete the article about Kermit protocol; it’s out of scope."'
           ></textarea>
         </div>
         {#if librarianError}
@@ -1560,7 +1560,7 @@
               bind:value={composeMessage}
               maxlength={MAX_WIKI_CHANGELOG_MESSAGE_CHARS}
               disabled={composeBusy}
-              placeholder={'One line, e.g. "Add Maya, my sister"'}
+              placeholder='One line, e.g. "Add Maya, my sister"'
               autocomplete="off"
               spellcheck="true"
             />
@@ -1599,7 +1599,7 @@
         })}
       </p>
     {:else}
-      {@const a = selectedArticle}
+      {const a = $derived(selectedArticle)}
       {#if editingId === a.id}
         <div class="wiki-edit">
           <div class="form-row">
@@ -1640,7 +1640,7 @@
               bind:value={editMessage}
               maxlength={MAX_WIKI_CHANGELOG_MESSAGE_CHARS}
               disabled={saveState.kind === 'saving'}
-              placeholder={'One line, e.g. "Fix Maya\'s job title"'}
+              placeholder='One line, e.g. "Fix Maya&apos;s job title"'
               autocomplete="off"
               spellcheck="true"
             />
@@ -1691,7 +1691,7 @@
                 disabled={manualBusy || manualAccepting}
                 rows={4}
                 spellcheck="true"
-                placeholder={'e.g. "Add a sentence noting that Maya prefers green tea."'}
+                placeholder='e.g. "Add a sentence noting that Maya prefers green tea."'
               ></textarea>
             </div>
             {#if manualError}
@@ -1833,9 +1833,7 @@
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <article
           bind:this={articleEl}
-          class="wiki-article"
-          class:regen-target={manualTargetId === a.id}
-          class:fading-out={fadingArticleId === a.id}
+          class={['wiki-article', { 'regen-target': manualTargetId === a.id, 'fading-out': fadingArticleId === a.id }]}
           onclick={onArticleClick}
         >
           <header class="wiki-header">
@@ -1843,8 +1841,7 @@
             <div class="wiki-actions">
               <button
                 type="button"
-                class="secondary icon-btn wiki-favorite-btn"
-                class:active={a.favorite}
+                class={['secondary icon-btn wiki-favorite-btn', { active: a.favorite }]}
                 onclick={() => toggleFavorite(a)}
                 disabled={favoriteBusy || !offlineStatus.online}
                 title={favoriteButtonTitle(offlineStatus.online, a.favorite)}
@@ -1988,8 +1985,7 @@
                   rule when both are present.
                 -->
                 <ul
-                  class="wiki-toc-sections"
-                  class:has-divider={outlineVisible}
+                  class={['wiki-toc-sections', { 'has-divider': outlineVisible }]}
                 >
                   {#each sectionTocLinks as link (link.id)}
                     <li><a href={`#${link.id}`}>{link.label}</a></li>
@@ -2083,7 +2079,7 @@
                 type="text"
                 bind:value={deleteMessage}
                 maxlength={MAX_WIKI_CHANGELOG_MESSAGE_CHARS}
-                placeholder={'One line, e.g. "Remove draft duplicate of Maya"'}
+                placeholder='One line, e.g. "Remove draft duplicate of Maya"'
                 autocomplete="off"
                 spellcheck="true"
               />

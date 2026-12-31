@@ -23,6 +23,7 @@
   import Markdown from '../components/Markdown.svelte';
   import Scanner from '../components/Scanner.svelte';
   import { hasDoc, isExternalHref, loadDoc, resolveDocPath } from '$lib/docs';
+  import { SvelteSet } from 'svelte/reactivity';
   import { uniqueSlug } from '$lib/markdown';
   import { route, navigate } from '$lib/routing.svelte';
 
@@ -97,7 +98,7 @@
   $effect(() => {
     void content;
     if (loading || !contentEl) return;
-    const used = new Set<string>();
+    const used = new SvelteSet<string>();
     for (const h of contentEl.querySelectorAll<HTMLElement>(
       '.md h1, .md h2, .md h3, .md h4, .md h5, .md h6',
     )) {

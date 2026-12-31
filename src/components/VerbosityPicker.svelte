@@ -69,8 +69,7 @@
     {#each VERBOSITIES as v (v)}
       <button
         type="button"
-        class="menu-item menu-item-btn"
-        class:selected={value === v}
+        class={['menu-item menu-item-btn', { selected: value === v }]}
         onclick={() => onSelect(v)}
         role="menuitemradio"
         aria-checked={value === v}

@@ -462,7 +462,7 @@
         <div class="form-row">
           <label for="feedback-kind">Kind</label>
           <select id="feedback-kind" bind:value={formKind}>
-            {#each [...FEEDBACK_KINDS] as k}
+            {#each [...FEEDBACK_KINDS] as k (k)}
               <option value={k}>{k}</option>
             {/each}
           </select>
@@ -584,10 +584,10 @@
     {:else if feedbackStore.detail?.found}
       <!-- The 'detail' surface. Truthiness re-check is TypeScript
            narrowing only - this arm already implies found. -->
-      {@const r = feedbackStore.detail.report}
-      {@const replies = feedbackStore.detail.replies}
-      {@const transitions = feedbackStore.detail.transitions}
-      {@const reportSeen = deskSeenMarker(r.created_at, r.desk_seen_at)}
+      {const r = $derived(feedbackStore.detail.report)}
+      {const replies = $derived(feedbackStore.detail.replies)}
+      {const transitions = $derived(feedbackStore.detail.transitions)}
+      {const reportSeen = $derived(deskSeenMarker(r.created_at, r.desk_seen_at))}
       <article class="feedback-card" data-feedback-id={r.id}>
         <div class="feedback-detail-top">
           <!-- Mobile-only (the sidebar covers desktop): the route-driven
@@ -744,7 +744,7 @@
           <p class="subtle">No replies yet.</p>
         {:else}
           {#each replies as reply (reply.id)}
-            {@const seen = deskSeenMarker(reply.created_at, r.desk_seen_at)}
+            {const seen = $derived(deskSeenMarker(reply.created_at, r.desk_seen_at))}
             <div class="feedback-reply" data-reply-id={reply.id}>
               <!-- Stacked labeled meta lines (From / Sent / Read): one
                    fact per line, so a narrow column never wraps a

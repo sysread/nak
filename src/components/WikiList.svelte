@@ -77,8 +77,7 @@
 {#snippet articleRow(id: string, title: string)}
   <div class="row thread-row" data-wiki-id-link={id}>
     <button
-      class="thread grow"
-      class:active={route.wiki_article_id === id}
+      class={['thread grow', { active: route.wiki_article_id === id }]}
       aria-current={route.wiki_article_id === id ? 'true' : undefined}
       onclick={() => pickArticle(id)}
       title={title}
@@ -158,7 +157,7 @@
            forced false during a search (capped, unpaged). -->
       <div
         class="wiki-list-sentinel"
-        use:infiniteScroll={{ onHit: () => app.supabase && loadMoreWiki(app.supabase) }}
+        {@attach infiniteScroll({ onHit: () => app.supabase && loadMoreWiki(app.supabase) })}
         aria-hidden="true"
       >
         {#if wikiStore.loadingMore}

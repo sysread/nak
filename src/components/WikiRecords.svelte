@@ -578,7 +578,7 @@
   {:else}
     <ul class="wiki-records-list">
       {#each visible as record (record.id)}
-        <li class="wiki-record" class:expanded={expandedId === record.id}>
+        <li class={['wiki-record', { expanded: expandedId === record.id }]}>
           <div
             class="wiki-record-row"
             role="button"
@@ -694,8 +694,7 @@
                 {/if}
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <div
-                  class="wiki-record-dropzone"
-                  class:drag-over={dragOver}
+                  class={['wiki-record-dropzone', { 'drag-over': dragOver }]}
                   ondragover={(e) => {
                     e.preventDefault();
                     dragOver = true;
@@ -721,7 +720,7 @@
                 {#if expandedLinks.length > 0}
                   <ul class="wiki-record-link-list">
                     {#each expandedLinks as view (view.id)}
-                      {@const d = describeLink(view)}
+                      {const d = $derived(describeLink(view))}
                       <li class="wiki-record-link">
                         <span class="wiki-record-link-arrow" aria-hidden="true">{d.arrow}</span>
                         <span class="wiki-record-link-label">{d.label}</span>

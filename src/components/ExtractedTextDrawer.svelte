@@ -44,7 +44,7 @@
 </script>
 
 {#if drawer.state.payload}
-  {@const payload = drawer.state.payload}
+  {const payload = $derived(drawer.state.payload)}
   <!--
     Click-outside dismissal. A button role + keyboard handler keeps
     it accessible — Enter/Space on the overlay closes too.

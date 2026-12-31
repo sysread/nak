@@ -1780,8 +1780,7 @@
         {#each GROUPS as g (g.id)}
           <button
             type="button"
-            class="settings-tab"
-            class:active={group === g.id}
+            class={['settings-tab', { active: group === g.id }]}
             onclick={() => (group = g.id)}
           >{g.label}</button>
         {/each}
@@ -2232,15 +2231,12 @@
         </p>
         <div class="prompt-list">
           {#each profilesDraft as p (p.id)}
-            {@const row = profilesLib.profileRowView(p, visibleModels)}
+            {const row = $derived(profilesLib.profileRowView(p, visibleModels))}
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div
-              class="prompt-card"
-              class:drag-over={profileDragOverId === p.id &&
+              class={['prompt-card', { 'drag-over': profileDragOverId === p.id &&
                 profileDragId !== p.id &&
-                profileTouchDragId !== p.id}
-              class:dragging={profileDragId === p.id}
-              class:touch-dragging={profileTouchDragId === p.id}
+                profileTouchDragId !== p.id, dragging: profileDragId === p.id, 'touch-dragging': profileTouchDragId === p.id }]}
               data-profile-id={p.id}
               ondragover={(e) => onProfileDragOver(p.id, e)}
               ondrop={(e) => onProfileDrop(p.id, e)}
@@ -2449,10 +2445,7 @@
           {#each promptsDraft as p (p.id)}
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div
-              class="prompt-card"
-              class:drag-over={dragOverId === p.id && dragId !== p.id && touchDragId !== p.id}
-              class:dragging={dragId === p.id}
-              class:touch-dragging={touchDragId === p.id}
+              class={['prompt-card', { 'drag-over': dragOverId === p.id && dragId !== p.id && touchDragId !== p.id, dragging: dragId === p.id, 'touch-dragging': touchDragId === p.id }]}
               data-prompt-id={p.id}
               ondragover={(e) => onPromptDragOver(p.id, e)}
               ondrop={(e) => onPromptDrop(p.id, e)}
@@ -2687,8 +2680,7 @@
           {#each MODES as m (m)}
             <button
               type="button"
-              class="mode-option"
-              class:selected={colorMode === m}
+              class={['mode-option', { selected: colorMode === m }]}
               onclick={() => onPickMode(m)}
             >
               <strong>{MODE_LABELS[m]}</strong>
@@ -2706,8 +2698,7 @@
           {#each STYLES as st (st)}
             <button
               type="button"
-              class="mode-option"
-              class:selected={uiStyle === st}
+              class={['mode-option', { selected: uiStyle === st }]}
               onclick={() => onPickStyle(st)}
             >
               <strong>{STYLE_LABELS[st]}</strong>
@@ -2723,8 +2714,7 @@
           {#each ACCENTS as a (a)}
             <button
               type="button"
-              class="accent-option"
-              class:selected={accent === a}
+              class={['accent-option', { selected: accent === a }]}
               onclick={() => onPickAccent(a)}
               title={ACCENT_LABELS[a]}
               aria-label={ACCENT_LABELS[a]}
@@ -2808,8 +2798,7 @@
             >
               {#each keyUsageSpendParts(keyUsage.data) as part (part.currency)}
                 <span
-                  class="key-usage-amount"
-                  class:credit={isCreditCurrency(part.currency)}
+                  class={['key-usage-amount', { credit: isCreditCurrency(part.currency) }]}
                   title={spendPillTitle(part.currency)}
                 >
                   {formatAmount(part.amount, part.currency)}
@@ -2877,10 +2866,10 @@
         </div>
         {#if usageError}<p class="error">{usageError}</p>{/if}
         {#if usageData !== null && !usageError}
-          {@const buckets = aggregateUsage(usageData)}
-          {@const maxTokens = buckets.reduce((m, b) => Math.max(m, b.tokens), 0)}
-          {@const totalTokens = buckets.reduce((s, b) => s + b.tokens, 0)}
-          {@const totalsByCurrency = aggregateTotalsByCurrency(buckets)}
+          {const buckets = $derived(aggregateUsage(usageData))}
+          {const maxTokens = $derived(buckets.reduce((m, b) => Math.max(m, b.tokens), 0))}
+          {const totalTokens = $derived(buckets.reduce((s, b) => s + b.tokens, 0))}
+          {const totalsByCurrency = $derived(aggregateTotalsByCurrency(buckets))}
           <!--
             Two independent color channels over the same rows. tokenPop
             drives the bar hue (how token-heavy is this model?); spendPop
@@ -2890,8 +2879,8 @@
             reads differently from an expensive-but-terse one (short bar,
             red-bordered pill).
           -->
-          {@const tokenPop = buckets.map((b) => b.tokens)}
-          {@const spendPop = buckets.map((b) => b.amount)}
+          {const tokenPop = $derived(buckets.map((b) => b.tokens))}
+          {const spendPop = $derived(buckets.map((b) => b.amount))}
           <!--
             Totals strip. Tokens sum unconditionally (a scalar
             regardless of currency); spend totals split into one
@@ -2900,7 +2889,7 @@
             reuse the same .credit muting the per-row pills do —
             the USD total pops, credit totals fade.
           -->
-          {@const rangeDays = daysInPickedRange(usageStart, usageEnd)}
+          {const rangeDays = $derived(daysInPickedRange(usageStart, usageEnd))}
           <p class="subtle usage-totals">
             {#if buckets.length === 0}
               No usage in this range.
@@ -2909,8 +2898,7 @@
               <strong>{buckets.length}</strong>{modelCountNoun(buckets.length)}.
               {#each totalsByCurrency as t (t.currency)}
                 <span
-                  class="usage-pill"
-                  class:credit={isCreditCurrency(t.currency)}
+                  class={['usage-pill', { credit: isCreditCurrency(t.currency) }]}
                   title={spendPillTitle(t.currency)}
                 >{formatAmount(t.amount, t.currency)}</span>
                 <!--
@@ -2925,8 +2913,7 @@
                   meaningless figure.
                 -->
                 <span
-                  class="usage-pill per-day"
-                  class:credit={isCreditCurrency(t.currency)}
+                  class={['usage-pill per-day', { credit: isCreditCurrency(t.currency) }]}
                   title={perDayTitle(rangeDays, t.currency)}
                 >{formatAmountPerDay(t.amount / rangeDays, t.currency)}</span>
               {/each}
@@ -2952,8 +2939,7 @@
                       nothing.
                     -->
                     <span
-                      class="usage-bar"
-                      class:zero={b.tokens === 0}
+                      class={['usage-bar', { zero: b.tokens === 0 }]}
                       style="--usage-pct:{usageBarPercent(b.tokens, maxTokens)}%; --usage-hue:{relativeHue(b.tokens, tokenPop)}"
                     ></span>
                   </span>
@@ -2972,8 +2958,7 @@
                     bars use for tokens.
                   -->
                   <span
-                    class="usage-pill"
-                    class:credit={isCreditCurrency(b.currency)}
+                    class={['usage-pill', { credit: isCreditCurrency(b.currency) }]}
                     role="cell"
                     style="--spend-hue:{relativeHue(b.amount, spendPop)}"
                     title={spendPillTitle(b.currency)}
@@ -3082,7 +3067,7 @@
         {:else}
           <ul class="mcp-list">
               {#each app.mcpIntegrations as integ (integ.id)}
-                <li class="mcp-row" class:deleting={mcpDeletingId === integ.id}>
+                <li class={['mcp-row', { deleting: mcpDeletingId === integ.id }]}>
                   <div class="mcp-row-main">
                     <span class="mcp-label">{integ.label}</span>
                     <code class="mcp-url">{integ.serverUrl}</code>

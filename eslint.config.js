@@ -46,7 +46,12 @@ export default [
     },
     plugins: { svelte: sveltePlugin },
     rules: {
-      ...sveltePlugin.configs.recommended.rules,
+      // eslint-plugin-svelte 3's configs.recommended is a flat-config
+      // ARRAY (multiple config objects, one per svelte processor), so
+      // spreading `.rules` off it reads undefined and silently
+      // disables every svelte rule. Merge the array's rule objects
+      // instead.
+      ...Object.assign({}, ...sveltePlugin.configs.recommended.map((c) => c.rules)),
     },
   },
   {
@@ -70,6 +75,18 @@ export default [
     files: ['src/screens/Cookbook.svelte'],
     rules: {
       'svelte/no-at-html-tags': 'off',
+    },
+  },
+  {
+    // Intents.svelte uses {' '} between the statement lead and the
+    // context clause on purpose: a literal space inside the {#if} block
+    // is a whitespace-only text node, which Svelte's whitespace
+    // trimming strips (the compiler trims even a leading space attached
+    // to the following element's text). The mustache renders a real
+    // text node and survives; the rule can't see that constraint.
+    files: ['src/screens/Intents.svelte'],
+    rules: {
+      'svelte/no-useless-mustaches': 'off',
     },
   },
   {

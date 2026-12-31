@@ -82,13 +82,14 @@ export function computeForkRangeIds(
 export function sharedRowIds(
   messages: ReadonlyArray<{ id: string; thread_id?: string | null }>,
   threadId: string,
-  childForkPointIds: ReadonlySet<string>,
+  childForkPointIds: Iterable<string>,
 ): Set<string> {
+  const forkPoints = childForkPointIds instanceof Set ? childForkPointIds : new Set(childForkPointIds);
   let boundary = -1;
   for (let i = 0; i < messages.length; i++) {
     const tid = messages[i].thread_id;
     const inherited = typeof tid === 'string' && tid !== threadId;
-    if (inherited || childForkPointIds.has(messages[i].id)) boundary = i;
+    if (inherited || forkPoints.has(messages[i].id)) boundary = i;
   }
   return new Set(messages.slice(0, boundary + 1).map((m) => m.id));
 }

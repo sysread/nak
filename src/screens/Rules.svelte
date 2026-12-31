@@ -961,16 +961,16 @@
       <!-- The 'detail' surface. Truthiness re-check is TypeScript
            narrowing only - 'detail' already implies the open rule
            resolved. -->
-      {@const r = openRule}
-      {@const firedLine = lastFiredLine(r)}
-      <article class="rules-card" data-rule-id={r.id} class:rule-paused={!r.enabled}>
+      {const r = $derived(openRule)}
+      {const firedLine = $derived(lastFiredLine(r))}
+      <article class={['rules-card', { 'rule-paused': !r.enabled }]} data-rule-id={r.id}>
         <p class="rules-card-statement">{r.statement}</p>
         <div class="rules-card-meta">
           <span
             class="subtle rules-confidence-chip"
             title={confidenceTooltip(r)}
           >{confidenceChipLabel(r.confidence)}</span>
-          <span class="subtle" class:rule-disabled-chip={!r.enabled && r.status === 'active'}>
+          <span class={['subtle', { 'rule-disabled-chip': !r.enabled && r.status === 'active' }]}>
             {statusChipLabel(r)}
           </span>
           <span class="subtle">last edited by {lastAuthorLabel(r.last_author)}</span>

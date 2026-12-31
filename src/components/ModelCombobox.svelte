@@ -157,7 +157,7 @@
         stroke-width="2.5"
         stroke-linecap="round"
         stroke-linejoin="round"
-        class:flipped={open}
+        class={{ flipped: open }}
       >
         <polyline points="6 9 12 15 18 9" />
       </svg>
@@ -184,16 +184,14 @@
       />
       <ul id="{uid}-list" class="model-combobox-list" role="listbox" aria-label={ariaLabel}>
         {#each filtered as opt, i (opt.id)}
-          {@const m = opt.model}
+          {const m = $derived(opt.model)}
           <!-- Rows are pointer targets only; keyboard selection is driven
                from the search input via aria-activedescendant, so the
                click-without-key-handler a11y rule doesn't apply here. -->
           <!-- svelte-ignore a11y_click_events_have_key_events -->
           <li
             id="{uid}-opt-{i}"
-            class="model-combobox-option"
-            class:highlighted={i === highlight}
-            class:selected={opt.id === value}
+            class={['model-combobox-option', { highlighted: i === highlight, selected: opt.id === value }]}
             role="option"
             aria-selected={opt.id === value}
             onmouseenter={() => (highlight = i)}
@@ -204,7 +202,7 @@
             </span>
             <span class="mco-badges">
               {#if m}
-                {@const privacy = privacyChip(m)}
+                {const privacy = $derived(privacyChip(m))}
                 {#if privacy}
                   <span class="mco-badge" title={privacy.label} aria-hidden="true">{privacy.icon}</span>
                 {/if}

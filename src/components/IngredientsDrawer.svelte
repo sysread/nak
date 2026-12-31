@@ -119,7 +119,7 @@
                to the host's shared tap path. The label is the box's own
                touch target; rows carry no click handlers, so a checkbox
                tap cannot drag the row-highlight interaction along. -->
-          <div class="ing-row" class:selected={row.selected} class:used={cooking && row.used === true}>
+          <div class={['ing-row', { selected: row.selected, used: cooking && row.used === true }]}>
             <div class="ing-main">
               {#if cooking}
                 <label class="ing-check">

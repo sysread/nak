@@ -88,12 +88,10 @@
     aria-label="Recipe rating"
   >
     {#each [1, 2, 3, 4, 5] as n (n)}
-      {@const filled = effective !== null && n <= effective}
+      {const filled = $derived(effective !== null && n <= effective)}
       <button
         type="button"
-        class="rating-star"
-        class:is-filled={filled}
-        class:is-pressed={value === n}
+        class={['rating-star', { 'is-filled': filled, 'is-pressed': value === n }]}
         aria-label={rateStarLabel(n)}
         aria-pressed={value === n}
         title={rateStarLabel(n)}
@@ -134,10 +132,9 @@
     aria-label={ratingAriaLabel(value)}
   >
     {#each [1, 2, 3, 4, 5] as n (n)}
-      {@const filled = effective !== null && n <= effective}
+      {const filled = $derived(effective !== null && n <= effective)}
       <svg
-        class="rating-star is-static"
-        class:is-filled={filled}
+        class={['rating-star is-static', { 'is-filled': filled }]}
         width={size}
         height={size}
         viewBox="0 0 24 24"

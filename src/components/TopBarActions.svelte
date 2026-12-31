@@ -106,7 +106,7 @@
 </script>
 
 {#if actions.length === 1}
-  {@const a = actions[0]}
+  {const a = $derived(actions[0])}
   <button
     class="secondary icon-btn {a.class ?? ''}"
     onclick={() => runAction(a)}

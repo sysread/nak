@@ -1035,9 +1035,9 @@
       <!-- The 'card' surface. The truthiness re-check is TypeScript
            narrowing only - 'card' already implies the selection
            resolved against the results. -->
-      {@const m = selectedMemory}
-      {@const confidenceTag = classifyMemoryConfidence(m.confidence)}
-      {@const actionNotice = memoryActionNotice(actionStatus, m.id)}
+      {const m = $derived(selectedMemory)}
+      {const confidenceTag = $derived(classifyMemoryConfidence(m.confidence))}
+      {const actionNotice = $derived(memoryActionNotice(actionStatus, m.id))}
       <ul class="memory-list">
         <li class="memory-card" data-memory-id={m.id}>
             {#if editingId === m.id}
@@ -1179,8 +1179,7 @@
                   >Edit</button>
                   <button
                     type="button"
-                    class="secondary"
-                    class:is-busy={isActionBusyForRow(actionStatus, m.id, 'reaffirm')}
+                    class={['secondary', { 'is-busy': isActionBusyForRow(actionStatus, m.id, 'reaffirm') }]}
                     onclick={() => reaffirmMemory(m)}
                     disabled={isAnyActionBusyFor(actionStatus, m.id)}
                     aria-busy={isActionBusyForRow(actionStatus, m.id, 'reaffirm') ? 'true' : undefined}
@@ -1188,8 +1187,7 @@
                   >{actionLabel('reaffirm', isActionBusyForRow(actionStatus, m.id, 'reaffirm'))}</button>
                   <button
                     type="button"
-                    class="secondary"
-                    class:is-busy={isActionBusyForRow(actionStatus, m.id, 'doubt')}
+                    class={['secondary', { 'is-busy': isActionBusyForRow(actionStatus, m.id, 'doubt') }]}
                     onclick={() => doubtMemory(m)}
                     disabled={isAnyActionBusyFor(actionStatus, m.id)}
                     aria-busy={isActionBusyForRow(actionStatus, m.id, 'doubt') ? 'true' : undefined}
@@ -1221,8 +1219,7 @@
                     >Cancel</button>
                     <button
                       type="button"
-                      class="danger"
-                      class:is-busy={isActionBusyForRow(actionStatus, m.id, 'delete')}
+                      class={['danger', { 'is-busy': isActionBusyForRow(actionStatus, m.id, 'delete') }]}
                       onclick={confirmDelete}
                       disabled={isAnyActionBusyFor(actionStatus, m.id)}
                       aria-busy={isActionBusyForRow(actionStatus, m.id, 'delete') ? 'true' : undefined}
@@ -1256,7 +1253,7 @@
                         id="relate-kind-{m.id}"
                         bind:value={pickerKind}
                       >
-                        {#each RELATION_KINDS as kind}
+                        {#each RELATION_KINDS as kind (kind)}
                           <option value={kind}>{kind}</option>
                         {/each}
                       </select>
@@ -1332,7 +1329,7 @@
                     aria-expanded={similarOpen}
                     onclick={toggleSimilar}
                   >
-                    <span class="memory-similar-caret" class:is-open={similarOpen}>
+                    <span class={['memory-similar-caret', { 'is-open': similarOpen }]}>
                       &#9656;
                     </span>
                     Similar memories

@@ -101,8 +101,7 @@
            line (the report's framing ask, 2026-12-18). -->
       <div class="row thread-row" data-feedback-id-link={r.id}>
         <button
-          class="thread grow feedback-issue-row"
-          class:active={route.feedback_report_id === r.id}
+          class={['thread grow feedback-issue-row', { active: route.feedback_report_id === r.id }]}
           aria-current={route.feedback_report_id === r.id ? 'true' : undefined}
           onclick={() => pickReport(r.id)}
           title={`${r.title} - filed ${filedDateLabel(r.created_at)}`}

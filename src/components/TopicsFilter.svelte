@@ -139,8 +139,7 @@
 <div class="topics-filter">
   <button
     type="button"
-    class="topics-filter-trigger"
-    class:active={hasActive}
+    class={['topics-filter-trigger', { active: hasActive }]}
     aria-haspopup="listbox"
     aria-expanded={open}
     bind:this={buttonEl}
@@ -163,7 +162,7 @@
         stroke-width="2.5"
         stroke-linecap="round"
         stroke-linejoin="round"
-        class:flipped={open}
+        class={{ flipped: open }}
       >
         <polyline points="6 9 12 15 18 9" />
       </svg>
@@ -188,7 +187,7 @@
             checked={selectedSet.has(opt)}
             onchange={() => toggle(opt)}
           />
-          <span class="topics-filter-row-text" class:untagged={isUntagged(opt)}>
+          <span class={['topics-filter-row-text', { untagged: isUntagged(opt) }]}>
             {optionLabelFor(opt, counts)}
           </span>
         </label>
@@ -210,7 +209,7 @@
   {#if hasActive}
     <div class="topics-filter-pills" role="group" aria-label="Active topic filters">
       {#each selected as t (t)}
-        <span class="topics-filter-pill" class:untagged={isUntagged(t)}>
+        <span class={['topics-filter-pill', { untagged: isUntagged(t) }]}>
           <span class="topics-filter-pill-text">{labelFor(t)}</span>
           <button
             type="button"

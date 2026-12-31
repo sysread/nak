@@ -46,9 +46,7 @@
 
 
 <div
-  class="msg assistant status-card"
-  class:is-error={status.severity === 'error'}
-  class:is-note={status.severity !== 'error'}
+  class={['msg assistant status-card', { 'is-error': status.severity === 'error', 'is-note': status.severity !== 'error' }]}
   role={status.severity === 'error' ? 'alert' : 'note'}
 >
   <div class="cs-row">
@@ -75,8 +73,7 @@
     {#if status.retry}
       <button
         type="button"
-        class="secondary icon-btn status-retry"
-        class:is-error={status.severity === 'error'}
+        class={['secondary icon-btn status-retry', { 'is-error': status.severity === 'error' }]}
         onclick={() => onretry(status.retry)}
         disabled={busy}
         aria-label="Retry"

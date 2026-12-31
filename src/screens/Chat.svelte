@@ -41,6 +41,7 @@
    *     changes — see setProfile().
    */
   import { onMount, onDestroy, tick } from 'svelte';
+  import { SvelteSet, SvelteMap } from 'svelte/reactivity';
   import { createSidebarSearchFocus } from '$lib/ui/sidebar-search-focus';
   import {
     readNavCollapsed,
@@ -267,6 +268,7 @@
     sortsAheadOfCursor,
   } from '$lib/ui/thread-buckets';
   import {
+    buildSubstrateByUserMessageId,
     buildUserRoundByMessageId,
     groupFiresByUserRound,
   } from '$lib/ui/cohort-panel';
@@ -907,7 +909,7 @@
   // user_message_id, not user_round, because the user can edit/delete
   // user messages and the round count would shift but the id wouldn't.
   // Reset on thread switch.
-  let expandedCohortPanels = $state<Set<string>>(new Set());
+  const expandedCohortPanels = new SvelteSet<string>();
 
   // Frontend-only history of context-recall injections, keyed by thread
   // id. Each entry is the payload that was displaced when a fresher one
@@ -924,10 +926,8 @@
   );
 
   function toggleCohortPanel(userMessageId: string): void {
-    const next = new Set(expandedCohortPanels);
-    if (next.has(userMessageId)) next.delete(userMessageId);
-    else next.add(userMessageId);
-    expandedCohortPanels = next;
+    if (expandedCohortPanels.has(userMessageId)) expandedCohortPanels.delete(userMessageId);
+    else expandedCohortPanels.add(userMessageId);
   }
 
   // Anchor the inline cohort panels: message id -> 1-based user round
@@ -942,14 +942,7 @@
     groupFiresByUserRound(cohortFires)
   );
 
-  const substrateByUserMsgId: Map<string, SamskaraSubstrateDiagnosticRow> =
-    $derived.by(() => {
-      const map = new Map<string, SamskaraSubstrateDiagnosticRow>();
-      for (const r of cohortSubstrate) {
-        map.set(r.userMessageId, r);
-      }
-      return map;
-    });
+  const substrateByUserMsgId = $derived(buildSubstrateByUserMessageId(cohortSubstrate));
 
   // Load fires + substrate + cluster map for one thread. Guards
   // against thread switches mid-flight (the user can change rooms
@@ -1104,7 +1097,7 @@
    * re-fetch fresh state before deciding destructive vs edit-fork, so
    * a stale cache can never cause a wrong edit.
    */
-  let childForkPointIds = $state<Set<string>>(new Set());
+  let childForkPointIds = new SvelteSet<string>();
   const sharedRowSet = $derived(
     activeThreadId
       ? sharedRowIds(messages, activeThreadId, childForkPointIds)
@@ -1116,7 +1109,10 @@
     try {
       const ids = await app.supabase.listChildForkPointIds(threadId);
       // The user may have hopped threads during the await.
-      if (activeThreadId === threadId) childForkPointIds = new Set(ids);
+      if (activeThreadId === threadId) {
+        childForkPointIds.clear();
+        for (const id of ids) childForkPointIds.add(id);
+      }
     } catch {
       // Tooltip-only cache: the click paths re-fetch and surface their
       // own errors, so a failed prefetch just leaves the default copy.
@@ -1932,7 +1928,7 @@
   // run it after their rows are committed, the verdict does not exist
   // yet when the turn commits, so an immediate re-fetch would miss it.
   const VERDICT_BACKFILL_DELAY_MS = 20000;
-  const verdictBackfillTimers = new Set<ReturnType<typeof setTimeout>>();
+  const verdictBackfillTimers = new SvelteSet<ReturnType<typeof setTimeout>>();
 
   function scheduleVerdictBackfill(messageId: string, threadId: string): void {
     const timer = setTimeout(() => {
@@ -2108,7 +2104,7 @@
   // before its fetch resolves). Each selectThread call registers its
   // own entry and the entry is deleted when it settles, so the map
   // self-drains.
-  const inflightThreadFetches = new Map<string, Promise<void>>();
+  const inflightThreadFetches = new SvelteMap<string, Promise<void>>();
 
   $effect(() => {
     if (!app.supabase || !activeThreadId) return;
@@ -2250,7 +2246,7 @@
         // below because the fork columns matter even when the row
         // itself is already in the drawer (idempotent Set add).
         if (t.forked_from_thread_id === activeThreadId && t.forked_from_msg_id) {
-          childForkPointIds = new Set(childForkPointIds).add(t.forked_from_msg_id);
+          childForkPointIds.add(t.forked_from_msg_id);
         }
         // The device that created the thread already has it locally
         // (createThread / newThread pushed it); skip the echo.
@@ -2951,7 +2947,7 @@
     messages = [];
     // Reset the shared-region tooltip cache in lockstep with the
     // messages it qualifies; the refresh below repopulates it.
-    childForkPointIds = new Set();
+    childForkPointIds.clear();
     if (id !== null) void refreshChildForkPoints(id);
     // Drop the prior thread's inline diagnostics in lockstep with
     // its messages. loadMessagesForThread re-populates these once
@@ -2959,7 +2955,7 @@
     cohortFires = [];
     cohortSubstrate = [];
     cohortClusterMap = new Map();
-    expandedCohortPanels = new Set();
+    expandedCohortPanels.clear();
     interruptedDraft = null;
     // Clear any pending draft or edit state from the prior thread.
     // The reconnection $effect re-populates from a draft row if the new
@@ -6222,14 +6218,15 @@
     // the cached set only drives tooltips, and a fork minted on
     // another device since the last refresh must not have its history
     // edited out from under it.
-    let freshForkPoints: Set<string>;
+    let freshForkPoints: string[];
     try {
-      freshForkPoints = new Set(await app.supabase.listChildForkPointIds(active.id));
+      freshForkPoints = await app.supabase.listChildForkPointIds(active.id);
     } catch (e) {
       error = { text: e instanceof Error ? e.message : 'Failed to check for forks.' };
       return;
     }
-    childForkPointIds = freshForkPoints;
+    childForkPointIds.clear();
+    for (const id of freshForkPoints) childForkPointIds.add(id);
     if (sharedRowIds(messages, active.id, freshForkPoints).has(userMessageId)) {
       await deleteFromViaFork(active, userMessageId);
       return;
@@ -6320,14 +6317,15 @@
     // (the cached set only drives tooltips). rangeIds[0] is the first
     // REPLACED row - the one right after the anchor - so testing it
     // asks exactly "does the replace range touch shared history".
-    let freshForkPoints: Set<string>;
+    let freshForkPoints: string[];
     try {
-      freshForkPoints = new Set(await app.supabase.listChildForkPointIds(active.id));
+      freshForkPoints = await app.supabase.listChildForkPointIds(active.id);
     } catch (e) {
       error = { text: e instanceof Error ? e.message : 'Failed to check for forks.' };
       return;
     }
-    childForkPointIds = freshForkPoints;
+    childForkPointIds.clear();
+    for (const id of freshForkPoints) childForkPointIds.add(id);
     const shared = sharedRowIds(messages, active.id, freshForkPoints).has(rangeIds[0]);
 
     let targetThreadId = active.id;
@@ -7003,19 +7001,18 @@
   // `enabledByDefault` when a thread is opened, not persisted. Swapping
   // threads resets this to the current defaults — per-thread toggles do
   // not carry across conversations.
-  let activePromptIds = $state<Set<string>>(new Set());
+  const activePromptIds = new SvelteSet<string>();
 
   function resetActivePromptsToDefaults(): void {
-    activePromptIds = new Set(
-      app.systemPrompts.filter((p) => p.enabledByDefault).map((p) => p.id)
-    );
+    activePromptIds.clear();
+    for (const p of app.systemPrompts) {
+      if (p.enabledByDefault) activePromptIds.add(p.id);
+    }
   }
 
   function togglePrompt(id: string): void {
-    const next = new Set(activePromptIds);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    activePromptIds = next;
+    if (activePromptIds.has(id)) activePromptIds.delete(id);
+    else activePromptIds.add(id);
   }
 
   const activePromptCount = $derived(
@@ -7649,10 +7646,7 @@
     cure is to never let the branch swap happen in the first place.
   -->
   <div
-    class="shell"
-    class:drawer-open={drawerOpen}
-    class:logs-open={logsDrawer.state.open}
-    class:shell-behind-modal={route.modal !== null}
+    class={['shell', { 'drawer-open': drawerOpen, 'logs-open': logsDrawer.state.open, 'shell-behind-modal': route.modal !== null }]}
   >
     <!-- Fixed-position connectivity banner; renders only when offline. -->
     <OfflineBanner />
@@ -7666,8 +7660,7 @@
       aria-hidden={!drawerOpen}
     ></div>
     <aside
-      class="sidebar"
-      class:search-focused={sidebarSearchFocused}
+      class={['sidebar', { 'search-focused': sidebarSearchFocused }]}
       onfocusin={sidebarSearchFocus.onFocusIn}
       onfocusout={sidebarSearchFocus.onFocusOut}
     >
@@ -7701,8 +7694,7 @@
             <button
               type="button"
               role="tab"
-              class="thread grow"
-              class:active={drawerTab === 'chats'}
+              class={['thread grow', { active: drawerTab === 'chats' }]}
               aria-selected={drawerTab === 'chats'}
               onclick={() => {
                 navigate({ drawer: null }, { replace: true });
@@ -7719,8 +7711,7 @@
             <button
               type="button"
               role="tab"
-              class="thread grow"
-              class:active={drawerTab === 'groceries'}
+              class={['thread grow', { active: drawerTab === 'groceries' }]}
               aria-selected={drawerTab === 'groceries'}
               onclick={() => onPickGroceriesTab()}
             >Groceries</button>
@@ -7729,8 +7720,7 @@
             <button
               type="button"
               role="tab"
-              class="thread grow"
-              class:active={drawerTab === 'recipes'}
+              class={['thread grow', { active: drawerTab === 'recipes' }]}
               aria-selected={drawerTab === 'recipes'}
               onclick={() => onPickRecipesTab()}
             >Recipes</button>
@@ -7739,8 +7729,7 @@
             <button
               type="button"
               role="tab"
-              class="thread grow"
-              class:active={drawerTab === 'wiki'}
+              class={['thread grow', { active: drawerTab === 'wiki' }]}
               aria-selected={drawerTab === 'wiki'}
               onclick={() => onPickWikiTab()}
             >Wiki</button>
@@ -7749,8 +7738,7 @@
             <button
               type="button"
               role="tab"
-              class="thread grow"
-              class:active={drawerTab === 'library'}
+              class={['thread grow', { active: drawerTab === 'library' }]}
               aria-selected={drawerTab === 'library'}
               onclick={() => onPickLibraryTab()}
             >Library</button>
@@ -7759,8 +7747,7 @@
             <button
               type="button"
               role="tab"
-              class="thread grow"
-              class:active={drawerTab === 'skills'}
+              class={['thread grow', { active: drawerTab === 'skills' }]}
               aria-selected={drawerTab === 'skills'}
               onclick={() => onPickSkillsTab()}
             >Skills</button>
@@ -7769,8 +7756,7 @@
             <button
               type="button"
               role="tab"
-              class="thread grow"
-              class:active={drawerTab === 'artifacts'}
+              class={['thread grow', { active: drawerTab === 'artifacts' }]}
               aria-selected={drawerTab === 'artifacts'}
               onclick={() => onPickArtifactsTab()}
             >Artifacts</button>
@@ -7779,8 +7765,7 @@
             <button
               type="button"
               role="tab"
-              class="thread grow"
-              class:active={drawerTab === 'memories'}
+              class={['thread grow', { active: drawerTab === 'memories' }]}
               aria-selected={drawerTab === 'memories'}
               onclick={() => onPickMemoriesTab()}
             >Memories</button>
@@ -7789,8 +7774,7 @@
             <button
               type="button"
               role="tab"
-              class="thread grow"
-              class:active={drawerTab === 'samskara'}
+              class={['thread grow', { active: drawerTab === 'samskara' }]}
               aria-selected={drawerTab === 'samskara'}
               onclick={() => onPickSamskaraTab()}
               title="Samskara diagnostics - what the model has formed about you, and pipeline health"
@@ -7800,8 +7784,7 @@
             <button
               type="button"
               role="tab"
-              class="thread grow"
-              class:active={drawerTab === 'rules'}
+              class={['thread grow', { active: drawerTab === 'rules' }]}
               aria-selected={drawerTab === 'rules'}
               onclick={() => onPickRulesTab()}
               title="Rules - standing instructions for how Nak treats you, plus diagnostics for the mining-and-judging pipeline"
@@ -7816,8 +7799,7 @@
               <button
                 type="button"
                 role="tab"
-                class="thread grow"
-                class:active={drawerTab === 'feedback'}
+                class={['thread grow', { active: drawerTab === 'feedback' }]}
                 aria-selected={drawerTab === 'feedback'}
                 onclick={() => onPickFeedbackTab()}
                 title="Feedback - the bug/friction/idea queue nak files about its own tools"
@@ -7892,8 +7874,7 @@
         {#snippet threadRow(t: Thread)}
           <div class="row thread-row" data-thread-id={t.id}>
             <button
-              class="thread grow"
-              class:active={t.id === activeThreadId}
+              class={['thread grow', { active: t.id === activeThreadId }]}
               onclick={() => onThreadClick(t.id)}
               ontouchstart={() => startLongPress(t.id)}
               ontouchend={cancelLongPress}
@@ -7975,14 +7956,11 @@
           <!-- Results have no kebab menu (no archive/rename/delete
                while searching) and get greyed when archived. -->
           <div
-            class="row thread-row search-result"
-            class:archived-result={hit.thread.archived}
+            class={['row thread-row search-result', { 'archived-result': hit.thread.archived }]}
             data-thread-id={hit.thread.id}
           >
             <button
-              class="thread grow"
-              class:active={hit.thread.id === activeThreadId}
-              class:focused={idx === focusedResultIdx}
+              class={['thread grow', { active: hit.thread.id === activeThreadId, focused: idx === focusedResultIdx }]}
               onclick={() => openSearchResult(hit.thread)}
               title={hit.thread.title || 'Untitled'}
             >
@@ -8076,7 +8054,7 @@
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none"
                      stroke="currentColor" stroke-width="2" stroke-linecap="round"
                      stroke-linejoin="round" aria-hidden="true"
-                     class="archive-chevron" class:expanded={archiveExpanded}>
+                     class={['archive-chevron', { expanded: archiveExpanded }]}>
                   <polyline points="9 6 15 12 9 18" />
                 </svg>
                 <span class="archive-label">Archive</span>
@@ -8429,14 +8407,14 @@
                a drawer-only management surface - it shares the chats
                top-bar + transcript so the main view stays the conversation
                while the user reviews files in the drawer. -->
-          {@const newBtn = newThreadButtonState(
+          {const newBtn = $derived(newThreadButtonState(
             currentIsEmpty,
             // The digest panel only renders on the chats tab, so on
             // the artifacts tab the button keeps its transcript-view
             // gating even if ?digest=1 is still in the URL.
             route.digest !== null && drawerTab === 'chats'
-          )}
-          {@const actions = [
+          ))}
+          {const actions = $derived([
             {
               id: 'new-thread',
               label: 'New conversation',
@@ -8485,7 +8463,7 @@
               onclick: () => { if (activeThreadId) void navigator.clipboard.writeText(activeThreadId); },
               icon: copyIdIcon,
             },
-          ]}
+          ])}
           <TopBarActions {actions} menuLabel="Chat actions" />
           <div class="title-wrap">
             {#if route.digest && drawerTab === 'chats'}
@@ -8523,7 +8501,7 @@
                button in the chats top-bar. Triggers the Cookbook panel
                to open the edit form for a fresh recipe via the
                $bindable cookbookTriggerNew prop. -->
-          {@const actions = [
+          {const actions = $derived([
             {
               id: 'new-recipe',
               label: 'New recipe',
@@ -8532,7 +8510,7 @@
               onclick: () => (cookbookTriggerNew = true),
               icon: newRecipeIcon,
             },
-          ]}
+          ])}
           <TopBarActions {actions} menuLabel="Recipe actions" />
           <div class="title-wrap">
             <span class="title-btn panel-section-label">Recipes</span>
@@ -8549,7 +8527,7 @@
                Run button is what disables, with a "running in the
                background" spinner. The panel owns the progress strip and
                the result line; these are just the launchers. -->
-          {@const actions = [
+          {const actions = $derived([
             {
               id: 'changelog',
               label: 'Changelog',
@@ -8571,7 +8549,7 @@
               onclick: () => (remTrigger = true),
               icon: remIcon,
             },
-          ]}
+          ])}
           <TopBarActions {actions} menuLabel="Memory actions" />
           <div class="title-wrap">
             <span class="title-btn panel-section-label">Memories</span>
@@ -8596,7 +8574,7 @@
                librarian's open/closed state lives in Wiki.svelte and
                must be touched alongside the route. The strips, runs, and
                summaries all live in Wiki.svelte; these are launchers. -->
-          {@const actions = [
+          {const actions = $derived([
             {
               id: 'changelog',
               label: 'Changelog',
@@ -8626,7 +8604,7 @@
               onclick: () => (wikiLibrarianTrigger = true),
               icon: librarianIcon,
             },
-          ]}
+          ])}
           <TopBarActions {actions} menuLabel="Wiki actions" />
           <div class="title-wrap">
             <span class="title-btn panel-section-label">Wiki</span>
@@ -8642,7 +8620,7 @@
                sidebar row, so it needs no top-bar button. Routes through
                the Samskaras panel via a $bindable trigger because the
                sub-view state lives there. -->
-          {@const actions = [
+          {const actions = $derived([
             {
               id: 'overview',
               label: 'Overview',
@@ -8650,7 +8628,7 @@
               onclick: () => (samskaraOverviewTrigger = true),
               icon: overviewIcon,
             },
-          ]}
+          ])}
           <TopBarActions {actions} menuLabel="Samskara actions" />
           <div class="title-wrap">
             <span class="title-btn panel-section-label">Samskara</span>
@@ -8662,7 +8640,7 @@
                or long-open detail was a dead end short of editing the
                URL. No-op when nothing is open, mirroring the Library
                upload button's always-rendered shape. -->
-          {@const actions = [
+          {const actions = $derived([
             {
               id: 'all-skills',
               label: 'All skills',
@@ -8671,7 +8649,7 @@
               onclick: () => navigate({ skill: null }),
               icon: allSkillsIcon,
             },
-          ]}
+          ])}
           <TopBarActions {actions} menuLabel="Skills actions" />
           <div class="title-wrap">
             <span class="title-btn panel-section-label">Skills</span>
@@ -8687,7 +8665,7 @@
                old single "All rules" back arrow folded into
                Diagnostics/Changelog (both clear route.rule in their
                effects). -->
-          {@const actions = [
+          {const actions = $derived([
             {
               id: 'rules-diagnostics',
               label: 'Diagnostics',
@@ -8709,7 +8687,7 @@
               onclick: () => (rulesCreateTrigger = true),
               icon: feedbackFileIcon,
             },
-          ]}
+          ])}
           <TopBarActions {actions} menuLabel="Rules actions" />
           <div class="title-wrap">
             <span class="title-btn panel-section-label">Rules</span>
@@ -8720,7 +8698,7 @@
                (handleFeedbackLogEvent); this manual refresh stays as
                the fallback for a missed event. File report: flips
                the $bindable trigger the Feedback panel watches. -->
-          {@const actions = [
+          {const actions = $derived([
             {
               id: 'refresh-reports',
               label: 'Refresh',
@@ -8740,7 +8718,7 @@
               onclick: () => (feedbackFileTrigger = true),
               icon: feedbackFileIcon,
             },
-          ]}
+          ])}
           <TopBarActions {actions} menuLabel="Feedback actions" />
           <div class="title-wrap">
             <span class="title-btn panel-section-label">Feedback</span>
@@ -8751,7 +8729,7 @@
                Opening a document hides it, so this button clears the
                selection to bring the form back - without it the user has
                no way to upload a second document after opening one. -->
-          {@const actions = [
+          {const actions = $derived([
             {
               id: 'upload-document',
               label: 'Upload document',
@@ -8760,7 +8738,7 @@
               onclick: () => navigate({ document_id: null }),
               icon: uploadDocumentIcon,
             },
-          ]}
+          ])}
           <TopBarActions {actions} menuLabel="Library actions" />
           <div class="title-wrap">
             <span class="title-btn panel-section-label">Library</span>
@@ -8928,12 +8906,10 @@
                    Merged fields (content / citations / usage / second
                    thoughts / the call list) are precomputed on the block;
                    the template only ORs the per-round set memberships. -->
-              {@const lastRound = block.rounds[block.rounds.length - 1]}
-              {@const anyRegenTarget = block.rounds.some((r) => pendingDeleteSet.has(r.assistant.id) || hoverRegenerateSet.has(r.assistant.id))}
+              {const lastRound = $derived(block.rounds[block.rounds.length - 1])}
+              {const anyRegenTarget = $derived(block.rounds.some((r) => pendingDeleteSet.has(r.assistant.id) || hoverRegenerateSet.has(r.assistant.id)))}
               <div
-                class="msg assistant"
-                class:regen-target={anyRegenTarget}
-                class:fading-out={fadeOutDelays[lastRound.assistant.id] !== undefined}
+                class={['msg assistant', { 'regen-target': anyRegenTarget, 'fading-out': fadeOutDelays[lastRound.assistant.id] !== undefined }]}
                 style:animation-delay={`${fadeOutDelays[lastRound.assistant.id] ?? 0}ms`}
               >
                 <AssistantBody
@@ -9014,9 +8990,10 @@
               </div>
             {:else if block.message.role === 'assistant'}
               <div
-                class="msg assistant"
-                class:regen-target={pendingDeleteSet.has(block.message.id) || hoverRegenerateSet.has(block.message.id)}
-                class:fading-out={fadeOutDelays[block.message.id] !== undefined}
+                class={['msg assistant', {
+                  'regen-target': pendingDeleteSet.has(block.message.id) || hoverRegenerateSet.has(block.message.id),
+                  'fading-out': fadeOutDelays[block.message.id] !== undefined,
+                }]}
                 style:animation-delay={`${fadeOutDelays[block.message.id] ?? 0}ms`}
               >
                 <AssistantBody
@@ -9044,7 +9021,7 @@
                   onForkPreviewLeave={clearRegeneratePreview}
                 />
               </div>
-              {@const clarityVerdict = coerceClarity(block.message.clarity)}
+              {const clarityVerdict = $derived(coerceClarity(block.message.clarity))}
               {#if clarityVerdict}
                 <!-- B8 clarity notice: its OWN card between the original
                      reply and the rewrite below it (Jeff's QA correction -
@@ -9056,28 +9033,29 @@
                 </div>
               {/if}
             {:else}
-              {@const isUser = block.message.role === 'user'}
-              {@const userRound = isUser
+              {const isUser = $derived(block.message.role === 'user')}
+              {const userRound = $derived(isUser
                 ? userRoundByMessageId.get(block.message.id) ?? null
-                : null}
-              {@const firesForRound =
-                userRound !== null ? firesByUserRound.get(userRound) ?? null : null}
-              {@const substrateForMsg = isUser
+                : null)}
+              {const firesForRound =
+                $derived(userRound !== null ? firesByUserRound.get(userRound) ?? null : null)}
+              {const substrateForMsg = $derived(isUser
                 ? substrateByUserMsgId.get(block.message.id) ?? null
-                : null}
-              {@const hasInlineCohort =
-                (firesForRound !== null && firesForRound.length > 0) ||
-                substrateForMsg !== null}
-              {@const cohortExpanded = isUser
+                : null)}
+              {const hasInlineCohort =
+                $derived((firesForRound !== null && firesForRound.length > 0) ||
+                substrateForMsg !== null)}
+              {const cohortExpanded = $derived(isUser
                 ? expandedCohortPanels.has(block.message.id)
-                : false}
-              {@const userStamp = isUser
+                : false)}
+              {const userStamp = $derived(isUser
                 ? formatMessageStamp(block.message.created_at, app.displayTimezone)
-                : null}
+                : null)}
               <div
-                class="msg {block.message.role}"
-                class:regen-target={pendingDeleteSet.has(block.message.id) || hoverRegenerateSet.has(block.message.id)}
-                class:fading-out={fadeOutDelays[block.message.id] !== undefined}
+                class={[`msg ${block.message.role}`, {
+                  'regen-target': pendingDeleteSet.has(block.message.id) || hoverRegenerateSet.has(block.message.id),
+                  'fading-out': fadeOutDelays[block.message.id] !== undefined,
+                }]}
                 style:animation-delay={`${fadeOutDelays[block.message.id] ?? 0}ms`}
               >
                 <Markdown content={block.message.content} />
@@ -9303,8 +9281,7 @@
                nodes out. -->
           {#each activeSlot?.slopNotices ?? [] as notice (notice.id)}
             <div
-              class="msg assistant msg-slop-notice"
-              class:crt-off={notice.dying}
+              class={['msg assistant msg-slop-notice', { 'crt-off': notice.dying }]}
               role="note"
             >
               <div class="msg-slop-notice-headline">{slopNoticeCopy(notice.guard).headline}</div>
@@ -9400,7 +9377,7 @@
                   transition:fade={{ duration: 240 }}
                 >
                   {#each subconsciousRows as row (row.op)}
-                    <div class="subconscious-status" class:done={row.status === 'done'}>
+                    <div class={['subconscious-status', { done: row.status === 'done' }]}>
                       {#if row.status === 'done'}
                         <!-- Feather "check". Decorative - the row's label
                              text carries the meaning for screen readers, so
@@ -9514,7 +9491,7 @@
             <div class="queued-stack" role="group" aria-label="Queued messages">
               <div class="queued-heading">{queuedHeadline(activeSlot.queued.length)}</div>
               {#each activeSlot.queued as entry (entry.id)}
-                {@const attachmentNote = queuedAttachmentSummary(entry)}
+                {const attachmentNote = $derived(queuedAttachmentSummary(entry))}
                 <div class="msg user queued">
                   <div class="queued-body">
                     {#if entry.text}<div class="queued-text">{entry.text}</div>{/if}
@@ -9634,8 +9611,7 @@
       {/if}
       <div class="composer">
         <div
-          class="composer-shell"
-          class:dragging={isDragging}
+          class={['composer-shell', { dragging: isDragging }]}
           ondragenter={onComposerDragEnter}
           ondragover={onComposerDragOver}
           ondragleave={onComposerDragLeave}
@@ -9656,11 +9632,9 @@
           {#if pendingAttachments.length > 0}
             <div class="composer-attachments" role="list">
               {#each pendingAttachments as a (a.id)}
-                {@const status = chipStatus(a)}
+                {const status = $derived(chipStatus(a))}
                 <div
-                  class="composer-attachment-chip"
-                  class:pending={a.pending}
-                  class:errored={!!a.error}
+                  class={['composer-attachment-chip', { pending: a.pending, errored: !!a.error }]}
                   role="listitem"
                   title={a.error ??
                     (status.kind === 'compressed' || status.kind === 'rendering'
@@ -9734,8 +9708,7 @@
                spell-check there. -->
           <textarea
             name="composer"
-            class="composer-textarea"
-            class:is-collapsed={composerIsMobile && !composerFocused}
+            class={['composer-textarea', { 'is-collapsed': composerIsMobile && !composerFocused }]}
             spellcheck={composerIsMobile ? false : undefined}
             bind:value={composer}
             bind:this={composerEl}
@@ -9775,8 +9748,7 @@
                  the pickers on a narrow viewport. -->
             <button
               type="button"
-              class="secondary icon-btn composer-wharf-trigger"
-              class:open={composerWharfOpen}
+              class={['secondary icon-btn composer-wharf-trigger', { open: composerWharfOpen }]}
               onclick={() => {
                 // Close any other open menu before toggling - the diag
                 // wharf now opens above its trigger right next to this
@@ -9824,7 +9796,7 @@
               onClose={closeMenus}
             />
 
-            <div class="composer-bar-left" id="composer-wharf" class:wharf-open={composerWharfOpen}>
+            <div class={['composer-bar-left', { 'wharf-open': composerWharfOpen }]} id="composer-wharf">
               <!-- File picker: opens a native file chooser; selected
                    files become pendingAttachments chips above the
                    textarea. Paste (on the textarea) and drag-drop
@@ -9832,8 +9804,7 @@
                    points into the same add pipeline. -->
               <button
                 type="button"
-                class="secondary icon-btn"
-                class:active={pendingAttachments.length > 0}
+                class={['secondary icon-btn', { active: pendingAttachments.length > 0 }]}
                 onclick={() => {
                   composerWharfOpen = false;
                   void onFilePicker();
@@ -9859,8 +9830,7 @@
                    every future send in this conversation. -->
               <button
                 type="button"
-                class="secondary icon-btn"
-                class:active={activePromptCount > 0}
+                class={['secondary icon-btn', { active: activePromptCount > 0 }]}
                 onclick={() => {
                   const next = !promptsMenuOpen;
                   closeMenus();
@@ -10010,8 +9980,7 @@
                  count badge is what marks the difference. -->
             <div class="composer-bar-send">
             <button
-              class="send-btn"
-              class:is-stopping={sendButton.mode !== 'send'}
+              class={['send-btn', { 'is-stopping': sendButton.mode !== 'send' }]}
               onclick={
                 sendButton.mode === 'send' ? () => void send() : stopStreaming
               }
@@ -10089,8 +10058,7 @@
                 {#each app.modelProfiles as p (p.id)}
                   <button
                     type="button"
-                    class="menu-item menu-item-btn"
-                    class:selected={currentProfile.id === p.id}
+                    class={['menu-item menu-item-btn', { selected: currentProfile.id === p.id }]}
                     onclick={() => {
                       void setProfile(p.id);
                       modelMenuOpen = false;

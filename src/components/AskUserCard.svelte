@@ -105,10 +105,7 @@
 </script>
 
 <div
-  class="ask-user-card"
-  class:pending={mode === 'pending'}
-  class:answered={mode === 'answered'}
-  class:abandoned={mode === 'abandoned'}
+  class={['ask-user-card', { pending: mode === 'pending', answered: mode === 'answered', abandoned: mode === 'abandoned' }]}
 >
   <div class="ask-user-question">{question}</div>
 
@@ -127,8 +124,7 @@
       {/each}
       <button
         type="button"
-        class="ask-user-option ask-user-option-other"
-        class:active={otherActive}
+        class={['ask-user-option ask-user-option-other', { active: otherActive }]}
         disabled={busy}
         onclick={activateOther}
       >

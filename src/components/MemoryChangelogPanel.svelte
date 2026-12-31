@@ -132,9 +132,10 @@
   {:else}
     <ul class="memory-changelog-list">
       {#each entries as entry (entry.id)}
-        <!-- Hoisted here because {@const} must be an immediate child of
-             the block, not of arbitrary markup inside it. -->
-        {@const delta = memorySizeDelta(entry)}
+        <!-- Hoisted to the block's immediate-child level because a
+             declaration tag must sit there, not inside arbitrary
+             markup. -->
+        {const delta = $derived(memorySizeDelta(entry))}
         <!-- kind- class rides the row as well as the chip so the terminal
              style's left bar (styles.css component deltas) can take the
              action color without reaching into the row's children. -->
@@ -162,10 +163,7 @@
             {/if}
             {#if delta}
               <span
-                class="memory-changelog-size"
-                class:grew={delta.chars > 0}
-                class:shrank={delta.chars < 0}
-                class:significant={delta.significant}
+                class={['memory-changelog-size', { grew: delta.chars > 0, shrank: delta.chars < 0, significant: delta.significant }]}
                 title="Memory body {delta.chars > 0
                   ? 'grew'
                   : 'shrank'} by {Math.abs(delta.chars).toLocaleString()} characters"

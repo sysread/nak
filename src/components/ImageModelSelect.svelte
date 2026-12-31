@@ -148,7 +148,7 @@
         stroke-width="2.5"
         stroke-linecap="round"
         stroke-linejoin="round"
-        class:flipped={open}
+        class={{ flipped: open }}
       >
         <polyline points="6 9 12 15 18 9" />
       </svg>
@@ -174,9 +174,7 @@
           <!-- svelte-ignore a11y_click_events_have_key_events -->
           <li
             id="{uid}-opt-{i}"
-            class="image-select-option"
-            class:highlighted={i === highlight}
-            class:selected={opt.id === value}
+            class={['image-select-option', { highlighted: i === highlight, selected: opt.id === value }]}
             role="option"
             aria-selected={opt.id === value}
             onmouseenter={() => (highlight = i)}

@@ -303,7 +303,7 @@
     {#each splitBrowseRows(rows) as group (group.key)}
       <BucketHeader label={group.label} flourish={group.key === 'ingredients'} />
       {#each group.items as item (item.id)}
-      <div class="grocery-browse-row" class:on-list={item.on_list}>
+      <div class={['grocery-browse-row', { 'on-list': item.on_list }]}>
         <label class="grocery-check-label">
           <!-- Checked = on the current shopping list. The sidebar's
                single verb: checking revives the product, unchecking
@@ -359,7 +359,7 @@
            guard makes a fast scroll safe. -->
       <div
         class="grocery-browse-sentinel"
-        use:infiniteScroll={{ onHit: () => void loadNextPage() }}
+        {@attach infiniteScroll({ onHit: () => void loadNextPage() })}
         aria-hidden="true"
       >
         {#if loadingMore}

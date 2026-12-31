@@ -349,6 +349,7 @@ export default defineConfig({
       ['tests/context-ring.test.ts', 'jsdom'],
       ['tests/holder-id.test.ts', 'jsdom'],
       ['tests/ingredients-drawer.test.ts', 'jsdom'],
+      ['tests/infinite-scroll-attachment.test.ts', 'jsdom'],
       ['tests/markdown.test.ts', 'jsdom'],
       ['tests/reasoning-picker.test.ts', 'jsdom'],
       ['tests/routing.test.ts', 'jsdom'],

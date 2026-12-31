@@ -131,14 +131,10 @@
     </p>
   {:else}
     {#each memoriesStore.results as m (m.id)}
-      {@const tag = classifyMemoryConfidence(m.confidence)}
+      {const tag = $derived(classifyMemoryConfidence(m.confidence))}
       <div class="row thread-row" data-memory-id-link={m.id}>
         <button
-          class="thread grow"
-          class:active={route.memory === m.id}
-          class:mem-corroborated={tag === 'corroborated'}
-          class:mem-hedged={tag === 'hedged'}
-          class:mem-shaky={tag === 'shaky'}
+          class={['thread grow', { active: route.memory === m.id, 'mem-corroborated': tag === 'corroborated', 'mem-hedged': tag === 'hedged', 'mem-shaky': tag === 'shaky' }]}
           aria-current={route.memory === m.id ? 'true' : undefined}
           onclick={() => pickMemory(m.id)}
           title={tag ? `${m.label} (${tag})` : m.label}
@@ -153,7 +149,7 @@
            appears in the empty-query regime. -->
       <div
         class="memory-list-sentinel"
-        use:infiniteScroll={{ onHit: () => app.supabase && loadMoreMemories(app.supabase) }}
+        {@attach infiniteScroll({ onHit: () => app.supabase && loadMoreMemories(app.supabase) })}
         aria-hidden="true"
       >
         {#if memoriesStore.loadingMore}

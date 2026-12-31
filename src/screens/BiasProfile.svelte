@@ -455,9 +455,7 @@
                        gate-anchored scale, the fixed no-evidence
                        nub) lives in barWidthPct + chartScale. -->
                   <span
-                    class="bias-chart-bar"
-                    class:elided={row.tier === 'elided'}
-                    class:no-evidence={!hasEvidence(observationCounts, row.bias)}
+                    class={['bias-chart-bar', { elided: row.tier === 'elided', 'no-evidence': !hasEvidence(observationCounts, row.bias) }]}
                     style="--bias-pct:{barWidthPct(row.ciLower, hasEvidence(observationCounts, row.bias), scale)}%; --bias-hue:{biasHue(row.ciLower)}"
                   ></span>
                 </span>

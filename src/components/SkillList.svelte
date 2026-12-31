@@ -97,8 +97,7 @@
     {#each skillsStore.results as s (s.id)}
       <div class="row thread-row" data-skill-id-link={s.id}>
         <button
-          class="thread grow skill-row"
-          class:active={route.skill === s.id}
+          class={['thread grow skill-row', { active: route.skill === s.id }]}
           aria-current={route.skill === s.id ? 'true' : undefined}
           onclick={() => pickSkill(s.id)}
           title={s.name}
@@ -116,7 +115,7 @@
            only appears in the empty-query regime. -->
       <div
         class="skill-list-sentinel"
-        use:infiniteScroll={{ onHit: () => app.supabase && loadMoreSkills(app.supabase) }}
+        {@attach infiniteScroll({ onHit: () => app.supabase && loadMoreSkills(app.supabase) })}
         aria-hidden="true"
       >
         {#if skillsStore.loadingMore}

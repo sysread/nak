@@ -28,6 +28,7 @@
    * session refreshes the detail automatically.
    */
   import { flushSync } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import { app } from '$lib/state.svelte';
   import { route, navigate } from '$lib/routing.svelte';
   import {
@@ -1341,7 +1342,7 @@
   // (Promise.allSettled) before probing, so a single tap in flight
   // when the batch starts lands its product and the batch revives it
   // instead of duplicating.
-  const bridgeWriteSettles = new Set<Promise<unknown>>();
+  const bridgeWriteSettles = new SvelteSet<Promise<unknown>>();
 
   async function loadRecipeGroceryItems(): Promise<void> {
     const id = activeId;
@@ -1377,17 +1378,17 @@
     // recipe B's.
     recipeGroceryItems = [];
     pendingNames = new Set();
-    classifyingNames = new Set();
+    classifyingNames.clear();
     void loadRecipeGroceryItems();
     return onGroceryChange(() => void loadRecipeGroceryItems());
   });
 
   // Normalized ingredient names whose section classification is in
   // flight - their checkboxes render as spinners (see the sync
-  // effect + .cook-buy-busy). Reassigned (never mutated) so the
-  // effect reacts. Keyed by name, not product id, because the
+  // effect + .cook-buy-busy). A SvelteSet so adds and deletes
+  // retrigger the effect. Keyed by name, not product id, because the
   // spinner targets DOM inputs which only know their data-ing name.
-  let classifyingNames = $state<ReadonlySet<string>>(new Set());
+  const classifyingNames = new SvelteSet<string>();
 
   /**
    * Background-classify freshly created recipe products - ONE call
@@ -1403,14 +1404,12 @@
     const supabase = app.supabase;
     if (!supabase || products.length === 0) return;
     const keys = products.map((p) => normalizeGroceryName(p.name));
-    classifyingNames = new Set([...classifyingNames, ...keys]);
+    for (const k of keys) classifyingNames.add(k);
     void autoFileProducts(supabase, products, {
       title: recipe.title,
       cooklang: recipe.cooklang,
     }).then((filed) => {
-      const next = new Set(classifyingNames);
-      for (const k of keys) next.delete(k);
-      classifyingNames = next;
+      for (const k of keys) classifyingNames.delete(k);
       if (filed) emitGroceryChange();
     });
   }
@@ -2050,14 +2049,12 @@
     node.addEventListener('touchmove', onMove, { passive: false });
     node.addEventListener('touchend', onEnd, { passive: false });
     node.addEventListener('touchcancel', onCancel);
-    return {
-      destroy() {
-        clearMentionPress();
-        node.removeEventListener('touchstart', onStart);
-        node.removeEventListener('touchmove', onMove);
-        node.removeEventListener('touchend', onEnd);
-        node.removeEventListener('touchcancel', onCancel);
-      },
+    return () => {
+      clearMentionPress();
+      node.removeEventListener('touchstart', onStart);
+      node.removeEventListener('touchmove', onMove);
+      node.removeEventListener('touchend', onEnd);
+      node.removeEventListener('touchcancel', onCancel);
     };
   }
 </script>
@@ -2080,8 +2077,8 @@
         </p>
       {:else if pane === 'detail'}
         {#if activeRecipe}
-          {@const r = activeRecipe}
-          {@const v = viewedVersion}
+          {const r = $derived(activeRecipe)}
+          {const v = $derived(viewedVersion)}
           <div class="cookbook-detail">
             <div class="cookbook-detail-header">
               <h2>{v ? v.title : r!.title}</h2>
@@ -2115,7 +2112,7 @@
                   <em>{v.change_message}</em>
                 </p>
               {:else if recipeSourceLine(r!).kind !== 'none'}
-                {@const sourceLine = recipeSourceLine(r!)}
+                {const sourceLine = $derived(recipeSourceLine(r!))}
                 <p class="subtle">
                   {#if sourceLine.kind === 'link'}
                     <a
@@ -2232,8 +2229,7 @@
               <div class="cookbook-action-group" role="group" aria-label="Bookmark toggles">
                 <button
                   type="button"
-                  class="secondary icon-btn cookbook-action-upcoming"
-                  class:active={r!.upcoming}
+                  class={['secondary icon-btn cookbook-action-upcoming', { active: r!.upcoming }]}
                   onclick={onToggleUpcoming}
                   disabled={!offlineStatus.online}
                   title={bookmarkButtonTitle(offlineStatus.online, r!.upcoming, 'upcoming')}
@@ -2264,8 +2260,7 @@
                 </button>
                 <button
                   type="button"
-                  class="secondary icon-btn cookbook-action-favorite"
-                  class:active={r!.favorite}
+                  class={['secondary icon-btn cookbook-action-favorite', { active: r!.favorite }]}
                   onclick={onToggleFavorite}
                   disabled={!offlineStatus.online}
                   title={bookmarkButtonTitle(offlineStatus.online, r!.favorite, 'favorite')}
@@ -2336,7 +2331,7 @@
                  option so sharing the bar would shove the icons
                  sideways. -->
             <div class="cookbook-scale-row">
-              <div class="cookbook-scale" class:scaled={displayScale !== 1}>
+              <div class={['cookbook-scale', { scaled: displayScale !== 1 }]}>
                 {#if customScaleOpen}
                   <!-- svelte-ignore a11y_autofocus -->
                   <input
@@ -2573,8 +2568,7 @@
                 {/if}
                 <button
                   type="button"
-                  class="cookbook-add-all cookbook-cooking-toggle"
-                  class:active={cookingActive}
+                  class={['cookbook-add-all cookbook-cooking-toggle', { active: cookingActive }]}
                   disabled={cookingBusy}
                   onclick={toggleCooking}
                 >{cookingBusy ? '...' : cookingToggleLabel(cookingActive)}</button>
@@ -2594,10 +2588,9 @@
             <!-- svelte-ignore a11y_click_events_have_key_events -->
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div
-              class="cookbook-render"
-              class:cooking={cookingActive}
+              class={['cookbook-render', { cooking: cookingActive }]}
               bind:this={detailRenderEl}
-              use:mentionPressAction
+              {@attach mentionPressAction}
               onclick={onRenderClick}
               onchange={onRenderChange}
             >
@@ -2622,13 +2615,11 @@
               {:else if versions && versions.length > 0}
                 <ul class="cookbook-history-list">
                   {#each versions as ver, i (ver.id)}
-                    {@const row = versionRowState(i, ver.id, viewingVersionId)}
+                    {const row = $derived(versionRowState(i, ver.id, viewingVersionId))}
                     <li>
                       <button
                         type="button"
-                        class="cookbook-history-row"
-                        class:is-active={row.isViewing}
-                        class:is-current={row.isCurrentShown}
+                        class={['cookbook-history-row', { 'is-active': row.isViewing, 'is-current': row.isCurrentShown }]}
                         onclick={() =>
                           row.isCurrent ? onBackToCurrent() : onViewVersion(ver.id)}
                       >
@@ -2798,7 +2789,7 @@
             </div>
             {#if photoErrors.length > 0}
               <ul class="error recipe-photo-errors">
-                {#each photoErrors as msg}
+                {#each photoErrors as msg, i (i)}
                   <li>{msg}</li>
                 {/each}
               </ul>
@@ -2818,7 +2809,7 @@
               id="cb-tab-source"
               aria-controls="cb-pane-source"
               aria-selected={editTab === 'source'}
-              class:is-active={editTab === 'source'}
+              class={{ 'is-active': editTab === 'source' }}
               onclick={() => (editTab = 'source')}
             >Edit</button>
             <button
@@ -2827,15 +2818,14 @@
               id="cb-tab-preview"
               aria-controls="cb-pane-preview"
               aria-selected={editTab === 'preview'}
-              class:is-active={editTab === 'preview'}
+              class={{ 'is-active': editTab === 'preview' }}
               onclick={() => (editTab = 'preview')}
             >Preview</button>
           </div>
           <div class="cookbook-edit-panes">
             <div
-              class="form-row cookbook-edit-source-col"
+              class={['form-row cookbook-edit-source-col', { 'is-tab-hidden': editTab !== 'source' }]}
               id="cb-pane-source"
-              class:is-tab-hidden={editTab !== 'source'}
             >
               <label for="cb-cooklang">Cooklang source</label>
               <!-- The textarea is required, and on mobile it can be
@@ -2854,16 +2844,15 @@
                 oninvalid={() => flushSync(() => (editTab = 'source'))}
               ></textarea>
               <p class="subtle cookbook-syntax-hint">
-                Syntax: <code>@ingredient{'{'}1%cup{'}'}</code>,
-                <code>#cookware{'{'}{'}'}</code>,
-                <code>~timer{'{'}30%min{'}'}</code>,
+                Syntax: <code>@ingredient&#123;1%cup&#125;</code>,
+                <code>#cookware&#123;&#125;</code>,
+                <code>~timer&#123;30%min&#125;</code>,
                 <code>&gt;&gt; servings: 4</code>.
               </p>
             </div>
             <div
-              class="cookbook-edit-preview-col"
+              class={['cookbook-edit-preview-col', { 'is-tab-hidden': editTab !== 'preview' }]}
               id="cb-pane-preview"
-              class:is-tab-hidden={editTab !== 'preview'}
             >
               <div class="form-label">Preview</div>
               <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -2923,10 +2912,10 @@
      dim area around the photo to dismiss; clicking the image keeps it
      open. The close button is the redundant escape hatch. -->
 {#if lightboxIndex !== null && Array.isArray(activePhotos) && activePhotos.length > 0}
-  {@const len = activePhotos.length}
-  {@const p = activePhotos[lightboxIndex]}
-  {@const prevP = activePhotos[wrapIndex(lightboxIndex, -1, len)]}
-  {@const nextP = activePhotos[wrapIndex(lightboxIndex, 1, len)]}
+  {const len = $derived(activePhotos.length)}
+  {const p = $derived(activePhotos[lightboxIndex])}
+  {const prevP = $derived(activePhotos[wrapIndex(lightboxIndex, -1, len)])}
+  {const nextP = $derived(activePhotos[wrapIndex(lightboxIndex, 1, len)])}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div
     class="recipe-lightbox-backdrop"

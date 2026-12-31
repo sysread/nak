@@ -48,6 +48,7 @@
     toggleGroceryProductOnList,
   } from '$lib/grocery-store.svelte';
   import { onGroceryChange } from '$lib/grocery-events';
+  import type { Attachment } from 'svelte/attachments';
   import type { GroceryProductView } from '$lib/supabase';
   import { SHOPPING_SESSION_KEY } from '$lib/supabase';
   import { withShoppingTrip } from '$lib/ui/active-sessions';
@@ -267,27 +268,26 @@
 
   /**
    * Non-passive touch listeners for the row's lift gesture, attached
-   * via an action because the gesture NEEDS preventDefault and Svelte
-   * 5 delegates its event attributes to the document - where Chromium
-   * registers touch listeners as passive by default and silently
-   * ignores the call ("Unable to preventDefault inside passive event
-   * listener"). The touchend preventDefault suppresses the post-lift
-   * click; the touchmove one freezes page scroll while a row is
-   * lifted. The action's param is stable by construction: rows are
-   * keyed by product id, so a given node never re-renders for a
-   * different item.
+   * via an attachment because the gesture NEEDS preventDefault and
+   * Svelte 5 delegates its event attributes to the document - where
+   * Chromium registers touch listeners as passive by default and
+   * silently ignores the call ("Unable to preventDefault inside
+   * passive event listener"). The touchend preventDefault suppresses
+   * the post-lift click; the touchmove one freezes page scroll while a
+   * row is lifted. The row id closes over: rows are keyed by product
+   * id, so a given node never re-renders for a different item.
    */
-  function rowTouchAction(node: HTMLElement, id: string) {
-    const start = (e: TouchEvent) => onItemTouchStart(id, e);
-    node.addEventListener('touchstart', start, { passive: false });
-    node.addEventListener('touchmove', onItemTouchMove, { passive: false });
-    node.addEventListener('touchend', onItemTouchEnd, { passive: false });
-    return {
-      destroy() {
+  function rowTouchAction(id: string): Attachment<HTMLElement> {
+    return (node) => {
+      const start = (e: TouchEvent) => onItemTouchStart(id, e);
+      node.addEventListener('touchstart', start, { passive: false });
+      node.addEventListener('touchmove', onItemTouchMove, { passive: false });
+      node.addEventListener('touchend', onItemTouchEnd, { passive: false });
+      return () => {
         node.removeEventListener('touchstart', start);
         node.removeEventListener('touchmove', onItemTouchMove);
         node.removeEventListener('touchend', onItemTouchEnd);
-      },
+      };
     };
   }
 
@@ -716,7 +716,7 @@
        of the shell body's scrollport with a gradient fade-tail under
        it; shopping mode drops the pin on purpose (the trip surface
        keeps maximum rows, so the bar scrolls away with the list). -->
-  <div class="grocery-controls" class:pinned={!shoppingActive}>
+  <div class={['grocery-controls', { pinned: !shoppingActive }]}>
     <input
       type="search"
       name="grocery-add"
@@ -791,16 +791,14 @@
     <div class="grocery-controls-toggles">
       <button
         type="button"
-        class="grocery-sections-toggle"
-        class:active={manageSections}
+        class={['grocery-sections-toggle', { active: manageSections }]}
         aria-pressed={manageSections}
         title="Manage sections"
         onclick={() => (manageSections = !manageSections)}
       >Sections</button>
       <button
         type="button"
-        class="grocery-sections-toggle grocery-shopping-toggle"
-        class:active={shoppingActive}
+        class={['grocery-sections-toggle grocery-shopping-toggle', { active: shoppingActive }]}
         aria-pressed={shoppingActive}
         disabled={shoppingBusy}
         title={shoppingActive
@@ -837,11 +835,8 @@
       </div>
       {#each grocery.sections as s (s.id)}
         <div
-          class="grocery-section-row"
+          class={['grocery-section-row', { dragging: dragSectionId === s.id, 'drop-before': sectionDropHint?.id === s.id && sectionDropHint.edge === 'top', 'drop-after': sectionDropHint?.id === s.id && sectionDropHint.edge === 'bottom' }]}
           data-section-id={s.id}
-          class:dragging={dragSectionId === s.id}
-          class:drop-before={sectionDropHint?.id === s.id && sectionDropHint.edge === 'top'}
-          class:drop-after={sectionDropHint?.id === s.id && sectionDropHint.edge === 'bottom'}
           draggable="true"
           role="listitem"
           ondragstart={(e) => {
@@ -948,12 +943,8 @@
       <!-- Drag-and-drop is a pointer shortcut; the keyboard path to
            the same write is the item editor's section picker. -->
       <section
-        class="grocery-section-card"
+        class={['grocery-section-card', { 'drop-target': dragItemId !== null && dragOverSection === group.id, lifted: dragSectionId !== null && dragSectionId === group.id, 'drop-before': sectionDropHint?.id === group.id && sectionDropHint.edge === 'top', 'drop-after': sectionDropHint?.id === group.id && sectionDropHint.edge === 'bottom' }]}
         data-section-key={group.id ?? ''}
-        class:drop-target={dragItemId !== null && dragOverSection === group.id}
-        class:lifted={dragSectionId !== null && dragSectionId === group.id}
-        class:drop-before={sectionDropHint?.id === group.id && sectionDropHint.edge === 'top'}
-        class:drop-after={sectionDropHint?.id === group.id && sectionDropHint.edge === 'bottom'}
         ondragover={(e) => {
           if (dragItemId !== null) {
             e.preventDefault();
@@ -1058,7 +1049,7 @@
         aria-expanded={acquiredOpen}
         onclick={() => (acquiredOpen = !acquiredOpen)}
       >
-        <span class="grocery-acquired-chevron" class:open={acquiredOpen} aria-hidden="true">&#9656;</span>
+        <span class={['grocery-acquired-chevron', { open: acquiredOpen }]} aria-hidden="true">&#9656;</span>
         {acquiredHeaderLabel(acquiredSplit.history.length, grocery.acquiredHasMore)}
       </button>
       {#if acquiredOpen}
@@ -1100,9 +1091,7 @@
          filings, trip end, failed-write revert), so those stay
          instant; the cart fade only arms for inCart rows. -->
     <div
-      class="grocery-item-row"
-      class:acquired={!onList}
-      class:lifted={dragItemId === item.id}
+      class={['grocery-item-row', { acquired: !onList, lifted: dragItemId === item.id }]}
       role="button"
       tabindex="0"
       aria-label={onList ? `Mark ${item.name} as acquired` : `Put ${item.name} back on the list`}
@@ -1123,7 +1112,7 @@
         dragItemId = null;
         dragOverSection = undefined;
       }}
-      use:rowTouchAction={item.id}
+      {@attach rowTouchAction(item.id)}
     >
       <span class="grocery-check-slot" aria-hidden="true">
         {#if rowCheckState(onList, grocery.pendingToggles.has(item.id)) === 'busy'}
@@ -1168,8 +1157,7 @@
       {/if}
       <button
         type="button"
-        class="grocery-icon-btn grocery-edit-btn"
-        class:active={editingId === item.id}
+        class={['grocery-icon-btn grocery-edit-btn', { active: editingId === item.id }]}
         title="Edit item"
         aria-label={`Edit ${item.name}`}
         aria-expanded={editingId === item.id}

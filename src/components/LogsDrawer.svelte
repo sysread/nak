@@ -41,6 +41,7 @@
     type LogLevel,
   } from '$lib/logger.svelte';
   import { app } from '$lib/state.svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import {
     availableSources as availableSourcesFn,
     buildLogSnapshot,
@@ -100,7 +101,7 @@
   // entry #42 stays open when new entries push in at the tail. A Set
   // rather than a Map because we only track "is it expanded" - no
   // per-entry payload to carry.
-  let expanded = $state<Set<number>>(new Set());
+  const expanded = new SvelteSet<number>();
 
   const needles = $derived(splitNeedles(search));
 
@@ -178,12 +179,8 @@
   }
 
   function toggleExpanded(id: number): void {
-    // Re-assign the Set so Svelte sees it as a new value; mutating in
-    // place wouldn't retrigger the $state proxy for Set-typed fields.
-    const next = new Set(expanded);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    expanded = next;
+    if (expanded.has(id)) expanded.delete(id);
+    else expanded.add(id);
   }
 
   function onBackdropKey(e: KeyboardEvent): void {
@@ -363,8 +360,7 @@
                typically resent for a debugging tool. -->
           <button
             type="button"
-            class="copy-btn"
-            class:copied={copyState === 'copied'}
+            class={['copy-btn', { copied: copyState === 'copied' }]}
             onclick={() => void copyLogs()}
             aria-label={copyState === 'copied' ? 'Copied' : 'Copy logs'}
             title="Copy the currently filtered entries as a JSON blob for pasting into chat / a bug report"
@@ -391,7 +387,7 @@
             class="copy-btn logs-clear"
             onclick={() => {
               logs.clear();
-              expanded = new Set();
+              expanded.clear();
               // Drop the source filter too - whatever tag was picked
               // is no longer in the buffer, and leaving it set would
               // either show "no entries match" or, depending on the
@@ -430,8 +426,8 @@
         </p>
       {:else}
         {#each visible as entry (entry.id)}
-          {@const hasStructured = hasStructuredDetails(entry.details)}
-          {@const isOpen = expanded.has(entry.id)}
+          {const hasStructured = $derived(hasStructuredDetails(entry.details))}
+          {const isOpen = $derived(expanded.has(entry.id))}
           <div class="log-entry level-{entry.level}">
             <div class="log-entry-head">
               {#if hasStructured}
@@ -457,26 +453,26 @@
               <time class="log-time">{formatTimestamp(entry.timestamp)}</time>
               {#if entry.source}
                 <span class="log-source"
-                  >[{#each highlightSegments(entry.source, needles) as seg}{#if seg.match}<mark
+                  >[{#each highlightSegments(entry.source, needles) as seg, i (i)}{#if seg.match}<mark
                         class="log-mark">{seg.text}</mark>{:else}{seg.text}{/if}{/each}]</span
                 >
               {/if}
               <span class="log-message"
-                >{#each highlightSegments(entry.message, needles) as seg}{#if seg.match}<mark
+                >{#each highlightSegments(entry.message, needles) as seg, i (i)}{#if seg.match}<mark
                       class="log-mark">{seg.text}</mark>{:else}{seg.text}{/if}{/each}</span
               >
             </div>
-            {#each inlineStringDetails(entry.details) as s}
+            {#each inlineStringDetails(entry.details) as s, i (i)}
               <div class="log-inline-detail"
-                >{#each highlightSegments(s, needles) as seg}{#if seg.match}<mark
+                >{#each highlightSegments(s, needles) as seg, i (i)}{#if seg.match}<mark
                       class="log-mark">{seg.text}</mark>{:else}{seg.text}{/if}{/each}</div
               >
             {/each}
             {#if hasStructured && isOpen}
               <div class="log-structured">
-                {#each structuredDetails(entry.details) as d}
+                {#each structuredDetails(entry.details) as d, i (i)}
                   <pre class="log-structured-block"
-                    >{#each highlightSegments(formatStructured(d), needles) as seg}{#if seg.match}<mark
+                    >{#each highlightSegments(formatStructured(d), needles) as seg, i (i)}{#if seg.match}<mark
                           class="log-mark">{seg.text}</mark>{:else}{seg.text}{/if}{/each}</pre>
                 {/each}
               </div>

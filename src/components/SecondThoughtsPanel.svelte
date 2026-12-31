@@ -75,7 +75,7 @@
   const open = $derived(userToggled ? userOpen : refinable);
 </script>
 
-<div class="second-thoughts tone-{tone}" class:open>
+<div class={[['second-thoughts tone-', tone].join(''), { open }]}>
   <button
     type="button"
     class="st-header"

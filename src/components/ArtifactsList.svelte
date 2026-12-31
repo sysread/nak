@@ -12,6 +12,7 @@
    * that conversation) and drops it from this list.
    */
   import { app } from '$lib/state.svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import { navigate } from '$lib/routing.svelte';
   import { formatBytes } from '$lib/attachments';
   import type { ArtifactListRow } from '$lib/supabase';
@@ -43,7 +44,7 @@
   // attachment id -> signed thumbnail URL, for image rows only.
   let thumbs = $state<Map<string, string>>(new Map());
   // ids with a delete in flight, to disable their trash button.
-  let deleting = $state<Set<string>>(new Set());
+  const deleting = new SvelteSet<string>();
 
   // Reload (debounced) on every filename keystroke.
   $effect(() => {
@@ -113,16 +114,14 @@
     ) {
       return;
     }
-    deleting = new Set(deleting).add(row.id);
+    deleting.add(row.id);
     try {
       await app.supabase.deleteAttachment(row.id);
       removeArtifactRow(row.id);
     } catch (err) {
       artifactStore.error = err instanceof Error ? err.message : String(err);
     } finally {
-      const next = new Set(deleting);
-      next.delete(row.id);
-      deleting = next;
+      deleting.delete(row.id);
     }
   }
 </script>
@@ -144,8 +143,7 @@
         {#each ARTIFACT_KIND_OPTIONS as opt (opt.value)}
           <button
             type="button"
-            class="artifacts-seg-btn"
-            class:active={artifactStore.kind === opt.value}
+            class={['artifacts-seg-btn', { active: artifactStore.kind === opt.value }]}
             aria-pressed={artifactStore.kind === opt.value}
             onclick={() => setKind(opt.value)}
           >{opt.label}</button>
@@ -155,8 +153,7 @@
         {#each ARTIFACT_SORT_OPTIONS as opt (opt.value)}
           <button
             type="button"
-            class="artifacts-seg-btn"
-            class:active={artifactStore.sort === opt.value}
+            class={['artifacts-seg-btn', { active: artifactStore.sort === opt.value }]}
             aria-pressed={artifactStore.sort === opt.value}
             onclick={() => setSort(opt.value)}
           >{opt.label}</button>
@@ -223,7 +220,7 @@
     {#if artifactStore.hasMore}
       <div
         class="artifacts-list-sentinel"
-        use:infiniteScroll={{ onHit: () => app.supabase && loadMoreArtifacts(app.supabase) }}
+        {@attach infiniteScroll({ onHit: () => app.supabase && loadMoreArtifacts(app.supabase) })}
         aria-hidden="true"
       >
         {#if artifactStore.loadingMore}

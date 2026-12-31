@@ -210,7 +210,7 @@
           <span>{formatBytes(doc.size_bytes)}</span>
           {#if uploadedOn(doc.created_at)}<span>Uploaded {uploadedOn(doc.created_at)}</span>{/if}
           {#if statusLabel(doc.extraction_status)}
-            <span class:error={doc.extraction_status === 'failed'}>
+            <span class={{ error: doc.extraction_status === 'failed' }}>
               {statusLabel(doc.extraction_status)}
             </span>
           {/if}

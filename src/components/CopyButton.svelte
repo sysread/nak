@@ -65,8 +65,7 @@
      text affordance. -->
 <button
   type="button"
-  class="copy-btn {extraClass}"
-  class:copied
+  class={[['copy-btn ', extraClass].join(''), { copied }]}
   onclick={onClick}
   {disabled}
   aria-label={copied ? 'Copied' : (ariaLabel ?? label)}

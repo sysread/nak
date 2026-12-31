@@ -419,7 +419,8 @@ Main-thread plumbing:
 UI:
 
 - `src/components/WikiList.svelte` - drawer listing. Search input +
-  an infinite-scroll sentinel (`use:infiniteScroll`) that pages the
+  an infinite-scroll sentinel (`infiniteScroll` attachment) that
+  pages the
   browse list, shown only when `wikiStore.hasMore` (forced false
   during a search). Rows are rendered in server order verbatim - title ASC for browse, relevance for search - with no client
   re-sort, which would disagree with the server's page boundaries

@@ -173,7 +173,7 @@
   }
 </script>
 
-<div class="tool-calls activity-card" class:card-open={open}>
+<div class={['tool-calls activity-card', { 'card-open': open }]}>
   <button
     type="button"
     class="activity-summary"
@@ -243,7 +243,7 @@
         <p class="activity-meta">
           {#each expandedMeta as part, i (part.text)}
             {#if i > 0}<span class="activity-meta-sep">&nbsp;·&nbsp;</span>{/if}
-            <span class:activity-failed={part.failed}>{part.text}</span>
+            <span class={{ 'activity-failed': part.failed }}>{part.text}</span>
           {/each}
         </p>
       {/if}
@@ -255,8 +255,7 @@
              Same block-quote body treatment as ReasoningPanel's. -->
         <button
           type="button"
-          class="tool-call-row"
-          class:open={reasoningOpen}
+          class={['tool-call-row', { open: reasoningOpen }]}
           onclick={() => (reasoningOpen = !reasoningOpen)}
           aria-expanded={reasoningOpen}
         >
@@ -293,15 +292,14 @@
         {/if}
       {/if}
       {#each calls as call (call.id)}
-        {@const status = statusFor(call.id, timings, resultsByCallId, sending)}
-        {@const isOpen = expanded[call.id] === true}
-        {@const activity = activityFor(call)}
-        {@const pill = durationPill(call.id, timings, nowMs)}
+        {const status = $derived(statusFor(call.id, timings, resultsByCallId, sending))}
+        {const isOpen = $derived(expanded[call.id] === true)}
+        {const activity = $derived(activityFor(call))}
+        {const pill = $derived(durationPill(call.id, timings, nowMs))}
         <div class="tool-call">
           <button
             type="button"
-            class="tool-call-row"
-            class:open={isOpen}
+            class={['tool-call-row', { open: isOpen }]}
             onclick={() => toggle(call.id)}
             aria-expanded={isOpen}
           >
@@ -330,8 +328,8 @@
             </span>
           </button>
           {#if isOpen}
-            {@const view = viewMode[call.id] ?? DEFAULT_DETAIL_VIEW}
-            {@const formatters = formattersFor(call.function.name)}
+            {const view = $derived(viewMode[call.id] ?? DEFAULT_DETAIL_VIEW)}
+            {const formatters = $derived(formattersFor(call.function.name))}
             <div
               class="tool-detail"
               title="Click to collapse"

@@ -147,15 +147,15 @@
                 { key: 'retired', title: 'Let go', blurb: "Abandoned - not working, or no longer relevant. Kept for the record.", list: grouped.retired, history: true },
               ] as section (section.key)}
                 {#if section.list.length > 0}
-                  {@const shownIntents = visibleHistory(section.list, !section.history || expandedHistory[section.key])}
+                  {const shownIntents = $derived(visibleHistory(section.list, !section.history || expandedHistory[section.key]))}
                   <section class="block">
                     <h3 class="block-title">{section.title}</h3>
                     <p class="block-blurb subtle">{section.blurb}</p>
 
                     {#each shownIntents.shown as intent (intent.id)}
-                      {@const view = efficacyView(intent)}
-                      {@const parts = splitStatement(intent.statement)}
-                      <article class="intent-card" class:retired={intent.status === 'retired'}>
+                      {const view = $derived(efficacyView(intent))}
+                      {const parts = $derived(splitStatement(intent.statement))}
+                      <article class={['intent-card', { retired: intent.status === 'retired' }]}>
                         <p class="intent-statement">
                           <!-- {' '} forces the gap between lead and clause: a
                                literal space at the start of the {#if} block is
@@ -231,7 +231,7 @@
             {/if}
 
             {#if followups.answered.length > 0}
-              {@const shownAnswered = visibleHistory(followups.answered, expandedHistory.answered)}
+              {const shownAnswered = $derived(visibleHistory(followups.answered, expandedHistory.answered))}
               <section class="block">
                 <h3 class="block-title">Answered</h3>
                 <p class="block-blurb subtle">You told Nak how it went.</p>
@@ -260,7 +260,7 @@
             {/if}
 
             {#if followups.letGo.length > 0}
-              {@const shownLetGo = visibleHistory(followups.letGo, expandedHistory.letGo)}
+              {const shownLetGo = $derived(visibleHistory(followups.letGo, expandedHistory.letGo))}
               <section class="block">
                 <h3 class="block-title">Let go</h3>
                 <p class="block-blurb subtle">

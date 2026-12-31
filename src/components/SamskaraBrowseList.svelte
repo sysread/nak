@@ -145,8 +145,7 @@
     {#each displayRows as item (item.row.id)}
       <div class="row thread-row">
         <button
-          class="thread grow samskara-row-btn"
-          class:active={route.samskara_id === item.row.id}
+          class={['thread grow samskara-row-btn', { active: route.samskara_id === item.row.id }]}
           aria-current={route.samskara_id === item.row.id ? 'true' : undefined}
           onclick={() => pick(item.row.id)}
           title={item.row.prediction}
@@ -161,7 +160,7 @@
     {#if samskaraBrowseStore.hasMore}
       <div
         class="samskara-list-sentinel"
-        use:infiniteScroll={{ onHit: () => app.supabase && loadMoreSamskaras(app.supabase) }}
+        {@attach infiniteScroll({ onHit: () => app.supabase && loadMoreSamskaras(app.supabase) })}
         aria-hidden="true"
       >
         {#if samskaraBrowseStore.loadingMore}
