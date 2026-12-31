@@ -137,13 +137,15 @@ describe('samskara_reap_evidence passes and guards', () => {
 });
 
 describe('POPULATION_TRIPWIRE parity', () => {
-  it('the edge module, the schema RPC, and the Deno pin all say 400', () => {
-    expect(edgeModule).toContain('const POPULATION_TRIPWIRE = 400;');
+  it('the edge module, the schema RPC, and the Deno pin all say 500', () => {
+    expect(edgeModule).toContain('const POPULATION_TRIPWIRE = 500;');
     expect(edgeModule).not.toContain('SAMSKARA_POPULATION_CAP');
-    expect(schema).toContain('p_target_count int default 400,');
+    expect(schema).toContain('p_target_count int default 500,');
+    expect(schema).not.toContain('p_target_count int default 400,');
     expect(schema).not.toContain('p_target_count int default 300,');
     expect(schema).not.toContain('p_target_count int default 150,');
-    expect(denoTest).toContain('assertEquals(POPULATION_TRIPWIRE, 400);');
+    expect(denoTest).toContain('assertEquals(POPULATION_TRIPWIRE, 500);');
+    expect(denoTest).not.toContain('assertEquals(POPULATION_TRIPWIRE, 400);');
     expect(denoTest).not.toContain('assertEquals(POPULATION_TRIPWIRE, 300);');
   });
 

@@ -187,7 +187,7 @@ const MINT_CLUSTER_MIN = 3;
  * overflow merge can start collapsing DISTINCT claims (RPC target
  * higher than this) or the halt can never arm (lower).
  */
-const POPULATION_TRIPWIRE = 400;
+const POPULATION_TRIPWIRE = 500;
 
 /**
  * Hubs the association-mint probe adjudicates per sweep tick. One per
@@ -1898,7 +1898,7 @@ async function dedupProbe(
   if (collapsed > 0) {
     // The population at merge time is the M5 readout's race-vs-
     // miscalibration signal for the collapse RPC's overflow pass: a
-    // firing at ~400 is a race overshoot, one well past it is the
+    // firing at ~500 is a race overshoot, one well past it is the
     // density constants mis-calibrating. Fetching it only when
     // something actually collapsed keeps this off the hot path.
     const { count } = await admin
