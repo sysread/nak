@@ -246,6 +246,20 @@ export async function createAttachmentSignedUrls(
 }
 
 /**
+ * The Artifacts list select, hoisted as a widened `string` constant.
+ * Inlining the literal in `.select()` makes postgrest-js parse it at
+ * the type level, and this one's doubly-nested hinted embed
+ * (messages -> threads by FK name) expands the builder's generics
+ * deep enough that the later `let q` filter reassignments exceed
+ * TypeScript's instantiation-depth limit (TS2589) on postgrest-js
+ * 2.121. A `string`-typed value (not the literal) skips that
+ * parsing; the runtime query is identical and the row shape is
+ * asserted by hand in `listArtifacts`.
+ */
+const ARTIFACTS_SELECT =
+  'id, filename, mime_type, size_bytes, storage_path, created_at, messages!inner(thread_id, threads!messages_thread_id_fkey!inner(title))' as string;
+
+/**
  * Page through the signed-in user's LIVE attachments across every
  * conversation, for the Artifacts management tab. Joins each attachment
  * to its owning thread's title so the list can show (and link to) the
@@ -284,9 +298,7 @@ export async function listArtifacts(
     // Without the hint PostgREST can't choose and fails the whole query
     // with "more than one relationship was found for 'messages' and
     // 'threads'".
-    .select(
-      'id, filename, mime_type, size_bytes, storage_path, created_at, messages!inner(thread_id, threads!messages_thread_id_fkey!inner(title))'
-    )
+    .select(ARTIFACTS_SELECT)
     .not('storage_path', 'is', null);
   const trimmed = (query ?? '').trim();
   // ilike wildcards in the user's text are escaped so a literal % or _
@@ -304,7 +316,10 @@ export async function listArtifacts(
   q = q.range(offset, offset + pageSize);
   const { data, error } = await q;
   if (error) throw new SupabaseError(error.message);
-  const raw = (data ?? []) as Array<{
+  // The widened select string above leaves the result as postgrest-js's
+  // generic row type, so the concrete shape is asserted here (through
+  // `unknown`, which that fallback type requires).
+  const raw = (data ?? []) as unknown as Array<{
     id: string;
     filename: string;
     mime_type: string;
